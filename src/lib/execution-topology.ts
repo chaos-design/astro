@@ -60,9 +60,23 @@ const questionToolExclusions = new Set([
   "tool-resolve",
 ]);
 
+// Captured events are immutable references. A hook that asks about a subagent
+// window used to Date.parse the same `capturedAt` once per subagent per batch;
+// the per-event cache keeps that parse to one per event for the whole session.
+const topologyTimestamps = new WeakMap<TraceEvent, number>();
+
 function eventTime(event?: TraceEvent | null) {
-  const timestamp = event ? Date.parse(event.capturedAt) : Number.NaN;
-  return Number.isFinite(timestamp) ? timestamp : 0;
+  if (!event) {
+    return Number.NaN;
+  }
+  const cached = topologyTimestamps.get(event);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const parsed = Date.parse(event.capturedAt);
+  const timestamp = Number.isFinite(parsed) ? parsed : 0;
+  topologyTimestamps.set(event, timestamp);
+  return timestamp;
 }
 
 function getSubagentId(event: TraceEvent | undefined, index: number) {
@@ -151,6 +165,7 @@ function createBaseNodes(
   complete: boolean,
   atoms: AtomDefinition[],
   platform: PlatformConfig,
+  preToolCount: number,
 ): HarnessNode[] {
   // One pass over the events (chronological) feeds every atom at once. The
   // previous shape ran three full `events.filter` scans per atom — matching,
@@ -159,10 +174,6 @@ function createBaseNodes(
   // below does `atoms × events` set lookups and keeps the last-seen event in
   // chronological order, which is exactly what `.at(-1)` on the old filtered
   // arrays returned.
-  const preToolCount = events.reduce(
-    (total, event) => total + (event.eventName === "PreToolUse" ? 1 : 0),
-    0,
-  );
   type AtomAccumulator = {
     atom: AtomDefinition;
     matchSet: Set<string>;
@@ -505,6 +516,7 @@ export function buildExecutionTopology(
     complete,
     platform.atoms,
     platform,
+    toolCount,
   );
   const subagentNodes = subagentRuns.flatMap((run, index) =>
     createSubagentNodes(run, index, baseNodes.length + index * 8, platform),

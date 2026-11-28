@@ -998,6 +998,7 @@ export function AgentTranscript({
   runState = null,
   apiBase,
   onActiveEventChange,
+  onReturnToBottom,
 }: {
   view: AgentView;
   selectedEventId: string | null;
@@ -1028,6 +1029,14 @@ export function AgentTranscript({
    * the matching rail atom so the reader can see which atom produced what
    * they are reading. Reported only when it changes — never on every tick. */
   onActiveEventChange?: (eventId: string | null) => void;
+  /**
+   * Fires on the rising edge of "reader is back at the tail" — after they
+   * scrolled away, then returned. This is a gesture edge, not a follow input:
+   * scroll pinning still reads the live DOM via `followAfterAppend`. The parent
+   * uses it to re-arm the rail's Live toggle, which is otherwise disarmed by an
+   * explicit pick.
+   */
+  onReturnToBottom?: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stepRefs = useRef(new Map<string, HTMLElement>());
@@ -1048,6 +1057,26 @@ export function AgentTranscript({
   // never from a batch's re-check (which would pollute it with the very
   // geometry the guard is meant to discount).
   const followSnapshotRef = useRef({ scrollTop: 0, following: true });
+  // Rising-edge detector for the *gesture* of returning to the tail. Unlike a
+  // cached at-bottom flag this never drives a scroll decision — it only reports
+  // "the reader just came back", so the parent can re-arm its Live toggle. Starts
+  // true because the first paint is pinned to the tail, not a return.
+  const tailReturnRef = useRef(true);
+  const onReturnToBottomRef = useRef(onReturnToBottom);
+  onReturnToBottomRef.current = onReturnToBottom;
+  // An explicit pick of an older step animates to a target. Until that scroll
+  // settles, neither the tie-breaker nor a scroll rAF may re-arm following —
+  // otherwise a streamed batch that pushes the newest step out of view yanks
+  // the reader back to the tail and loses the pick.
+  const explicitLocateTargetRef = useRef<number | null>(null);
+  const suppressNextScrollRecordRef = useRef(false);
+  // The scroll rAF must read the current batch, not the `view.steps` captured
+  // when the rAF was scheduled; a batch landing in between would otherwise
+  // write a snapshot from stale geometry.
+  const stepsRef = useRef(view.steps);
+  stepsRef.current = view.steps;
+  const liveRef = useRef(live);
+  liveRef.current = live;
   // The centered pill is a position read, not a gesture latch: it answers
   // whether the newest step has left the viewport, however the reader got
   // there (wheel, programmatic locate or an explicit atom pick).
@@ -1081,6 +1110,9 @@ export function AgentTranscript({
     const container = scrollRef.current;
     if (container) {
       followSnapshotRef.current = { scrollTop: container.scrollTop, following };
+      // `scrollTop =` dispatches a scroll event; its rAF must not overwrite the
+      // just-recorded posture with post-append geometry.
+      suppressNextScrollRecordRef.current = true;
     }
   }, []);
 
@@ -1097,7 +1129,7 @@ export function AgentTranscript({
     // line in O(log n) layout reads instead of one read per step on every
     // scroll frame of a long run.
     const readingLine = container.getBoundingClientRect().top + 28;
-    const steps = view.steps;
+    const steps = stepsRef.current;
     let low = 0;
     let high = steps.length - 1;
     let activeIndex = -1;
@@ -1123,18 +1155,34 @@ export function AgentTranscript({
     }
     const absoluteBottom = isAgentTranscriptAtBottom(container);
     const viewport = container.getBoundingClientRect();
-    const lastStep = view.steps.at(-1);
+    const lastStep = steps.at(-1);
     const lastElement = lastStep ? stepRefs.current.get(lastStep.id) : null;
     const stepRect = lastElement?.getBoundingClientRect() ?? null;
     if (recordFollow) {
-      // Only a real scroll event records the snapshot — a batch's re-check
-      // calls this with the default `false`, so the post-append geometry never
-      // overwrites the posture the reader last actually observed.
+      // A batch's re-check calls this with `false`, so only scroll events write
+      // the snapshot. While an explicit locate animates, hold the detached
+      // posture; once the target is reached, resume the live geometry verdict.
+      const pendingTarget = explicitLocateTargetRef.current;
+      let following = isFollowingNewestStep(container, viewport, stepRect);
+      if (pendingTarget !== null) {
+        if (Math.abs(container.scrollTop - pendingTarget) <= 2) {
+          explicitLocateTargetRef.current = null;
+        } else {
+          following = false;
+        }
+      }
       followSnapshotRef.current = {
         scrollTop: container.scrollTop,
-        following: isFollowingNewestStep(container, viewport, stepRect),
+        following,
       };
     }
+    if (absoluteBottom && !tailReturnRef.current) {
+      // The reader chose to come back to the tail: report the edge once so the
+      // parent can re-arm its Live toggle. A programmatic pin also lands here,
+      // but the ref was already true while following, so it stays quiet.
+      onReturnToBottomRef.current?.();
+    }
+    tailReturnRef.current = absoluteBottom;
     if (absoluteBottom) {
       // Back at the very bottom: disarm the pill and resume live pinning.
       setShowJump(false);
@@ -1149,9 +1197,10 @@ export function AgentTranscript({
     const scrollable = container.scrollHeight > container.clientHeight + 40;
     const hidden = stepRect ? latestStepHiddenOutside(viewport, stepRect) : 0;
     setShowJump(
-      hidden > AGENT_SCROLL_HIDDEN_STEP_THRESHOLD && (live || scrollable),
+      hidden > AGENT_SCROLL_HIDDEN_STEP_THRESHOLD &&
+        (liveRef.current || scrollable),
     );
-  }, [live, view.steps, onActiveEventChange]);
+  }, [onActiveEventChange]);
 
   // One stable registration callback for every card: an inline closure per
   // row would defeat the memo above on every render.
@@ -1172,7 +1221,11 @@ export function AgentTranscript({
     }
     scrollFrameRef.current = window.requestAnimationFrame(() => {
       scrollFrameRef.current = null;
-      syncScrollState(true);
+      // A pin we just wrote owns this scroll event; recording it would replace
+      // the pin's posture with geometry we deliberately discounted.
+      const record = !suppressNextScrollRecordRef.current;
+      suppressNextScrollRecordRef.current = false;
+      syncScrollState(record);
     });
   }, [syncScrollState]);
 
@@ -1215,6 +1268,10 @@ export function AgentTranscript({
       scrollToTop(container, container.scrollHeight);
     }
     recordPinnedFollow(true);
+    explicitLocateTargetRef.current = null;
+    // A new chain starts at the tail; do not report a return edge from a chain
+    // the reader had scrolled away from.
+    tailReturnRef.current = true;
     stepCountRef.current = view.steps.length;
     setShowJump(false);
     setPendingCount(0);
@@ -1254,11 +1311,13 @@ export function AgentTranscript({
       viewport,
       lastElement?.getBoundingClientRect() ?? null,
     );
-    const shouldFollow = followAfterAppend(
-      following,
-      container.scrollTop,
-      followSnapshotRef.current,
-    );
+    const shouldFollow =
+      explicitLocateTargetRef.current === null &&
+      followAfterAppend(
+        following,
+        container.scrollTop,
+        followSnapshotRef.current,
+      );
     if (!shouldFollow) {
       if (count > previous) {
         setPendingCount((current) => current + (count - previous));
@@ -1307,11 +1366,13 @@ export function AgentTranscript({
       viewport,
       lastElement?.getBoundingClientRect() ?? null,
     );
-    const following = followAfterAppend(
-      live,
-      container.scrollTop,
-      followSnapshotRef.current,
-    );
+    const following =
+      explicitLocateTargetRef.current === null &&
+      followAfterAppend(
+        live,
+        container.scrollTop,
+        followSnapshotRef.current,
+      );
     if (!explicit && !following) {
       return;
     }
@@ -1331,6 +1392,7 @@ export function AgentTranscript({
       return;
     }
     if (isLastStep || !element) {
+      explicitLocateTargetRef.current = null;
       scrollToTop(container, container.scrollHeight, explicit);
       recordPinnedFollow(true);
       if (!explicit) {
@@ -1346,9 +1408,11 @@ export function AgentTranscript({
       element.getBoundingClientRect().top -
       container.getBoundingClientRect().top +
       container.scrollTop;
-    scrollToTop(container, Math.max(0, top - 12), explicit);
-    // An explicit pick of an older step is the one posture that must survive
-    // the next batch as "detached", even if the animation has not settled.
+    const target = Math.max(0, top - 12);
+    // Hold the detached posture until this animated target is reached: a
+    // streamed batch during the tween must not be read as "still following".
+    explicitLocateTargetRef.current = target;
+    scrollToTop(container, target, explicit);
     recordPinnedFollow(false);
     if (!explicit) {
       syncScrollState();
@@ -1368,6 +1432,7 @@ export function AgentTranscript({
     if (!container) {
       return;
     }
+    explicitLocateTargetRef.current = null;
     scrollToTop(container, container.scrollHeight);
     recordPinnedFollow(true);
     setShowJump(false);

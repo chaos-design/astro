@@ -3290,8 +3290,8 @@ pre,
 }
 
 /* The recorded end cause, next to the status word. The row shows only a
-   one-line ellipsized excerpt: a host detail can carry 120 characters of
-   machine text, and letting it wrap turned the small STATUS chip into a
+   one-line ellipsized excerpt: a host detail can be an arbitrarily long stack
+   or JSON dump, and letting it wrap turned the small STATUS chip into a
    multi-line box. The full text lives in the row's hover card. */
 .run-history__reason {
   color: color-mix(in srgb, var(--status-failed) 72%, var(--muted));
@@ -3635,6 +3635,16 @@ pre,
   color: color-mix(in srgb, var(--cyan) 78%, var(--muted-soft));
   font-weight: var(--weight-medium);
   letter-spacing: 0.08em;
+}
+
+/* Captured status reasons are kept whole in the projection (no 120-char cut);
+   clamp only the display so a long stack cannot turn this small card into a
+   wall of text. The full string stays in the DOM and in `title`. */
+.run-history__tooltip .run-history__tooltip-status {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 /*
@@ -7878,8 +7888,14 @@ pre,
    the atom's tone, the same `--type-tone` the canvas node uses, so a badge and
    the node it names read as one category. A hairline border and a small radius
    keep it compact instead of the large duration pill. */
-.atomic-log__row .atomic-log__type {
+/* The fallback must stay lower-specificity than `.atomic-log__type.tone-*`:
+   an equal-specificity rule here would win by source order and silence every
+   tone colour. */
+.atomic-log__type {
   --type-tone: var(--muted-soft);
+}
+
+.atomic-log__row .atomic-log__type {
   flex: 0 0 auto;
   padding: 0 4px;
   border: 1px solid color-mix(in srgb, var(--type-tone) 45%, var(--line));

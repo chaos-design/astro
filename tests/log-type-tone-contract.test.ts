@@ -33,6 +33,11 @@ test("the TYPE badge paints from the shared tone, not a hardcoded colour", () =>
   const start = styles.indexOf(".atomic-log__row .atomic-log__type {");
   assert.notEqual(start, -1, "badge rule must exist");
   const badge = styles.slice(start, styles.indexOf("}", start) + 1);
+  // The fallback must live in a lower-specificity selector. An equal-specificity
+  // `.atomic-log__row .atomic-log__type` declaration here would win by source
+  // order and silence every `.tone-*` colour — the computed badge would be grey.
+  assert.doesNotMatch(badge, /--type-tone:/);
+  assert.match(styles, /\.atomic-log__type \{\s*--type-tone: var\(--muted-soft\);/);
   assert.match(badge, /color: var\(--type-tone\);/);
   assert.doesNotMatch(badge, /var\(--violet\)/);
   assert.doesNotMatch(badge, /var\(--violet-deep\)/);

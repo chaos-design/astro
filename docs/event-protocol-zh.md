@@ -206,8 +206,9 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 | 中止/中断 | —（只出 `Stop` / `StopFailure`） | `Interrupt` | — | `Interrupt` | — | `turn/end` 的 `aborted` / `interrupted` | 推导 `session.execution.interrupted` 等 | `message_end.stopReason=aborted` |
 
 失败原因优先取 `payload.error_message`、`payload.denial_reason`、
-`payload.reason`、`payload.error`、`payload.message`，截断 120 字符后作为运行
-详情展示；`payload.error_type` 保留原始错误分类，用于区分限流与真实故障。
+`payload.reason`、`payload.error`、`payload.message`，完整保留为运行详情（投影层
+不再截断；列表行与悬浮卡各自做视觉省略），`payload.error_type` 保留原始错误分类，
+用于区分限流与真实故障。
 
 异常 Hook 与其他 Hook 使用同一套执行约束：命令超时 5 秒，采集器始终以退出码 0
 结束，写盘或配置失败只在 stderr 报告并丢弃该条事件，**不得阻断智能体执行**。

@@ -187,7 +187,7 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   assert.match(agentTranscript, /latestStepHiddenOutside\(viewport, stepRect\)/);
   assert.match(
     agentTranscript,
-    /hidden > AGENT_SCROLL_HIDDEN_STEP_THRESHOLD && \(live \|\| scrollable\)/,
+    /hidden > AGENT_SCROLL_HIDDEN_STEP_THRESHOLD &&\s*\n\s*\(liveRef\.current \|\| scrollable\)/,
   );
   assert.doesNotMatch(agentTranscript, /scrolledUpRef|lastScrollTopRef/);
   assert.doesNotMatch(agentTranscript, /AGENT_SCROLL_JUMP_THRESHOLD/);
@@ -1307,4 +1307,48 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   assert.match(agentTranscript, /第 \{hoveredTick\.tick\.turn\} 轮/);
   assert.doesNotMatch(agentTranscript, /<span className="agent-transcript__progress-tip"/);
   assert.match(stylesForOverlay, /\.agent-transcript__progress-tip \{[\s\S]*?width: 148px[\s\S]*?pointer-events: none/);
+});
+
+/**
+ * Returning to the transcript tail is a gesture that re-arms the rail's Live
+ * toggle; scroll pinning itself stays a live DOM read, never a cached flag.
+ */
+test("a return to the tail re-arms the rail Live toggle", () => {
+  assert.match(agentTranscript, /onReturnToBottom\?: \(\) => void/);
+  assert.match(
+    agentTranscript,
+    /if \(absoluteBottom && !tailReturnRef\.current\)/,
+  );
+  assert.match(agentTranscript, /onReturnToBottomRef\.current\?\.\(\)/);
+  assert.match(agentTranscript, /tailReturnRef\.current = absoluteBottom/);
+  assert.match(overlay, /onReturnToBottom\?: \(\) => void/);
+  assert.match(overlay, /onReturnToBottom=\{onReturnToBottom\}/);
+  assert.match(app, /onOverlayReturnToBottom: \(\) => void/);
+  assert.match(app, /onOverlayReturnToBottom=\{handleOverlayReturnToBottom\}/);
+  assert.match(
+    app,
+    /if \(overlayFollowAvailable && !overlayFollowing\) \{\s*\n\s*handleOverlayFollowingChange\(true\)/,
+  );
+});
+
+/**
+ * An explicit pick animates to a target. Until that scroll lands, follow must
+ * stay off — otherwise a streamed batch during the tween jumps back to the
+ * tail and the pick is lost.
+ */
+test("an explicit locate holds follow until its animated target is reached", () => {
+  assert.match(agentTranscript, /explicitLocateTargetRef\.current = target/);
+  assert.match(
+    agentTranscript,
+    /explicitLocateTargetRef\.current === null &&\s*\n\s*followAfterAppend\(/,
+  );
+  assert.match(
+    agentTranscript,
+    /if \(pendingTarget !== null\) \{[\s\S]*?following = false;/,
+  );
+  assert.match(
+    agentTranscript,
+    /const record = !suppressNextScrollRecordRef\.current/,
+  );
+  assert.match(agentTranscript, /const steps = stepsRef\.current/);
 });

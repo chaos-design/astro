@@ -311,6 +311,30 @@ test("one entry larger than the read window is captured whole", () => {
   assert.equal(result.truncated, false);
 });
 
+test("an unterminated line past the read ceiling cannot stall the hook", () => {
+  const directory = makeDir();
+  const transcript = path.join(directory, "ceiling.jsonl");
+  // 8 MiB with no newline: growing the window must stop at the ceiling and
+  // move the cursor forward, instead of re-reading the whole file on every
+  // hook (which would spend the 5s fail-open budget).
+  fs.writeFileSync(transcript, "x".repeat(8 * 1024 * 1024 + 512), "utf8");
+  const first = readTranscriptEvents({
+    transcriptPath: transcript,
+    sessionId: "ceiling-1",
+    source: "workbuddy",
+  });
+  assert.ok(first.bytesRead <= 8 * 1024 * 1024);
+  assert.equal(first.payloads.length, 0);
+  assert.equal(first.state.offset, 8 * 1024 * 1024);
+  const second = readTranscriptEvents({
+    transcriptPath: transcript,
+    sessionId: "ceiling-1",
+    source: "workbuddy",
+    state: first.state,
+  });
+  assert.equal(second.state.offset, first.state.offset);
+});
+
 test("a corrupt line costs that line only", () => {
   const directory = makeDir();
   const transcript = path.join(directory, "corrupt.jsonl");

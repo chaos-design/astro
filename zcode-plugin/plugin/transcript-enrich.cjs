@@ -17,9 +17,11 @@ const path = require("node:path");
  * - **Incremental**: a persisted byte offset per transcript means a hook only
  *   reads the bytes appended since the last one. A rewound/shrunk file resets
  *   to 0 (the host rotated or rewrote it).
- * - **Bounded**: one read takes at most {@link MAX_READ_BYTES}; whatever does
- *   not fit stays for the next hook, so a huge transcript can never turn a
- *   hook into a long task.
+ * - **Bounded**: one read starts at {@link MAX_READ_BYTES} and grows only to
+ *   cover a single unterminated line, up to {@link MAX_LINE_READ_BYTES}. A line
+ *   past that ceiling is skipped as a corrupt record; whatever does not fit
+ *   stays for the next hook, so a huge transcript can never turn a hook into a
+ *   long task.
  * - **Idempotent**: every entry's own id is remembered (bounded ring) and
  *   stamped as the canonical `messageId`, so a re-read after a crash, a
  *   duplicated hook, or a host that replays its tail cannot duplicate a step.
@@ -40,6 +42,14 @@ const MESSAGE_EVENT = "AgentMessage";
  * single line longer than the window grows *this* read until its newline is
  * in view, so a long message is never stranded or cut off. */
 const MAX_READ_BYTES = 256 * 1024;
+/**
+ * Hard ceiling for growing a single read to cover one unterminated line. A
+ * real transcript entry is far smaller; without a ceiling an 8 MiB+ file being
+ * written mid-line would make every hook read the whole remaining file and
+ * risk the 5s fail-open budget. A line past this is skipped as a corrupt record
+ * (it costs only itself) instead of stranding the cursor.
+ */
+const MAX_LINE_READ_BYTES = 8 * 1024 * 1024;
 /** Remembered entry ids per transcript, oldest evicted first. */
 const MAX_REMEMBERED_IDS = 4000;
 /**
@@ -513,11 +523,24 @@ function readTranscriptEvents(options) {
         start + readSize >= stats.size) {
       break;
     }
-    readSize = Math.min(readSize * 2, stats.size - start);
+    const grown = Math.min(readSize * 2, stats.size - start);
+    if (grown <= readSize || readSize >= MAX_LINE_READ_BYTES) {
+      break;
+    }
+    readSize = Math.min(grown, MAX_LINE_READ_BYTES);
   }
   const lastNewline = chunk.lastIndexOf("\n");
   const complete = lastNewline >= 0 ? chunk.slice(0, lastNewline + 1) : "";
-  const nextOffset = start + Buffer.byteLength(complete, "utf8");
+  // A line without a terminator at the hard ceiling is pathological (a corrupt
+  // or gigantic record). Advance past the bytes actually read instead of
+  // re-reading them on every hook; only that one record is lost.
+  const oversized =
+    lastNewline < 0 &&
+    bytesRead === readSize &&
+    readSize >= MAX_LINE_READ_BYTES;
+  const nextOffset = oversized
+    ? start + bytesRead
+    : start + Buffer.byteLength(complete, "utf8");
   const entries = [];
   for (const line of complete.split("\n")) {
     const trimmed = line.trim();

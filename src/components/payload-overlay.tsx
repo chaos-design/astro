@@ -483,6 +483,7 @@ export function PayloadOverlay({
   label,
   onFollowingChange,
   onOpenChange,
+  onReturnToBottom,
   onSelectAtom,
   open,
   payload,
@@ -542,6 +543,8 @@ export function PayloadOverlay({
   label: string;
   onFollowingChange?: (following: boolean) => void;
   onOpenChange: (open: boolean) => void;
+  /** Reader returned to the transcript tail after scrolling away. */
+  onReturnToBottom?: () => void;
   onSelectAtom: (atomId: string, eventId: string) => void;
   open: boolean;
   payload: unknown;
@@ -1346,6 +1349,7 @@ export function PayloadOverlay({
                 runDurationMs={agentRunDurationMs}
                 runState={agentRunState}
                 onActiveEventChange={setContentActiveEventId}
+                onReturnToBottom={onReturnToBottom}
               />
             ) : viewMode === "preview" ? (
               <div className="payload-overlay__preview-grid">

@@ -1005,8 +1005,12 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   lands; arming rides the session's newest prompt run
   with no explicit atom selection (like the footer Live jump) and then only
   *scrolls* the selected row into view as new events land — never a selection
-  change, or Live following dies mid-question; picking any row disarms. Armed
-  is the follow posture (selection cleared): a genuinely executing message
+  change, or Live following dies mid-question; picking any row disarms. The
+  reader returning to the transcript **tail** is a separate gesture: its rising
+  edge reports through `onReturnToBottom` and re-arms the toggle (only while the
+  session is followable and the toggle was off), so "scroll back to the bottom
+  keeps the newest message" applies to the Live button as well as to scroll
+  pinning. Armed is the follow posture (selection cleared): a genuinely executing message
   keeps advancing to its newest atom, a STALE one lands on its newest event
   and resumes following the moment it produces an event again. Armed
   it breathes (a `payload-follow-breathe` halo); the label is the console's

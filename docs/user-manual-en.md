@@ -534,9 +534,10 @@ model switch shows the last observation. Clients that do not report a model
 not rendered as "unknown". A prompt run begins with one
 `UserPromptSubmit` and contains every following event before the next prompt.
 On an abnormal end the row's `STATUS` tag carries the end reason as a
-**one-line ellipsized excerpt** — a host detail can be 120 characters of
-machine text, and wrapping it turned the small chip into a multi-line box;
-the full reason and host text stay in the hover card's `STATUS` line.
+**one-line ellipsized excerpt** — a host detail can be a long stack or JSON
+dump, and wrapping it turned the small chip into a multi-line box; the full
+reason and host text stay in the hover card's `STATUS` line, clamped to three
+display lines with the whole string still in the DOM and its `title`.
 
 Click a child row to make that prompt run the active diagnostic scope. Clicking
 the parent selects its latest prompt. Only one session thread is expanded at a
@@ -729,7 +730,8 @@ The inspector provides:
   events no longer yank the reader down; new steps only count up on the pill,
   and a click jumps straight to the last step and clears the count. Returning
   to the newest step or the bottom dismisses the pill and resumes automatic
-  following, so new content keeps appending. Opening the dialog or switching
+  following, so new content keeps appending; the rail's Live toggle is re-armed
+  as well (only while the session is followable and the toggle was off). Opening the dialog or switching
   messages first pins to the absolute bottom before paint, so the tail is the
   default position. Following also survives growth — both kinds: a streamed
   snapshot merges into the existing reply step with no new step at all, and a

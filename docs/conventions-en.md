@@ -392,7 +392,11 @@
     Arming rides the session's newest prompt run with no explicit
     atom selection (like the footer Live jump) and then only *scrolls* the
     selected row into view as new events land — never a selection change;
-    picking any row disarms. Armed is the follow posture: a genuinely executing
+    picking any row disarms. Returning to the transcript tail is a separate
+    gesture: the `onReturnToBottom` rising edge re-arms the toggle (only while
+    the session is followable and it was off), so "scroll back to the bottom
+    keeps the newest message" applies to the Live button as well as to scroll
+    pinning. Armed is the follow posture: a genuinely executing
     message keeps advancing to its newest atom, a STALE one lands on its newest
     event and resumes following the moment it produces an event again. Armed it
     breathes (a `payload-follow-breathe` halo); the label is the console's own

@@ -1591,7 +1591,11 @@ function RunHistoryDetailsCard({
       <span>{formatRunDate(start)}</span>
       <span>{fullCode}</span>
       {lines.map(([label, value]) => (
-        <span key={label}>
+        <span
+          className={label === "STATUS" ? "run-history__tooltip-status" : undefined}
+          key={label}
+          title={label === "STATUS" ? value : undefined}
+        >
           <b className="run-history__tooltip-label">{label}</b> · {value}
         </span>
       ))}
@@ -3411,6 +3415,7 @@ function TraceInspector({
   overlayAgentPlatform,
   overlaySearchEvent,
   onOverlayFollowingChange,
+  onOverlayReturnToBottom,
   onOverlaySelectEvent,
   overlayPayloadForAtom,
   overlayVariantForAtom,
@@ -3476,6 +3481,7 @@ function TraceInspector({
   /** Deep payload match for the rail's search (shared per-event haystacks). */
   overlaySearchEvent: (eventId: string, needle: string) => boolean;
   onOverlayFollowingChange: (following: boolean) => void;
+  onOverlayReturnToBottom: () => void;
   onOverlaySelectEvent: (atomId: string, eventId: string) => void;
   overlayPayloadForAtom: (atomId: string, eventId?: string) => unknown;
   overlayVariantForAtom: (atomId: string, eventId?: string) => "default" | "question";
@@ -3752,6 +3758,7 @@ function TraceInspector({
         label={`事件载荷检视 · ${activeTab === "input" ? "输入载荷" : activeTab === "output" ? "输出载荷" : "原始数据"}`}
         onFollowingChange={onOverlayFollowingChange}
         onOpenChange={onOverlayOpenChange}
+        onReturnToBottom={onOverlayReturnToBottom}
         onSelectAtom={onOverlaySelectEvent}
         open={overlayOpen}
         payloadForAtom={overlayPayloadForAtom}
@@ -8258,6 +8265,16 @@ export default function App() {
     [activePromptRunKey, currentAtomId, latestPromptRun],
   );
 
+  // Scrolling back to the tail is a fresh gesture, distinct from the explicit
+  // pick that disarmed the toggle. Re-arm only when the session can still be
+  // followed and the toggle is currently off, so a reader who deliberately
+  // armed/disarmed it keeps their choice.
+  const handleOverlayReturnToBottom = useCallback(() => {
+    if (overlayFollowAvailable && !overlayFollowing) {
+      handleOverlayFollowingChange(true);
+    }
+  }, [overlayFollowAvailable, overlayFollowing, handleOverlayFollowingChange]);
+
   const handleReplaySeek = useCallback((index: number) => {
     // Seeking truncates the displayed event prefix and rebuilds the flow;
     // run the derived work as a transition so rapid clicks stay responsive.
@@ -9035,6 +9052,7 @@ export default function App() {
                 overlayAgentPlatform={overlayAgentPlatform}
                 overlaySearchEvent={overlaySearchEvent}
                 onOverlayFollowingChange={handleOverlayFollowingChange}
+                onOverlayReturnToBottom={handleOverlayReturnToBottom}
                 onOverlaySelectEvent={handleOverlaySelectEvent}
                 overlayPayloadForAtom={overlayPayloadForAtom}
                 overlayVariantForAtom={overlayVariantForAtom}
