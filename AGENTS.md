@@ -961,7 +961,11 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   A non-image file renders as a path-labelled attachment chip, never a broken
   `<img>`; a payload record that also carries body text stays content, not an
   attachment. A one-element array renders that element's own content (body
-  fields first via `splitPayloadPreview`) with no key/value grid, and an array
+  fields first via `splitPayloadPreview`) with no key/value grid; in a
+   multi-item array, each record field still goes through the same
+   `contentToMarkdown` / `FoldableMarkdown` decision, so a command or nested
+   object keeps its fence instead of becoming a `String(value)` label dump.
+   An array
   nested under `toolResponse.content` is found by `findFirstListPayload`
   through the same compact-list test as `hasListPayload`. The
   Input/Output/Raw tabs and the global expand layer share these two sources;

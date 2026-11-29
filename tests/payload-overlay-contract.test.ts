@@ -1356,3 +1356,18 @@ test("an explicit locate holds follow until its animated target is reached", () 
   );
   assert.match(agentTranscript, /const steps = stepsRef\.current/);
 });
+
+/**
+ * A multi-item array's record fields used to render as `String(value)` — a
+ * shell command or nested JSON became a flat monospaced dump with no fence and
+ * no fold. Every field now goes through the same content decision as a bare
+ * item, so code keeps its fence and long text keeps its toggle.
+ */
+test("array record fields render through the shared content decision", () => {
+  assert.doesNotMatch(itemBlocks, /<dd>\{String\(value\)\}<\/dd>/);
+  assert.match(itemBlocks, /contentToMarkdown\(raw, findPayloadFilePath\(item\)\)/);
+  assert.match(
+    itemBlocks,
+    /<FoldableMarkdown\s+length=\{raw\.length\}\s+raw=\{raw\}\s+source=\{source\}/,
+  );
+});

@@ -341,6 +341,7 @@
     highlighted, wide code blocks and tables scroll inside their block), never
     wholesale-fenced into a horizontally scrolling monospace wall because one
     line inside looks like code (`export type …` sketches in an agent's plan);
+    record fields of a multi-item array go through the same `contentToMarkdown` / `FoldableMarkdown` decision, so a command or nested object keeps its fence instead of a `String(value)` label dump;
     json / diff / xml self-identify and fence unconditionally, and `#` lines
     are comments in shell / Python so they never count as document evidence
     there). The related pane lists **every field** via `collectPayloadFields`

@@ -128,14 +128,34 @@ function PayloadItemContent({
     if (!entries.length) {
       return null;
     }
+    // A field value is still captured content: dumping it with `String(value)`
+    // turned a shell command or a JSON object into one monospaced line of
+    // field-label noise, and it never folded. Run every value through the same
+    // content decision the bare / single-item branch uses, so code keeps its
+    // fence and long plain text keeps its fold toggle.
     return (
       <dl className="payload-item__fields">
-        {entries.map(([key, value]) => (
-          <div className="payload-item__field" key={key}>
-            <dt>{key}</dt>
-            <dd>{String(value)}</dd>
-          </div>
-        ))}
+        {entries.map(([key, value]) => {
+          const raw =
+            typeof value === "string" ? value : payloadToMarkdown(value);
+          const text =
+            typeof value === "string"
+              ? contentToMarkdown(raw, findPayloadFilePath(item))
+              : raw;
+          const source = markdownWithEmbeddedImages(text, value);
+          return (
+            <div className="payload-item__field" key={key}>
+              <dt>{key}</dt>
+              <dd>
+                <FoldableMarkdown
+                  length={raw.length}
+                  raw={raw}
+                  source={source}
+                />
+              </dd>
+            </div>
+          );
+        })}
       </dl>
     );
   }

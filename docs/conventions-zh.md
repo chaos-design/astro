@@ -255,7 +255,8 @@
     仍高亮、宽代码块与宽表格在块内横向滚动），绝不因其中一行像代码
     （计划里勾勒的 `export type …`）而把整篇变成横向滚动的等宽墙；
     json / diff / xml 自识别、无条件围栏，shell / Python 里 `#` 是注释、
-    不算文档证据）；
+    不算文档证据）；多元素数组的记录字段也走同一处 `contentToMarkdown` / `FoldableMarkdown`，
+     命令与嵌套对象保留围栏、长文本保留展开按钮，不再用 `String(value)` 压成标签堆砌；
     仍无内容才回退为高亮 JSON（`payload-preview.ts` 的
     `fallbackPayloadMarkdown`，倾倒前同样剥掉 metadata 键，`captured` 包装只
     倾倒 captured 半边）——切换行必须改变内容，面板不得停留在同一个空态），
