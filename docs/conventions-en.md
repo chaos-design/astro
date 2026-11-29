@@ -931,9 +931,15 @@
   a 20k-row subtree. `buildExecutionTopology`'s per-event pass consults only
   the accumulators whose type sets match the event's name (one name →
   indices map per call) and the question predicates only for
-  `questionCandidateEventNames`. The excluded tool-input keys are one
-  module-level `Set`, never rebuilt per event — a hot per-batch path must not
-  call the full `projectTraceEvents` or re-parse stable payloads.
+  `questionCandidateEventNames`. That pass is resumable too: a bounded fold pool
+  keyed by platform and a sampled event-id prefix carries the per-atom
+  accumulators, subagent runs, prompt/terminal indices and tool count, so a
+  streaming batch folds only its appended slice and rebuilds nodes from the
+  carried state; a shorter / reordered history or another platform rebuilds in
+  its own slot. A subagent run discovered in a new slice also scans the folded
+  prefix for its children, matching a full rebuild. The excluded tool-input keys
+  are one module-level `Set`, never rebuilt per event — a hot per-batch path
+  must not call the full `projectTraceEvents` or re-parse stable payloads.
 - **Never report a count that is not known yet.** Until the snapshot lands RUN
   HISTORY shows skeleton rows and a `loading…` subtitle, and the header marker
   reads `connecting`. `0 runs` and `offline` are statements about confirmed

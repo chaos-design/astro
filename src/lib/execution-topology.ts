@@ -34,6 +34,9 @@ type SubagentAtomTemplate = [
 type SubagentRun = {
   id: string;
   safeId: string;
+  /** Position of the SubagentStart in the full event list — the fallback id
+   *  generator uses this index, so it must survive an incremental fold. */
+  startIndex: number;
   startEvent: TraceEvent;
   stopEvent: TraceEvent | null;
   events: TraceEvent[];
@@ -89,52 +92,16 @@ function getSubagentId(event: TraceEvent | undefined, index: number) {
   );
 }
 
-function buildSubagentRuns(events: TraceEvent[]): SubagentRun[] {
-  return events
-    .filter((event) => event.eventName === "SubagentStart")
-    .map((startEvent, index) => {
-      const id = getSubagentId(startEvent, index);
-      const startIndex = events.indexOf(startEvent);
-      const stopEvent = events
-        .slice(startIndex + 1)
-        .find(
-          (event) =>
-            event.eventName === "SubagentStop" &&
-            getSubagentId(event, index) === id,
-        );
-      const endTime = stopEvent ? eventTime(stopEvent) : Number.POSITIVE_INFINITY;
-      const childEvents = events.filter((event) => {
-        const belongsToSubagent =
-          event.parentId === id ||
-          event.payload?.agent_id === id ||
-          event.payload?.subagent_id === id;
-        const timestamp = eventTime(event);
-        return (
-          belongsToSubagent &&
-          timestamp >= eventTime(startEvent) &&
-          timestamp <= endTime
-        );
-      });
-      return {
-        id,
-        safeId: id.replace(/[^a-zA-Z0-9_-]+/g, "-"),
-        startEvent,
-        stopEvent: stopEvent || null,
-        events: childEvents,
-      };
-    });
-}
-
 function getAtomStatus(
   event: TraceEvent | null | undefined,
-  events: TraceEvent[],
+  lastEventId: string,
   complete: boolean,
   waitingEvents?: readonly string[],
 ): AtomStatus {
   if (!event) return "idle";
   if (
     !complete &&
-    event.id === events.at(-1)?.id &&
+    event.id === lastEventId &&
     isWaitingTraceEvent(event, waitingEvents)
   ) {
     return "waiting";
@@ -150,7 +117,7 @@ function getAtomStatus(
   if (isUserQuestionEvent(event) && !isUserQuestionStartEvent(event)) {
     return "complete";
   }
-  if (!complete && event.id === events.at(-1)?.id) return "running";
+  if (!complete && event.id === lastEventId) return "running";
   return "complete";
 }
 
@@ -160,35 +127,38 @@ function getAtomStatus(
  */
 const toolResultEventNames = new Set(["PostToolUse", "PostToolUseFailure"]);
 
-function createBaseNodes(
-  events: TraceEvent[],
-  complete: boolean,
-  atoms: AtomDefinition[],
-  platform: PlatformConfig,
-  preToolCount: number,
-): HarnessNode[] {
-  // One pass over the events (chronological) feeds every atom at once. The
-  // previous shape ran three full `events.filter` scans per atom — matching,
-  // count and the PreToolUse iteration count — so a 20k-event active run paid
-  // ~3 × atoms × 20k `.includes` checks per streaming batch. The single pass
-  // below does `atoms × events` set lookups and keeps the last-seen event in
-  // chronological order, which is exactly what `.at(-1)` on the old filtered
-  // arrays returned.
-  type AtomAccumulator = {
-    atom: AtomDefinition;
-    matchSet: Set<string>;
-    countSet: Set<string>;
-    matching: TraceEvent[];
-    lastToolResult: TraceEvent | null;
-    counting?: number;
-  };
-  const accumulators: AtomAccumulator[] = atoms.map((atom) => ({
+type TopologyAtomState = {
+  atom: AtomDefinition;
+  matchSet: Set<string>;
+  countSet: Set<string>;
+  matching: TraceEvent[];
+  lastToolResult: TraceEvent | null;
+  counting: number;
+};
+
+function createAtomStates(atoms: AtomDefinition[]): TopologyAtomState[] {
+  return atoms.map((atom) => ({
     atom,
     matchSet: new Set(atom.eventTypes),
     countSet: new Set(atom.countEventTypes || atom.eventTypes),
     matching: [],
     lastToolResult: null,
+    counting: 0,
   }));
+}
+
+/**
+ * One pass over a slice of primary events feeds every atom at once. Kept as a
+ * fold so a streaming batch can append its slice to previously folded state
+ * instead of re-walking the whole session. The event name → accumulator maps
+ * are rebuilt per call (names × atoms), which is tiny next to the events.
+ */
+function foldAtomEvents(
+  states: TopologyAtomState[],
+  events: readonly TraceEvent[],
+  from: number,
+  to: number,
+): void {
 
   // One event name → accumulator-indices map, built once per call (names ×
   // atoms), so the per-event pass consults only the atoms whose type sets can
@@ -196,7 +166,7 @@ function createBaseNodes(
   // 20k-event run paid ~2 × atoms × events Set lookups per streaming batch.
   const matchBuckets = new Map<string, number[]>();
   const countBuckets = new Map<string, number[]>();
-  accumulators.forEach((state, index) => {
+  states.forEach((state, index) => {
     for (const name of state.matchSet) {
       const bucket = matchBuckets.get(name);
       if (bucket) {
@@ -219,7 +189,7 @@ function createBaseNodes(
   // question signal at all (a Notification matches without being in any
   // eventTypes list).
   const questionAtomIndices: number[] = [];
-  accumulators.forEach((state, index) => {
+  states.forEach((state, index) => {
     if (state.atom.id === "user-question") {
       questionAtomIndices.push(index);
       for (const name of questionCandidateEventNames) {
@@ -239,7 +209,8 @@ function createBaseNodes(
     }
   });
 
-  for (const event of events) {
+  for (let step = from; step < to; step += 1) {
+    const event = events[step];
     // The question predicates are the expensive per-event work (a tool-name
     // candidate walk and payload text scans); only names that can carry a
     // question signal at all pay for them — everything else fails
@@ -255,7 +226,7 @@ function createBaseNodes(
       excluded = isUserQuestionToolEvent(event);
     }
     for (const index of matchBuckets.get(event.eventName) ?? []) {
-      const state = accumulators[index];
+      const state = states[index];
       // Precedence mirrors `atomMatchesEvent`: a positive user-question match
       // wins, then the tool exclusion, then the type set.
       const match =
@@ -272,7 +243,7 @@ function createBaseNodes(
       }
     }
     for (const index of countBuckets.get(event.eventName) ?? []) {
-      const state = accumulators[index];
+      const state = states[index];
       const counted =
         state.atom.id === "user-question"
           ? question
@@ -280,12 +251,21 @@ function createBaseNodes(
             ? false
             : state.countSet.has(event.eventName);
       if (counted) {
-        state.counting = (state.counting ?? 0) + 1;
+        state.counting += 1;
       }
     }
   }
 
-  return accumulators.map((state, index) => {
+}
+
+function buildAtomNodes(
+  states: readonly TopologyAtomState[],
+  complete: boolean,
+  platform: PlatformConfig,
+  lastEventId: string,
+  preToolCount: number,
+): HarnessNode[] {
+  return states.map((state, index) => {
     const atom = state.atom;
     const matchingEvents = state.matching;
     const latestEvent = matchingEvents.at(-1) || null;
@@ -319,12 +299,12 @@ function createBaseNodes(
       data: {
         ...atom,
         index,
-        count: state.counting ?? 0,
+        count: state.counting,
         platform: platform.id,
         actor: event?.source?.toUpperCase() || "SYSTEM",
         status: getAtomStatus(
           statusEvent,
-          events,
+          lastEventId,
           complete,
           platform.waitingEvents,
         ),
@@ -343,6 +323,26 @@ function createBaseNodes(
       },
     };
   });
+}
+
+/** Full rebuild helper, used when a history is new, reordered or a different
+ *  platform. The app's live derive takes the incremental path below. */
+function createBaseNodes(
+  events: TraceEvent[],
+  complete: boolean,
+  atoms: AtomDefinition[],
+  platform: PlatformConfig,
+  preToolCount: number,
+): HarnessNode[] {
+  const states = createAtomStates(atoms);
+  foldAtomEvents(states, events, 0, events.length);
+  return buildAtomNodes(
+    states,
+    complete,
+    platform,
+    events.at(-1)?.id ?? "",
+    preToolCount,
+  );
 }
 
 function createSubagentNodes(
@@ -488,43 +488,213 @@ function getRouteKind(
   return "execution";
 }
 
+type TopologyFoldState = {
+  platformId: string;
+  count: number;
+  /** The current event array (immutable snapshots, replaced per batch). Kept
+   *  so a newly discovered subagent run can also collect children that were
+   *  folded before its start event arrived. */
+  events: readonly TraceEvent[];
+  eventHashes: number[];
+  atoms: TopologyAtomState[];
+  subagentRuns: SubagentRun[];
+  preToolCount: number;
+  lastPromptIndex: number;
+  lastTerminalIndex: number;
+  lastEventId: string;
+};
+
+// Captured events are immutable; ids alone can identify a prefix here because
+// every event of a session is folded in arrival order and a replaced history
+// gets a fresh slot. Include the timestamp so a rewritten capture cannot masquerade
+// as an append.
+function topologyEventHash(event: TraceEvent): number {
+  const key = `${event.id}\u0000${event.capturedAt}\u0000${event.eventName}`;
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < key.length; index += 1) {
+    hash ^= key.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function topologyPrefixMatches(
+  state: TopologyFoldState,
+  events: readonly TraceEvent[],
+): boolean {
+  const count = state.count;
+  if (events.length < count) {
+    return false;
+  }
+  if (count === 0) {
+    return true;
+  }
+  const spacing = Math.max(1, Math.ceil(count / 16));
+  for (let index = 0; index < count; index += spacing) {
+    if (state.eventHashes[index] !== topologyEventHash(events[index])) {
+      return false;
+    }
+  }
+  return state.eventHashes[count - 1] === topologyEventHash(events[count - 1]);
+}
+
+/** Fold only the appended slice into previously accumulated topology state. */
+function foldTopologyRange(
+  state: TopologyFoldState,
+  events: readonly TraceEvent[],
+  from: number,
+  to: number,
+): void {
+  for (let index = from; index < to; index += 1) {
+    const event = events[index];
+    state.eventHashes[index] = topologyEventHash(event);
+    if (event.eventName === "UserPromptSubmit") {
+      state.lastPromptIndex = index;
+    }
+    if (["Stop", "SessionEnd", "Interrupt"].includes(event.eventName)) {
+      state.lastTerminalIndex = index;
+    }
+    if (event.eventName === "SubagentStart") {
+      const id = getSubagentId(event, index);
+      const run: SubagentRun = {
+        id,
+        safeId: id.replace(/[^a-zA-Z0-9_-]+/g, "-"),
+        startIndex: index,
+        startEvent: event,
+        stopEvent: null,
+        events: [],
+      };
+      // A child may have been written just before its start event landed; the
+      // full rebuild would have collected it, so scan the folded prefix once.
+      for (let previous = 0; previous < from; previous += 1) {
+        const candidate = events[previous];
+        if (
+          candidate.parentId === id ||
+          candidate.payload?.agent_id === id ||
+          candidate.payload?.subagent_id === id
+        ) {
+          run.events.push(candidate);
+        }
+      }
+      state.subagentRuns.push(run);
+    }
+  }
+  if (to > from) {
+    state.lastEventId = events[to - 1].id;
+  }
+
+  for (const run of state.subagentRuns) {
+    if (!run.stopEvent) {
+      const stop = events
+        .slice(from, to)
+        .find(
+          (event) =>
+            event.eventName === "SubagentStop" &&
+            getSubagentId(event, run.startIndex) === run.id,
+        );
+      if (stop) {
+        run.stopEvent = stop;
+      }
+    }
+    const end = run.stopEvent ? eventTime(run.stopEvent) : Number.POSITIVE_INFINITY;
+    for (let index = from; index < to; index += 1) {
+      const event = events[index];
+      const belongs =
+        event.parentId === run.id ||
+        event.payload?.agent_id === run.id ||
+        event.payload?.subagent_id === run.id;
+      if (!belongs) {
+        continue;
+      }
+      const timestamp = eventTime(event);
+      if (
+        timestamp >= eventTime(run.startEvent) &&
+        timestamp <= end &&
+        !run.events.some((candidate) => candidate.id === event.id)
+      ) {
+        run.events.push(event);
+      }
+    }
+  }
+
+  const subagentIds = new Set(state.subagentRuns.map((run) => run.id));
+  const primary: TraceEvent[] = [];
+  for (let index = from; index < to; index += 1) {
+    const event = events[index];
+    if (
+      !event.parentId ||
+      !subagentIds.has(event.parentId) ||
+      ["SubagentStart", "SubagentStop"].includes(event.eventName)
+    ) {
+      primary.push(event);
+      if (event.eventName === "PreToolUse") {
+        state.preToolCount += 1;
+      }
+    }
+  }
+  foldAtomEvents(state.atoms, primary, 0, primary.length);
+  state.events = events;
+  state.count = to;
+}
+
+const topologyFoldStates: TopologyFoldState[] = [];
+const TOPOLOGY_FOLD_LIMIT = 2;
+
+function buildTopologyState(
+  events: readonly TraceEvent[],
+  platformId: string,
+  platform: PlatformConfig,
+): TopologyFoldState {
+  const state: TopologyFoldState = {
+    platformId,
+    count: 0,
+    events,
+    eventHashes: [],
+    atoms: createAtomStates(platform.atoms),
+    subagentRuns: [],
+    preToolCount: 0,
+    lastPromptIndex: -1,
+    lastTerminalIndex: -1,
+    lastEventId: "",
+  };
+  foldTopologyRange(state, events, 0, events.length);
+  return state;
+}
+
 export function buildExecutionTopology(
   events: TraceEvent[],
   platformId = "chatgpt",
 ): ExecutionTopology {
   const platform = getAtomPlatformConfig(platformId);
-  const subagentRuns = buildSubagentRuns(events);
-  const subagentIds = new Set(subagentRuns.map((run) => run.id));
-  const primaryEvents = events.filter(
-    (event) =>
-      !event.parentId ||
-      !subagentIds.has(event.parentId) ||
-      ["SubagentStart", "SubagentStop"].includes(event.eventName),
+  let state = topologyFoldStates.find(
+    (candidate) =>
+      candidate.platformId === platformId &&
+      topologyPrefixMatches(candidate, events),
   );
-  const lastPromptIndex = events.findLastIndex(
-    (event) => event.eventName === "UserPromptSubmit",
-  );
-  const lastTerminalIndex = events.findLastIndex((event) =>
-    ["Stop", "SessionEnd", "Interrupt"].includes(event.eventName),
-  );
-  const complete = lastTerminalIndex >= Math.max(0, lastPromptIndex);
-  const toolCount = primaryEvents.filter(
-    (event) => event.eventName === "PreToolUse",
-  ).length;
-  const baseNodes = createBaseNodes(
-    primaryEvents,
+  if (!state) {
+    state = buildTopologyState(events, platformId, platform);
+    topologyFoldStates.push(state);
+    if (topologyFoldStates.length > TOPOLOGY_FOLD_LIMIT) {
+      topologyFoldStates.shift();
+    }
+  } else if (events.length > state.count) {
+    foldTopologyRange(state, events, state.count, events.length);
+  }
+  const complete = state.lastTerminalIndex >= Math.max(0, state.lastPromptIndex);
+  const baseNodes = buildAtomNodes(
+    state.atoms,
     complete,
-    platform.atoms,
     platform,
-    toolCount,
+    state.lastEventId,
+    state.preToolCount,
   );
-  const subagentNodes = subagentRuns.flatMap((run, index) =>
+  const subagentNodes = state.subagentRuns.flatMap((run, index) =>
     createSubagentNodes(run, index, baseNodes.length + index * 8, platform),
   );
   const nodes = [...baseNodes, ...subagentNodes];
   const dynamicEdges: EdgeDefinition[] = [];
 
-  subagentRuns.forEach((run, runIndex) => {
+  state.subagentRuns.forEach((run, runIndex) => {
     const layerY = 1130 + runIndex * 210;
     const prefix = `harness-subagent-${run.safeId}`;
     dynamicEdges.push([
@@ -571,7 +741,7 @@ export function buildExecutionTopology(
   );
   const layers = [
     ...platform.layers,
-    ...subagentRuns.map((run, index) => ({
+    ...state.subagentRuns.map((run, index) => ({
       id: `subagent-${run.safeId}`,
       index: String(7 + index).padStart(2, "0"),
       label: "Subagent Execute",
@@ -594,8 +764,8 @@ export function buildExecutionTopology(
     layers,
     platform,
     meta: {
-      subagentCount: subagentRuns.length,
-      toolCount,
+      subagentCount: state.subagentRuns.length,
+      toolCount: state.preToolCount,
       complete,
       nodeWidth: topologyGeometry.nodeWidth,
       nodeHeight: topologyGeometry.nodeHeight,

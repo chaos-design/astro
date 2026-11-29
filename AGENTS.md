@@ -739,7 +739,13 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `projectTraceEvents` or re-parse stable payloads; `buildExecutionTopology`'s
   per-event pass consults only the accumulators whose type sets match the
   event's name (one name → indices map per call) and the question predicates
-  only for `questionCandidateEventNames`.
+  only for `questionCandidateEventNames`. That pass is also **resumable**: a
+  bounded fold pool keyed by platform and a sampled event-id prefix carries the
+  per-atom accumulators, subagent runs, prompt/terminal indices and tool count,
+  so a streaming batch folds only its appended slice and rebuilds node objects
+  from the carried state; a shorter / reordered history or another platform
+  rebuilds in its own slot. Subagent runs discovered in a new slice also collect
+  children from the folded prefix, matching a full rebuild.
 - A count that is not known yet is not reported as zero: while the first
   snapshot is in flight RUN HISTORY renders skeleton rows with a `loading…`
   subtitle, and the header marker reads `connecting`. `offline` means a
