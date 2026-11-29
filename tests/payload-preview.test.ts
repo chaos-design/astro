@@ -438,3 +438,28 @@ test("an event envelope previews only its payload, never its stamps", () => {
   });
   assert.equal(payloadBodyOf("plain text"), "plain text");
 });
+
+test("plain shell commands are Code, but sentences about them stay prose", () => {
+  for (const command of [
+    "pnpm build",
+    "git status",
+    "npm run build",
+    "sudo pnpm install --frozen-lockfile",
+    "curl https://example.com/path#section",
+  ]) {
+    assert.match(contentToMarkdown(command), /^```bash\n/, command);
+  }
+  assert.equal(contentToMarkdown("git status shows changes"), "git status shows changes");
+});
+
+test("a subscript call is code, but a plan sketching a type stays a document", () => {
+  assert.match(contentToMarkdown("const result = items[0](ctx);"), /^```typescript\n/);
+  const plan = "## Plan\n\n**Layout:** two columns\n\nexport type Spec = { id: string };";
+  assert.equal(contentToMarkdown(plan), plan);
+});
+
+test("a bare string tool response is content, not metadata", () => {
+  const split = splitPayloadPreview({ tool_response: "pnpm build" });
+  assert.equal(split.content, "pnpm build");
+  assert.equal(split.related.length, 0);
+});

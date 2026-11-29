@@ -1052,7 +1052,10 @@ export function buildSessionPromptRuns(
     const startIndex = promptIndexes[index];
     const endIndex = promptIndexes[index + 1] ?? session.events.length;
     const promptWindow = session.events.slice(startIndex, endIndex);
-    const terminalIndex = promptWindow.findIndex(
+    // The *last* terminal event closes the window. A mid-turn failure that a
+    // later Stop superseded must not freeze the run at the earlier event —
+    // that is what left an executing prompt wearing a failed capsule.
+    const terminalIndex = promptWindow.findLastIndex(
       (event) =>
         promptTerminalEvents.has(event.eventName),
     );
@@ -1460,6 +1463,11 @@ export function createSessionProjection(): (
  * loop never allocates a fresh array per event. */
 const executionProgressEvents = new Set([
   "AgentMessage",
+  // A new model step (`session.step.started` → Notification) is proof the loop
+  // is still running, so it revives a recoverable failed/waiting state just as
+  // a streamed text snapshot does. A real terminal outcome has `runEnded` set
+  // and stays terminal regardless.
+  "Notification",
   "ElicitationResult",
   "PostToolUse",
   "PreToolUse",

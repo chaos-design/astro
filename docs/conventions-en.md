@@ -102,7 +102,7 @@
     Markdown parsing, code syntax highlighting and
     HTML sanitizing live only in `src/lib/markdown-preview.ts`
     (`renderMarkdownPreview`, with highlight.js registering only the languages
-    captured payloads carry; shell fences use a dedicated escaped tokenizer
+    captured payloads carry; shell fences use a dedicated escaped tokenizer that colours the whole command phrase (verb, subcommand, plain arguments), treats `:` / `#` inside a word as part of it and includes `shell-session`
     that colours commands, flags, assignments and variables). A fence that
     names its language is wrapped in a
     `.md-code` header: the language badge renders **outside** the scrolling
@@ -328,7 +328,11 @@
     json / diff / xml / typescript / python / bash; weak signals additionally
     require code punctuation or a multi-line body so prose never gets
     colourised — a single-line shell command qualifies through flags, chains,
-    variables or a `VAR=value` prefix, a shebang on its own; every unwrapped
+    variables, a `VAR=value` prefix, or a command verb with plain arguments
+    (`pnpm build`, `git status`, `npm run build`) when the line is not a sentence
+    about a command; `items[0](ctx)` is no longer a Markdown link, while a
+    heading or JSDoc block still makes the text a document; a shebang qualifies
+    on its own. every unwrapped
     result text goes through this one fence decision, so a captured tool
     command never falls back to an uncoloured paragraph; a keyword match is
     **per-line** evidence, so a text carrying

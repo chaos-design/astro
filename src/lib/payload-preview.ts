@@ -357,12 +357,22 @@ export function splitPayloadPreview(value: unknown, depth = 0, seen = new WeakSe
         continue;
       }
     }
-    if (CONTAINER_KEYS.includes(name) && item && typeof item === "object") {
-      const nested = splitPayloadPreview(item, depth + 1, seen);
-      if (nested.content) {
-        contents.push(nested.content);
+    if (CONTAINER_KEYS.includes(name) && item !== null && item !== undefined) {
+      if (typeof item === "object") {
+        const nested = splitPayloadPreview(item, depth + 1, seen);
+        if (nested.content) {
+          contents.push(nested.content);
+        }
+        related.push(...nested.related);
+      } else {
+        // A tool response can be a bare string (`{ tool_response: "pnpm
+        // build" }`). Treating it as metadata lost the only content the
+        // payload had, so Preview fell back to prose with an empty body.
+        const text = extractContentText(item);
+        if (text) {
+          contents.push(text);
+        }
       }
-      related.push(...nested.related);
       continue;
     }
     if (typeof item === "object" && item !== null && !isAnnotation(key) && !isMeta(key)) {
@@ -659,6 +669,10 @@ function mergeRelated(fields: RelatedField[]): RelatedField[] {
   return out;
 }
 
+/** Words that turn a command-shaped line into a sentence about a command. */
+const PROSE_EVIDENCE =
+  /\s(?:shows?|displays?|reports?|is|are|was|were|has|have|will|can|failed|succeeded|works?)\s/i;
+
 /**
  * Conservative code-language inference for a captured text. Only strong
  * signals count — a wrong guess colours prose into noise, so everything here
@@ -690,8 +704,17 @@ export function inferCodeLanguage(text: string): string | null {
     /\s--?[A-Za-z0-9]|&&|\s\|\s|\$[A-Za-z_{]|^[A-Za-z_][A-Za-z0-9_]*=|[A-Za-z0-9_]+:[A-Za-z0-9_-]+/.test(
       body,
     );
+  // A bare command (`pnpm build`, `git status`, `npm run build`) is still code
+  // even without flags, pipes or variables. It only counts when the line reads
+  // as a command and not as a sentence about one — "git status shows changes"
+  // must stay prose.
+  const proseEvidence = PROSE_EVIDENCE.test(body);
+  const shellCommand = candidate === "bash" && SHELL_VERB_RE.test(body) && !proseEvidence;
   const looksLikeCode =
-    /[{};=<>[\]]/.test(body) || body.includes("\n") || (candidate === "bash" && shellEvidence);
+    /[{};=<>[\]]/.test(body) ||
+    body.includes("\n") ||
+    (candidate === "bash" && shellEvidence) ||
+    shellCommand;
   return looksLikeCode ? candidate : null;
 }
 
@@ -824,7 +847,7 @@ function hasMarkdownBlockStructure(text: string, allowHashHeading: boolean): boo
   return (
     (allowHashHeading && HEADING_LINE.test(text)) ||
     /\*\*[^*\n]+\*\*/.test(text) || // strong emphasis
-    /\[[^\]\n]+\]\([^)\n]+\)/.test(text) || // link
+    /\[(?!\d+\])[^\]\n]+\]\([^)\n]+\)/.test(text) || // link (not items[0](ctx))
     /^\s{0,3}\d+[.)]\s+\S/m.test(text) || // ordered list
     /^\s{0,3}[-*+]\s+\S/m.test(text) || // bullet list
     text.includes("```") || // the document already fences its own code
@@ -845,7 +868,11 @@ function hasMarkdownBlockStructure(text: string, allowHashHeading: boolean): boo
  * block structure renders as the document it is, its own fenced code still
  * highlighted inside, instead of one horizontally scrolling code block.
  */
-export function contentToMarkdown(content: string, filePath?: string | null): string {
+export function contentToMarkdown(
+  content: string,
+  filePath?: string | null,
+  forcedLanguage?: string | null,
+): string {
   const text = content.trim();
   if (!text) {
     return "";
@@ -857,7 +884,9 @@ export function contentToMarkdown(content: string, filePath?: string | null): st
   const numbered = parseNumberedCode(text);
   const pathLanguage = languageFromFilePath(filePath);
   const language =
-    pathLanguage ?? inferCodeLanguage(numbered ? numbered.lines.join("\n") : text);
+    forcedLanguage ??
+    pathLanguage ??
+    inferCodeLanguage(numbered ? numbered.lines.join("\n") : text);
   if (numbered) {
     return fenceCode(text.trimEnd(), language);
   }
@@ -874,10 +903,28 @@ export function contentToMarkdown(content: string, filePath?: string | null): st
       return fenceCode(text.trimEnd(), language);
     }
     const structural = language === "json" || language === "diff" || language === "xml";
+    // A source line with real code punctuation is code even when a JSDoc bullet
+    // or a subscript like `items[0](ctx)` looks document-shaped. The prose
+    // guard keeps a Markdown plan that merely sketches `export type …` intact.
+    const codeWins =
+      (language === "typescript" || language === "python") &&
+      /[;=]/.test(text) &&
+      !PROSE_EVIDENCE.test(text) &&
+      // A Markdown heading is unambiguous document evidence, even when a
+      // plan sketches a type declaration inside it.
+      !/^\s{0,3}#{1,6}\s/m.test(text) &&
+      // A JSDoc block's `* ` lines are document evidence even though the
+      // declaration below it has code punctuation; without a captured path
+      // there is no host statement that this is a source file.
+      !(/^\s*\/\*\*/m.test(text) && /^\s*\*\s/m.test(text));
     // `#` heads a Markdown heading everywhere; in shell / Python it is a
     // comment, so there it must not count as document evidence.
     const allowHashHeading = language !== "bash" && language !== "python";
-    if (structural || !hasMarkdownBlockStructure(text, allowHashHeading)) {
+    if (
+      structural ||
+      codeWins ||
+      !hasMarkdownBlockStructure(text, allowHashHeading)
+    ) {
       return fenceCode(text, language);
     }
   }

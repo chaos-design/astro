@@ -60,6 +60,7 @@ import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
 import {
   collectPayloadFields,
   contentToMarkdown,
+  fenceCode,
   findFirstListPayload,
   hasListPayload,
   inferCodeLanguage,
@@ -251,10 +252,11 @@ function CallBlock({
     // wants to know *what runs*, and a captured shell line is `bash` even
     // when the host labelled the tool `Bash`. Fall back to the tool name
     // when the language cannot be inferred.
-    const language =
-      inferCodeLanguage(inputs.command)?.toUpperCase() ||
-      inputs.toolName ||
-      "BASH";
+    const inferred = inferCodeLanguage(inputs.command);
+    // The badge and the body read one inference: a command that looks like
+    // bash must render as a fenced bash block, not a paragraph under a "BASH"
+    // badge.
+    const language = inferred?.toUpperCase() || inputs.toolName || "BASH";
     return (
       <div className="agent-step__call agent-step__call--shell">
         <div className="agent-step__call-bar" aria-hidden="true">
@@ -267,16 +269,20 @@ function CallBlock({
           <span className="agent-step__call-lang">{language}</span>
         </div>
         <div className="agent-step__command-line">
-          <MarkdownView source={contentToMarkdown(inputs.command)} />
+          <MarkdownView
+            source={contentToMarkdown(inputs.command, null, inferred)}
+          />
         </div>
         {output ? (
           <div className="agent-step__terminal">
             <div className="agent-step__terminal-bar" aria-hidden="true">
               <span className="agent-step__command-label">OUTPUT</span>
             </div>
-            <pre className="agent-step__terminal-body">
-              <code>{output}</code>
-            </pre>
+            <div className="agent-step__terminal-body">
+              <MarkdownView
+                source={fenceCode(output, inferCodeLanguage(output))}
+              />
+            </div>
           </div>
         ) : null}
       </div>

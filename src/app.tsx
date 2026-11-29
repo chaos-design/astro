@@ -2721,6 +2721,12 @@ const RunHistory = memo(function RunHistory({
             so a wider window could not add a row. */}
         {canLoadMore && !liveFiltering ? (
           <>
+            {reloading ? (
+              <div aria-live="polite" className="run-history__loading run-history__loading--more">
+                <Loader2 aria-hidden="true" className="run-history__load-spinner" />
+                正在加载更早的消息…
+              </div>
+            ) : null}
             <div
               aria-hidden="true"
               className="run-history__more"
@@ -2729,12 +2735,24 @@ const RunHistory = memo(function RunHistory({
             {/* Explicit control so a list that does not fill the panel never
                 loads history on its own. Auto-load stays scroll-armed. */}
             <button
-              type="button"
-              className="run-history__load-earlier"
+              aria-busy={reloading || undefined}
+              className={cn(
+                "run-history__load-earlier",
+                reloading && "is-loading",
+              )}
+              disabled={reloading}
               onClick={requestMore}
               title="滚动到底部或点击可加载更早的消息"
+              type="button"
             >
-              LOAD EARLIER
+              {reloading ? (
+                <>
+                  <Loader2 aria-hidden="true" className="run-history__load-spinner" />
+                  LOADING…
+                </>
+              ) : (
+                "LOAD EARLIER"
+              )}
             </button>
           </>
         ) : null}
@@ -6434,6 +6452,7 @@ export default function App() {
       pending = [];
       startTransition(() => {
         setEventsLoaded(true);
+        reloadingRef.current = false;
         setReloadingEvents(false);
       });
     });
@@ -8369,6 +8388,13 @@ export default function App() {
   // truncated older history), widening it also re-subscribes for a snapshot
   // that reaches further back; the stream commits it in one transition.
   const handleLoadMoreRunHistory = useCallback(() => {
+    // A wider truncated window re-subscribes for a full snapshot. Until `ready`
+    // lands the list is unchanged and `historyTruncated` is still true, so a
+    // second click (or the scroll sentinel) would double the window again and
+    // open a second subscription. Keep the one request in flight.
+    if (reloadingRef.current) {
+      return;
+    }
     const next = Math.min(
       historyTruncated && runHistoryHours < maxStreamWindowHours
         ? runHistoryHours * 2

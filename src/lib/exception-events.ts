@@ -124,14 +124,18 @@ export function isTerminationEvent(event: TraceEvent) {
   if (event.eventName === "Interrupt" || event.eventName === "SessionEnd") {
     return true;
   }
-  if (terminationStatuses.has(readStatus(event))) {
-    return true;
-  }
+  // Tool events never end a run, even when a host stamps a terminal-looking
+  // status on one. This check must precede the status/reason tests below —
+  // otherwise a failed tool result carrying `status: "aborted"` was reported
+  // as a terminated turn.
   if (
     toolLifecycleEvents.has(event.eventName) ||
     event.payload?.tool_response !== undefined
   ) {
     return false;
+  }
+  if (terminationStatuses.has(readStatus(event))) {
+    return true;
   }
   return (
     terminationPattern.test(event.nativeEventName) ||

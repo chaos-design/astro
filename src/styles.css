@@ -3331,6 +3331,31 @@ pre,
   background: var(--selection-bg);
 }
 
+/* Widening a truncated window re-subscribes for a deeper snapshot. Until the
+   `ready` frame lands the button owns the feedback: a spinner, a busy state and
+   no hover cues, so a click never reads as a no-op. */
+.run-history__load-earlier.is-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-style: solid;
+  border-color: var(--selection-border);
+  color: var(--selection-text);
+  cursor: progress;
+}
+
+.run-history__load-earlier:disabled:hover {
+  border-color: var(--selection-border);
+  color: var(--selection-text);
+  background: transparent;
+}
+
+.run-history__load-spinner {
+  width: 10px;
+  height: 10px;
+  animation: run-history-reload-spin 900ms linear infinite;
+}
+
 .run-history__live-jump:focus-visible {
   outline: 1px solid var(--status-running);
   outline-offset: 1px;

@@ -301,7 +301,11 @@ test("agent steps show a captured command and real thinking on first render", ()
   // data-URL reads as an image (a thumbnail when loadable, a labelled chip
   // otherwise) instead of a raw string.
   assert.match(agentTranscript, /<dd>\s*<CallFieldValue field=\{field\} \/>\s*<\/dd>/);
-  assert.match(agentTranscript, /contentToMarkdown\(inputs\.command\)/);
+  assert.match(
+    agentTranscript,
+    /contentToMarkdown\(inputs\.command, null, inferred\)/,
+  );
+  assert.match(agentTranscript, /fenceCode\(output, inferCodeLanguage\(output\)\)/);
   assert.match(stylesForOverlay, /\.agent-step__call-bar/);
   assert.match(stylesForOverlay, /\.agent-step__call-fields \{/);
   assert.match(stylesForOverlay, /\.agent-step__call-field dd \{[\s\S]*?overflow-wrap: break-word/);

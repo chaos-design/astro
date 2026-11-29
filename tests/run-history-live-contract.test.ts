@@ -310,3 +310,28 @@ test("clamps the row's status reason to one ellipsized line", () => {
   assert.match(reason, /text-overflow:\s*ellipsis/);
   assert.match(reason, /min-width:\s*0/);
 });
+
+/**
+ * Widening a truncated window re-subscribes for a deeper snapshot. The click
+ * has to answer at once — a spinner plus a disabled, busy control — or it reads
+ * as a no-op until `ready` finally lands.
+ */
+test("LOAD EARLIER shows a busy state while the deeper snapshot is in flight", () => {
+  const button = readFileSync(
+    new URL("../src/app.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(button, /"run-history__load-earlier"/);
+  assert.match(button, /disabled=\{reloading\}/);
+  assert.match(button, /aria-busy=\{reloading \|\| undefined\}/);
+  assert.match(button, /reloading && "is-loading"/);
+  assert.match(button, /LOADING…/);
+
+  const loading = cssRule(".run-history__load-earlier.is-loading");
+  assert.match(loading, /display:\s*inline-flex/);
+  assert.match(loading, /cursor:\s*progress/);
+  assert.match(
+    styles,
+    /\.run-history__load-spinner \{[\s\S]*?animation:\s*run-history-reload-spin/,
+  );
+});

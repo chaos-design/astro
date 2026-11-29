@@ -440,7 +440,11 @@ window (3 → 6 → 12 → 24 → 48 hours) until nothing older is left. The ser
 ships only the **requested window** (a live session keeps its full history), so
 a large history no longer transfers everything before the first paint;
 `LOAD EARLIER` re-subscribes with the wider window and replaces the loaded
-events instead of only widening a local filter.
+events instead of only widening a local filter. Until the deeper snapshot's
+`ready` frame lands, the button shows a spinner and `LOADING…` (disabled, busy)
+and a "loading earlier messages…" row appears under the list, so a click never
+reads as a no-op; another click or a scroll cannot double the window or open a
+second subscription while that request is in flight.
 
 Executing messages ignore the window: they are always listed and always pinned
 to the top — within the selected agent. When several execute at once they are
@@ -714,7 +718,12 @@ The inspector provides:
   the command captured on the paired `PreToolUse` as a derived read (never
   invented from a tool name) alongside the real result and paired duration,
   user questions become their own cards, and all other events stay as generic
-  steps so the chain loses nothing. Each kind carries its own accent (thinking violet,
+  steps so the chain loses nothing. Bodies go through `contentToMarkdown`: a
+  bare command (`pnpm build`, `git status`, `npm run build`) is fenced as code
+  too, shell highlighting colours the whole command phrase rather than only
+  its first word, a bare string tool response is content rather than metadata,
+  and a call card's language badge and fenced body come from one inference.
+  Each kind carries its own accent (thinking violet,
   reply teal, tool amber, question blue), and every body goes through the same
   `contentToMarkdown`: code and commands are language-highlighted, ordinary text
   renders as a Markdown document, with no second parser. A broken prefix keeps

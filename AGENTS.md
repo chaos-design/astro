@@ -17,7 +17,11 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 - `*-plugin/`: portable client-specific plugin packages.
 - `opencode-plugin/`: zero-dependency OpenCode plugin installed globally by
   `scripts/install-opencode-plugin.mjs`; `mapping.ts` maps OpenCode server
-  events onto canonical event names, `claim.ts` guarantees one recorder per
+  events onto canonical event names: a failed / interrupted **step** maps to
+  the recoverable `PostToolUseFailure`, never to `Interrupt` / `StopFailure`
+  (OpenCode keeps the loop running; a declined tool even emits both signals),
+  and `length` / `content_filter` are finish reasons that map to `Stop`.
+  `claim.ts` guarantees one recorder per
   session by storing the owning pid: `opencode service restart` leaves a stale
   claim behind, so a dead owner (or a reload in the same process) is taken over
   instead of silencing the session forever. Durable events carry no location
@@ -851,7 +855,11 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 - Precedence is termination > waiting > failure > stop > recovery. Throttling
   evidence on a failure event derives `waiting`, never `failed`.
 - Tool events never imply termination. A tool error whose text mentions
-  "terminated" stays a tool failure.
+  "terminated" stays a tool failure — including one stamped with
+  `status: "aborted"`; the tool-lifecycle exclusion is checked before the
+  termination statuses. A prompt window closes at its **last** terminal event,
+  so a recoverable mid-turn failure superseded by a later `Stop` cannot freeze
+  the run at the failure.
 - The recorder infers `status` from the canonical event name only when the
   producer omits it (`PostToolUseFailure` / `StopFailure` → `failed`,
   `Interrupt` → `interrupted`). Payload-less clients such as WorkBuddy must
@@ -1193,8 +1201,13 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   inferred language (`inferCodeLanguage` / `fenceCode` — json / diff / xml /
   typescript / python / bash; a wrong guess colours prose into noise, so weak
   signals additionally require code punctuation or a multi-line body — a
-  single-line shell command qualifies through flags, chains, variables or a
-  `VAR=value` prefix, and a shebang qualifies on its own). Every text the
+  single-line shell command also qualifies through a command verb with plain
+  arguments (`pnpm build`, `git status`, `npm run build`) as long as the line
+  is not a sentence about a command, plus flags, chains, variables or a
+  `VAR=value` prefix; a shebang qualifies on its own). The shell tokenizer
+  colours the whole command phrase (verb, subcommand, plain arguments), not
+  just its first word, and treats `:` / `#` inside a word as part of it, so a
+  service name or URL fragment is not left unstyled. Every text the
   result extractor unwraps (`payloadToMarkdown`, `resultToMarkdown`) goes
   through this one fence decision, so a captured tool command never falls back
   to an uncoloured paragraph. A

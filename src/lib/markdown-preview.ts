@@ -200,9 +200,14 @@ function escapeHtml(value: string): string {
  * variables each get a stable token class the shared theme already colours.
  * Every token is escaped, so a captured command can never inject markup.
  */
-const SHELL_LANGUAGES = new Set(["bash", "sh", "shell", "zsh", "console"]);
+const SHELL_LANGUAGES = new Set([
+  "bash", "sh", "shell", "shell-session", "zsh", "console",
+]);
+// `:` and `#` belong to shell words too (`service:up`, a URL with a fragment).
+// Leaving them to the `.` fallback produced unstyled single characters in the
+// middle of an otherwise highlighted command.
 const SHELL_TOKEN =
-  /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`|\$\{[^}]*\}|\$[A-Za-z_]\w*|--?[A-Za-z0-9][\w-]*|[A-Za-z_]\w*=[^\s"'&|;]*|[A-Za-z_][\w./-]*|[;&|]+|\s+|.)/g;
+  /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`|\$\{[^}]*\}|\$[A-Za-z_]\w*|--?[A-Za-z0-9][\w-]*|[A-Za-z_]\w*=[^\s"'&|;]*|[<A-Za-z_][\w./:#-]*|[;&|]+|\s+|.)/g;
 
 function highlightShell(code: string): string {
   // A heredoc body is data, not a sequence of commands: colouring its lines
@@ -237,7 +242,7 @@ function highlightShell(code: string): string {
       if (/^\s*#/.test(line)) {
         return `<span class="hljs-comment">${escapeHtml(line)}</span>`;
       }
-      let commandStart = true;
+      let commandWord = 0;
       let html = "";
       for (const match of line.matchAll(SHELL_TOKEN)) {
         const token = match[0];
@@ -257,16 +262,20 @@ function highlightShell(code: string): string {
           break;
         }
         if (/^[;&|]+$/.test(token)) {
-          commandStart = true;
+          commandWord = 0;
           html += `<span class="hljs-punctuation">${escapeHtml(token)}</span>`;
           continue;
         }
         let tokenClass = "";
         if (/^[A-Za-z_]\w*=/.test(token)) {
           tokenClass = "hljs-property";
-        } else if (commandStart && /^[A-Za-z_./]/.test(token)) {
-          tokenClass = "hljs-keyword";
-          commandStart = false;
+        } else if (/^[A-Za-z_./]/.test(token)) {
+          // Colour the whole command phrase, not only its first word: `sudo
+          // pnpm install --frozen-lockfile` used to leave everything after
+          // `sudo` in the default text colour. The verb is the keyword, the
+          // subcommand and plain arguments are built-ins, both themed.
+          tokenClass = commandWord === 0 ? "hljs-keyword" : "hljs-built_in";
+          commandWord += 1;
         } else if (/^--?[A-Za-z0-9]/.test(token)) {
           tokenClass = "hljs-attr";
         } else if (/^\$/.test(token)) {

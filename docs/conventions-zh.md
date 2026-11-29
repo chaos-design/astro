@@ -88,6 +88,8 @@
     token 类——关键字紫、字符串青、常量琥珀，函数/类型/标签名/json·yaml 键
     读专属的 `--code-accent`（它们曾落在近白上，与正文代码几乎不可分），
     diff 行带 addition/deletion 底色，注释灰斜体。shell 围栏走专用转义 tokenizer，
+     命令动词、子命令与普通参数整段着色（不再只染第一个词），词内 `:` / `#`
+     也算词字符，`shell-session` 同样入表；
     给命令、选项、变量与赋值分别上色，行内注释与 heredoc 正文不算命令；
     Code 视图 `JsonViewer` 的键沿用同一 `--code-accent`，切标签不再换配色；JSON 树每行都预留折叠箭头槽位（不可折叠行用隐藏占位对齐），嵌套行不会排到父容器左面；主检查器定高面板里树自带滚动条（`.inspector-tabs__content--json` 的 `json-viewer__rows`），不再被裁掉滚不动。
     `.markdown-preview` 显式
@@ -244,7 +246,9 @@
     它们递归展开），字段名标签不打印，字符串值按推断语言围栏高亮
     （`inferCodeLanguage` / `fenceCode`：json / diff / xml / typescript /
     python / bash；弱信号必须另有代码标点或多行才围栏，单行 shell 命令靠
-    选项 / 管道 / 变量 / `VAR=value` 前缀或 shebang 判定；结果提取器解包出的
+    命令动词 + 普通参数（`pnpm build` / `git status` / `npm run build`）也算
+     单行 shell 证据，只要该行不是在叙述命令；`items[0](ctx)` 的下标不再被当成
+     Markdown 链接，带标题或 JSDoc 的文档仍按文档渲染；结果提取器解包出的
     文本统一走这一处围栏决策，不再退化成无高亮段落；关键词匹配只是
     **逐行**证据——带块级 Markdown 结构（标题、列表、强调、
     链接、围栏、表格）的文本是文档，整体按文档渲染（文档内部自带的围栏代码

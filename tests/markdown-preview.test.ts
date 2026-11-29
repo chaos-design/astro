@@ -204,3 +204,17 @@ test("a numbered Read dump renders its line numbers in a separate gutter", () =>
   assert.match(render.html, /md-code__gutter[^>]*><code>1\n2\n10\n11<\/code>/);
   assert.match(render.html, /hljs-keyword">import<\/span>/);
 });
+
+test("shell highlighting colours the whole command phrase, not just its verb", () => {
+  const html = renderMarkdownPreview("```bash\nsudo pnpm install --frozen-lockfile\n```").html;
+  assert.match(html, /hljs-keyword">sudo/);
+  assert.match(html, /hljs-built_in">pnpm/);
+  assert.match(html, /hljs-built_in">install/);
+  assert.match(html, /hljs-attr">--frozen-lockfile/);
+});
+
+test("shell-session fences use the same tokenizer", () => {
+  const html = renderMarkdownPreview("```shell-session\ngit status\n```").html;
+  assert.match(html, /hljs-keyword">git/);
+  assert.match(html, /hljs-built_in">status/);
+});

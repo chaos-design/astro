@@ -70,7 +70,11 @@ const RESULT_KEYS = [
 const CONTAINER_KEYS = ["tool_input", "toolInput", "input", "payload", "arguments", "args"];
 
 /** One module-level list so per-event unwrapping never allocates a new array. */
-const UNWRAP_KEYS = [...new Set([...TEXT_KEYS, ...RESULT_KEYS, ...CONTAINER_KEYS])];
+// A captured result outranks a status sentence on `message`: a tool that
+// failed may write both, and the reader needs its stdout (often code) rather
+// than the host's one-line explanation. TEXT_KEYS still cover prompt / plan /
+// reply payloads that carry no result key at all.
+const UNWRAP_KEYS = [...new Set([...RESULT_KEYS, ...TEXT_KEYS, ...CONTAINER_KEYS])];
 
 const MAX_DEPTH = 6;
 

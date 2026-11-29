@@ -26,17 +26,13 @@ type AnyEvent = {
   data?: Record<string, any>;
 };
 
-const terminalFinish = new Set(["stop", "end_turn", "eog", "stop_sequence"]);
-const failedFinish = new Set(["error", "failed", "length", "content_filter"]);
-const abortedErrorTypes = new Set([
-  "aborted",
-  "abort",
-  "cancelled",
-  "canceled",
-  "interrupted",
-  "declined",
+// `length` / `content_filter` are finish *reasons*, not failures: the model
+// stopped because of a limit or a filter, and the turn ended normally. Treating
+// them as StopFailure put a red terminal row under an agent that was done.
+const terminalFinish = new Set([
+  "stop", "end_turn", "eog", "stop_sequence", "length", "content_filter",
 ]);
-
+const failedFinish = new Set(["error", "failed"]);
 // Verified against OpenCode 2.0.22 event streams and the shipped event names:
 // session.step.failed / session.tool.failed / permission.asked /
 // permission.replied / session.execution.interrupted.
@@ -77,21 +73,6 @@ export function openCodeTextMessageId(data: unknown): string {
   return part === undefined || part === null || part === ""
     ? base
     : `${base}:${part}`;
-}
-
-function isAborted(error: unknown): boolean {
-  const type = String(
-    (error as any)?.type || (error as any)?.name || "",
-  ).toLowerCase();
-  const message = String((error as any)?.message || "").toLowerCase();
-  return (
-    abortedErrorTypes.has(type) ||
-    type.includes("abort") ||
-    type.includes("cancel") ||
-    message.includes("declined") ||
-    message.includes("aborted") ||
-    message.includes("interrupted")
-  );
 }
 
 function describeError(error: unknown): Record<string, unknown> {
@@ -249,26 +230,27 @@ export function mapOpenCodeEvent(
     return [];
   }
 
-  if (type === "session.step.failed") {
-    return isAborted(data?.error)
-      ? [{ eventName: "Interrupt", status: "failed" }]
-      : [
-          {
-            eventName: "StopFailure",
-            status: "failed",
-            error: describeError(data?.error),
-          },
-        ];
-  }
-
-  if (interruptedTypes.has(type)) {
-    return [{ eventName: "Interrupt", reason: data?.reason }];
+  // A failed/interrupted *step* is recoverable: OpenCode keeps the agent loop
+  // running (a declined tool even emits both step.failed and
+  // execution.interrupted). Encoding either as `Interrupt`/`StopFailure` made
+  // the frontend freeze the prompt window at that event — error capsule, no
+  // Live — while text kept arriving. `PostToolUseFailure` is the canonical
+  // tool-scoped, non-terminal failure; the real end still comes from
+  // `session.step.ended` or `session.deleted`.
+  if (type === "session.step.failed" || interruptedTypes.has(type)) {
+    return [
+      {
+        eventName: "PostToolUseFailure",
+        status: "failed",
+        error: describeError(data?.error ?? data?.reason ?? data),
+      },
+    ];
   }
 
   if (type === "session.execution.failed" || type === "session.error") {
     return [
       {
-        eventName: "StopFailure",
+        eventName: "PostToolUseFailure",
         status: "failed",
         error: describeError(data?.error ?? data),
       },
