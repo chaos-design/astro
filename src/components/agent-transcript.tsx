@@ -39,6 +39,8 @@ import {
   isAgentTranscriptAtBottom,
   isFollowingNewestStep,
   latestStepHiddenOutside,
+  progressPanToNewestTick,
+  PROGRESS_TICK_INSET,
 } from "@/lib/agent-transcript-scroll";
 import { cn } from "@/lib/utils";
 import type {
@@ -632,9 +634,6 @@ function StepStatusBadge({
   );
 }
 
-/** Half a tick's hit area: the first / last dot stays whole inside the track
- *  instead of being clipped by its overflow window. */
-const PROGRESS_TICK_INSET = 7;
 /** Keep the pan highlight up for the whole slide, not just the click frame. */
 const PROGRESS_PAN_FEEDBACK_MS = 420;
 
@@ -679,10 +678,13 @@ function ChainProgress({
   scrollRef,
   steps,
   stepRefs,
+  live,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   steps: readonly AgentStep[];
   stepRefs: Map<string, HTMLElement>;
+  /** While the message executes, the newest turn stays inside the pan window. */
+  live: boolean;
 }) {
   const fillRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -767,6 +769,38 @@ function ChainProgress({
   // a rounded state so the animation re-renders once per step, never per
   // scroll frame.
   const [activeTurn, setActiveTurn] = useState<number | null>(null);
+
+  /** A live message keeps opening turns past the pan window. Slide the layer
+   *  until the newest tick sits at the right edge of the track, so the reader
+   *  always sees the turn that is executing; once the run ends the last window
+   *  the reader chose stays put. This is the same `pan` the edge buttons write
+   *  — one window with two ways to move it, never a second scroll state. */
+  const followLatestTick = useCallback(() => {
+    if (!live || !canShift) {
+      return;
+    }
+    const newest = ticks.at(-1);
+    const trackWidth = trackRef.current?.clientWidth ?? 0;
+    if (!newest) {
+      return;
+    }
+    const next = progressPanToNewestTick(
+      newest.ratio,
+      layerWidth,
+      trackWidth,
+      panRef.current,
+    );
+    if (next === panRef.current) {
+      return;
+    }
+    panRef.current = next;
+    setPan(next);
+    setHoveredTick(null);
+  }, [canShift, layerWidth, live, ticks]);
+
+  useEffect(() => {
+    followLatestTick();
+  }, [followLatestTick]);
 
   /** Cheap, per-frame work: one scroll read, one style write, one comparison
    *  against the cached ticks. No step geometry is measured here. */
@@ -1643,6 +1677,7 @@ export function AgentTranscript({
       {/* The progress strip sits directly under the header — it reads as part
           of the view's chrome, not as a floating bar over the list's end. */}
       <ChainProgress
+        live={live}
         scrollRef={scrollRef}
         stepRefs={stepRefs.current}
         steps={view.steps}

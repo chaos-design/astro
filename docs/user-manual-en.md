@@ -755,6 +755,10 @@ The inspector provides:
   button without the spinner, with the same position-only rule. While the
   run is still executing, a spinning
   loading state follows the newest step and disappears when it finishes. The
+  chain progress strip under the header pans its ticks while a message is
+  executing, so the newest turn's dot stays in view without pressing either
+  edge button; once the run ends it keeps the window you last chose. A soft
+  shadow under the strip lifts it off the message list below. The
   scroll test is throttled to one layout read per frame, so the console's
   once-a-second refresh never re-lays out the transcript. `Preview` and `Code`
   remain one click away.

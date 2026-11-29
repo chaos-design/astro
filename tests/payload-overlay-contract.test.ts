@@ -1288,7 +1288,7 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   assert.match(agentTranscript, /!visible && "is-hidden"/);
   // Dots stay whole at both ends, sit above the fill, and brighten once the
   // reader has passed them; the pan buttons light up for the whole slide.
-  assert.match(agentTranscript, /PROGRESS_TICK_INSET = 7/);
+  assert.match(scrollLib, /PROGRESS_TICK_INSET = 7/);
   assert.match(
     agentTranscript,
     /PROGRESS_TICK_INSET \+ tick\.ratio \* \(layerWidth - 2 \* PROGRESS_TICK_INSET\)/,
@@ -1319,6 +1319,27 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   assert.match(agentTranscript, /第 \{hoveredTick\.tick\.turn\} 轮/);
   assert.doesNotMatch(agentTranscript, /<span className="agent-transcript__progress-tip"/);
   assert.match(stylesForOverlay, /\.agent-transcript__progress-tip \{[\s\S]*?width: 148px[\s\S]*?pointer-events: none/);
+  // The bed casts a soft shadow downward so the strip reads above the list;
+  // the hidden strip has no height and no visible shadow of its own.
+  assert.match(progressCss, /box-shadow: 0 5px 12px -6px rgb\(0 0 0 \/ 45%\)/);
+});
+
+/** A live message keeps producing turns past the pan window. The newest tick
+ *  is brought into view through the same `pan` the edge buttons write; a
+ *  finished run keeps the reader's last window instead. */
+test("the progress strip pans to the newest turn while the message executes", () => {
+  assert.match(agentTranscript, /function ChainProgress\(\{[\s\S]*?live,[\s\S]*?live: boolean;/);
+  assert.match(agentTranscript, /<ChainProgress\s+live=\{live\}/);
+  assert.match(agentTranscript, /const followLatestTick = useCallback/);
+  assert.match(agentTranscript, /if \(!live \|\| !canShift\) \{/);
+  assert.match(agentTranscript, /const newest = ticks\.at\(-1\)/);
+  assert.match(scrollLib, /center - trackWidth \+ PROGRESS_TICK_INSET/);
+  assert.match(agentTranscript, /progressPanToNewestTick\(/);
+  assert.match(agentTranscript, /panRef\.current = next;\s*\n\s*setPan\(next\);/);
+  assert.match(
+    agentTranscript,
+    /useEffect\(\(\) => \{\s*\n\s*followLatestTick\(\);\s*\n\s*\}, \[followLatestTick\]\)/,
+  );
 });
 
 /**

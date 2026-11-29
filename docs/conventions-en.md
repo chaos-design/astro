@@ -245,6 +245,12 @@
     just the count or the last id), because a merged-snapshot batch grows the
     body while both hold still — with the pin fixed, the strip tracks the
     newest turn while following and moves only on a real scroll otherwise.
+    While the message is still executing (`live`) the tick layer also pans to
+    keep the newest turn's dot inside the visible window — the same `pan` the
+    two edge buttons write, so there is one window with two ways to move it;
+    once the run ends the reader's last window stays put. A soft downward
+    `box-shadow` under `.agent-transcript__progress` separates the bed from
+    the list below (an `is-hidden` strip casts none).
     The displayed message's execution
     time sits after the AGENT VIEW label: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,

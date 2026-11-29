@@ -8168,6 +8168,10 @@ pre,
   padding: 0 2px 2px;
   position: relative;
   z-index: 1;
+  /* A soft drop under the bed: the hairline alone let the strip merge into the
+     message list below it. Spread is negative so the shadow stays under the
+     bar instead of haloing the edge buttons. Hidden strips cast none. */
+  box-shadow: 0 5px 12px -6px rgb(0 0 0 / 45%);
   /* The pan buttons own fixed slots at the two outer edges; the track takes
      every pixel between them. Only the tick layer grows when turns get dense. */
   display: grid;

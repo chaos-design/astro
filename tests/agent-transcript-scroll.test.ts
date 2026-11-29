@@ -10,6 +10,8 @@ import {
   isFollowingNewestStep,
   isLatestStepVisible,
   latestStepHiddenOutside,
+  progressPanToNewestTick,
+  PROGRESS_TICK_INSET,
 } from "../src/lib/agent-transcript-scroll.ts";
 
 function viewport(scrollTop: number) {
@@ -165,6 +167,23 @@ test("a reader who scrolled away is never re-captured by an append", () => {
   );
   // A genuinely following reader is still followed when the live rule agrees.
   assert.equal(followAfterAppend(true, 640, observed), true);
+});
+
+test("the progress pan only moves when the tick layer actually overflows", () => {
+  assert.equal(progressPanToNewestTick(1, 100, 100, 0), 0);
+  assert.equal(progressPanToNewestTick(1, 96, 100, 0), 0);
+  assert.equal(progressPanToNewestTick(1, 400, 100, 0), 300);
+  assert.equal(progressPanToNewestTick(0, 400, 100, 50), 0);
+});
+
+test("the progress pan lands the newest dot inside the window and holds still", () => {
+  const layerWidth = 400;
+  const trackWidth = 100;
+  const pan = progressPanToNewestTick(1, layerWidth, trackWidth, 0);
+  const center = PROGRESS_TICK_INSET + (layerWidth - 2 * PROGRESS_TICK_INSET);
+  assert.equal(center - pan, trackWidth - PROGRESS_TICK_INSET);
+  // A sub-pixel growth must not restart the 420ms slide.
+  assert.equal(progressPanToNewestTick(1, layerWidth + 0.6, trackWidth, pan), pan);
 });
 
 test("a streamed batch inside a real scroll gesture cannot pin the view", () => {

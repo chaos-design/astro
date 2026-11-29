@@ -129,3 +129,36 @@ export function latestStepHiddenOutside(
 ): number {
   return Math.max(0, viewport.top - step.bottom, step.top - viewport.bottom);
 }
+
+/** Half a progress tick's hit area: the first / last dot stays whole inside
+ *  the track instead of being clipped by its overflow window. */
+export const PROGRESS_TICK_INSET = 7;
+
+/**
+ * Where the tick layer's pan window has to sit for the newest turn to remain
+ * visible. The dot is positioned from the *target* layer width, so the maths
+ * uses that width rather than a width still easing in a CSS transition. The
+ * dot lands one inset short of the right edge; a pan within a pixel of the
+ * current one is left alone so easing and repeated streamed batches do not
+ * restart the slide. Once the run ends the caller simply stops asking, which
+ * leaves the reader's last window untouched.
+ */
+export function progressPanToNewestTick(
+  newestRatio: number,
+  layerWidth: number,
+  trackWidth: number,
+  currentPan: number,
+): number {
+  const maxPan = layerWidth - trackWidth;
+  if (maxPan <= 0) {
+    return currentPan;
+  }
+  const center =
+    PROGRESS_TICK_INSET +
+    newestRatio * (layerWidth - 2 * PROGRESS_TICK_INSET);
+  const next = Math.min(
+    maxPan,
+    Math.max(0, center - trackWidth + PROGRESS_TICK_INSET),
+  );
+  return Math.abs(currentPan - next) < 1 ? currentPan : next;
+}

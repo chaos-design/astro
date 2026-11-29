@@ -1144,7 +1144,14 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   on `steps.at(-1)`, not just the count or the last id): a merged-snapshot
   batch grows the body while the count and the id hold still, and with the
   pin fixed the fill and the active tick track the newest turn while
-  following and move only on a real scroll otherwise. Once armed, a live run's pill carries the pending-step
+  following and move only on a real scroll otherwise. While the message is
+  still executing (`live`) the strip also pans its tick layer so the newest
+  turn stays inside the visible window — the same `pan` the two edge buttons
+  write, so there is one window with two ways to move it, and the pan rule is
+  the pure `progressPanToNewestTick` in `agent-transcript-scroll.ts`; once the run ends
+  the reader's last window stays put. A soft downward `box-shadow` on
+  `.agent-transcript__progress` separates the bed from the list below (an
+  `is-hidden` strip casts none). Once armed, a live run's pill carries the pending-step
   count and an ended run's becomes a plain scroll-to-bottom control. Locating
   the *newest* step — a live follow, a
   jump, or an explicit pick of the last step alike — pins the container to the
