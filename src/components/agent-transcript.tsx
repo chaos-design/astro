@@ -93,6 +93,12 @@ const BODY_INPUT_CONTAINERS = [
   "tool_input", "toolInput", "input", "payload", "arguments", "args",
 ];
 const BODY_ROOT_DROP = new Set(["client", "version"]);
+
+/** Keys that move the scroll container when focus is inside it. They count as
+ *  a gesture so a streamed batch cannot pin the view mid keyboard navigation. */
+const SCROLL_KEYS = new Set([
+  "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " ",
+]);
 function bodyPayloadOf(payload: unknown, dropCommand: boolean): unknown {
   if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
     return payload;
@@ -1649,6 +1655,11 @@ export function AgentTranscript({
           // the gesture even when a streamed batch commits in that same frame.
           onWheel={() => { lastGestureAtRef.current = performance.now(); }}
           onTouchStart={() => { lastGestureAtRef.current = performance.now(); }}
+          onKeyDown={(event) => {
+            if (SCROLL_KEYS.has(event.key)) {
+              lastGestureAtRef.current = performance.now();
+            }
+          }}
           ref={scrollRef}
         >
           {view.steps.length ? (

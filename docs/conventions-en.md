@@ -931,7 +931,7 @@
   transcript step cards) render from `useMemo`'d element arrays keyed on
   batch-stable inputs, so the root's once-per-second `now` tick reuses
   identical child elements and React bails out per row instead of re-diffing
-  a 20k-row subtree. The parent row's duration is the sum of its Prompt rows (each capped independently); status and Live still follow the newest message. A real scroll gesture blocks a streamed batch from pinning the view back to the tail for 160ms. `buildExecutionTopology`'s per-event pass consults only
+  a 20k-row subtree. The parent row's duration is the session span from first to last message and is not capped at 24h; each Prompt child keeps its own live duration, while status and Live still follow the newest message. A real scroll gesture blocks a streamed batch from pinning the view back to the tail for 160ms. `buildExecutionTopology`'s per-event pass consults only
   the accumulators whose type sets match the event's name (one name →
   indices map per call) and the question predicates only for
   `questionCandidateEventNames`. That pass is resumable too: a bounded fold pool

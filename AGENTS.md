@@ -267,12 +267,15 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 
 - `appTimings.activeRunTimeoutMs` is the single frontend timeout policy.
 - Its default is 24 hours in milliseconds.
-- The parent RUN HISTORY row's duration is the sum of its Prompt rows' durations (each capped independently); status and liveness still come from the newest message. The clock belongs to the executing message, not the session: while the newest
-  Prompt run is live, both the displayed duration and the timeout start at that
-  Prompt. Timing the session made a session resumed two days later read as a
-  48-hour run, so it flipped to `terminated` the instant the new prompt
-  arrived — invisible in the list and absent from `N LIVE`. Only a session with
-  no Prompt runs falls back to its own start.
+- The parent RUN HISTORY row's **displayed duration** is the session span —
+  first message to last — and is not capped at 24h; each Prompt child shows its
+  own live execution duration. The **status / timeout clock**, by contrast,
+  belongs to the executing message, not the session: while the newest Prompt
+  run is live, the timeout starts at that Prompt. Timing the status on the
+  session span made a session resumed two days later read as a 48-hour run, so
+  it flipped to `terminated` the instant the new prompt arrived — invisible in
+  the list and absent from `N LIVE`. Only a session with no Prompt runs falls
+  back to its own start.
 - A duration that is still advancing is capped at the timeout and its effective
   UI status becomes `terminated`. Terminal rows keep the recorded session
   duration, so the row reads session span again once the run stops.

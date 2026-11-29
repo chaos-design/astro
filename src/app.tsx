@@ -2126,9 +2126,9 @@ const RunHistoryRows = memo(function RunHistoryRows({
           now,
           appTimings.activeRunTimeoutMs,
         );
-        // The parent row reports the sum of its Prompt rows, so it agrees with
-        // the children the reader sees underneath it. Status / liveness still
-        // come from the newest message's display state above.
+        // The parent row reports the session span — first message to last —
+        // with no 24h cap; each Prompt child keeps its own live duration.
+        // Status / liveness still come from the newest message above.
         const duration = getRunHistoryParentDuration(
           session,
           promptRuns,

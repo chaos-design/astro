@@ -450,7 +450,7 @@ to the top — within the selected agent. A tool-scoped failure (a failed call o
 a rejected step) shows a failure badge on that step only; it never flips a still
 executing message to `failed` and back to `active` on the next progress event,
 so the row, `N LIVE` and the completion chime stop flickering. A real turn
-failure or interruption still ends the run. The parent row's duration is the sum of its Prompt rows (each capped independently), matching the children below. When several execute at once they are
+failure or interruption still ends the run. The parent row's duration is the span from the first message to the last and can exceed 24 hours; each Prompt child shows its own live execution time. When several execute at once they are
 ordered by their **newest message's start time**: the message that began
 executing last sits on top, and each row's position is stable while its
 message runs (no shuffling as events keep arriving) — only a newly sent

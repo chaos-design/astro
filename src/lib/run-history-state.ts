@@ -155,33 +155,29 @@ export function getRunHistoryDisplayStatus(
 }
 
 /**
- * The parent row's duration is the sum of its Prompt rows' durations — the
- * time the agent actually spent executing messages, not the wall span between
- * the first and last event of the session (which includes idle gaps and a
- * resume that happened days later). Each child is capped independently, so a
- * resumed session is not instantly `terminated`; status and terminal reasons
- * still come from `getRunHistoryDisplayState` and are driven by the newest
- * message. A session with no Prompt runs is its own run.
+ * The parent row reports the session span: first message to last message.
+ * It is intentionally not capped — an accumulated history may exceed a day.
+ * Each Prompt child keeps its own live execution duration; status and liveness
+ * still come from `getRunHistoryDisplayState`, which is driven by the newest
+ * message, so a resumed session is not immediately `terminated`.
  */
 export function getRunHistoryParentDuration(
   session: RunDurationSource & { end?: number },
-  promptRuns: readonly (RunDurationSource & { end?: number })[],
-  now: number,
+  _promptRuns: readonly (RunDurationSource & { end?: number })[],
+  _now: number,
   activeRunTimeoutMs = Number.POSITIVE_INFINITY,
 ): number {
-  if (!promptRuns.length) {
+  // A session with no Prompt runs is its own live run: its last message is
+  // still arriving, so the span advances with the clock.
+  if (!_promptRuns.length) {
     return getRunHistoryDisplayState(
       session,
-      promptRuns,
-      now,
+      _promptRuns,
+      _now,
       activeRunTimeoutMs,
     ).duration;
   }
-  return promptRuns.reduce(
-    (total, run) =>
-      total + getRunDisplayState(run, now, activeRunTimeoutMs).duration,
-    0,
-  );
+  return session.duration;
 }
 
 export function getRunHistoryDuration(
