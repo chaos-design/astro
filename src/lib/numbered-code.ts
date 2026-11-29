@@ -106,7 +106,9 @@ const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
   ini: "ini",
   conf: "ini",
   cfg: "ini",
+  toml: "ini",
   properties: "properties",
+  mdx: "markdown",
 };
 
 /**
@@ -127,8 +129,12 @@ export function languageFromFilePath(filePath: string | null | undefined): strin
 // `filePath` is the spelling ZCode and the Claude-family adapters write;
 // without it a Read result loses its highlight language and falls to a bare
 // fence even though the host named the file.
+// Several hosts write the addressed file under a generic `path` / `file` key
+// rather than `file_path`; a path with no recognised extension simply yields
+// no language and still renders as a plain fenced dump.
 const FILE_PATH_KEYS = new Set([
   "file_path", "filepath", "filePath", "fileName", "filename",
+  "path", "file", "uri", "src",
 ]);
 
 /**

@@ -140,9 +140,12 @@
     只读该结果，正文仍走 `MarkdownView`、`QuestionContent/Preview` 与共享的
     `RelatedFields`（`src/components/related-fields.tsx`，按值折叠），
     步骤与左 rail 共用 `onSelectAtom` 选择态。各步骤正文（思考 / 回复 / 工具
-    结果 / 通用内容）由同一共享控件 `StepBodyCollapse` 折叠（默认展开；
-    收起态显示一行摘要，切换钮读「收起/展开」+ chevron；问题列表是可折叠
-    正文中唯一例外——它从不折叠）；Agent 窗格上下滚动驱动左侧 rail：阅读
+    结果 / 通用内容）**始终全量展示**，没有按步骤的展开/收起按钮；唯一的折叠
+    是相关字段清单里超过 `RELATED_VALUE_MAX_CHARS` 的单个值各自带开关，问题
+    列表也从不折叠。工具调用字段里的本地图片带真实 `apiBase` 走
+    `classifyCapturedResource` 的 `/api/file` 预览，而不是路径 chip；文件与
+    prompt 引用内容统一经 `contentToMarkdown` 按路径推断语言，编号 dump 保留
+    行号槽。Agent 窗格上下滚动驱动左侧 rail：阅读
     行的原子行被滚回 rail 可视区（content-active 跟随效果，显式定位的缓动
     展示让出一帧）。**停在 Agent 视图时 rail 只认阅读行**——Live 跟随推进
     选中态但不再抢走 rail，`Preview` / `Code` 才由选中行决定；`following`

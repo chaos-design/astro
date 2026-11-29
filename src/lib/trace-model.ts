@@ -806,6 +806,18 @@ function stepRunState(
     return INITIAL_RUN_STATE;
   }
   if (exception) {
+    // A tool-scoped failure belongs to the step, not to the run. OpenCode can
+    // emit several recoverable step failures while the agent keeps working;
+    // flipping the run to `failed` and back on the next progress event made
+    // the row and its chime flicker. Keep the run status and let the Agent view
+    // show the failure through `getExceptionOutcome` on that step.
+    if (
+      exception.status === "failed" &&
+      !exception.terminal &&
+      exception.scope === "tool"
+    ) {
+      return state;
+    }
     return {
       status: exception.status,
       reason: exception.reason,

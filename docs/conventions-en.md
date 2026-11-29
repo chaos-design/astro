@@ -181,10 +181,13 @@
     shared per-value-folding `RelatedFields`
     (`src/components/related-fields.tsx`), and steps share the rail's
     `onSelectAtom` selection state. Every step body (thinking / reply / tool
-    result / generic content) folds through the one shared control
-    `StepBodyCollapse` — expanded by default, a collapsed body shows its
-    one-line teaser and the toggle reads 收起/展开 + chevron; the question
-    list is the body that is never foldable. Scrolling the Agent pane drives
+    result / generic content) renders **in full** with no per-step toggle; the
+    only folding left is a single overlong value in the related-fields inventory,
+    and the question list is never foldable. A local image in a tool call field
+    uses `classifyCapturedResource` with the real `apiBase` so it renders via
+    `/api/file` rather than a path chip; file and prompt-reference content go
+    through `contentToMarkdown` with a path-derived language, keeping numbered
+    dumps' line gutter. Scrolling the Agent pane drives
     the rail too: the reading line's atom row scrolls back into the rail's
     visible band through the content-active follow effect (an explicit
     locate's eased reveal takes one pass of precedence). While the Agent

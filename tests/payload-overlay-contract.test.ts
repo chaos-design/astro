@@ -293,14 +293,23 @@ test("agent steps show a captured command and real thinking on first render", ()
   // inputs as a labelled field list — never flattened `field=value` text. The
   // single extractor in trace-model feeds both shapes, so a field is never
   // parsed out of a flattened string.
-  assert.match(agentTranscript, /<CallBlock inputs=\{step\.inputs\} output=\{shellOutput\} \/>/);
-  assert.match(agentTranscript, /function CallBlock\(\{\s*inputs,\s*output,?\s*\}/);
+  assert.match(
+    agentTranscript,
+    /<CallBlock apiBase=\{apiBase\} inputs=\{step\.inputs\} output=\{shellOutput\} \/>/,
+  );
+  assert.match(
+    agentTranscript,
+    /function CallBlock\(\{\s*apiBase,\s*inputs,\s*output,?\s*\}/,
+  );
   assert.match(agentTranscript, /inputs\.fields\.map\(\(field\) =>/);
   assert.match(agentTranscript, /<dt>\{field\.key\}<\/dt>/);
   // Call fields render through CallFieldValue so a captured image path /
   // data-URL reads as an image (a thumbnail when loadable, a labelled chip
   // otherwise) instead of a raw string.
-  assert.match(agentTranscript, /<dd>\s*<CallFieldValue field=\{field\} \/>\s*<\/dd>/);
+  assert.match(
+    agentTranscript,
+    /<dd>\s*<CallFieldValue apiBase=\{apiBase\} field=\{field\} \/>\s*<\/dd>/,
+  );
   assert.match(
     agentTranscript,
     /contentToMarkdown\(inputs\.command, null, inferred\)/,
@@ -319,16 +328,12 @@ test("agent steps show a captured command and real thinking on first render", ()
   assert.match(stylesForOverlay, /\.agent-step__answers \{[\s\S]*?border-left: 3px solid var\(--teal\)/);
   assert.match(stylesForOverlay, /\.agent-step__command \{/);
   assert.match(stylesForOverlay, /\.agent-step--tool-result \{/);
-  // Every step body shares one expand/collapse affordance (opens expanded,
-  // folds to a one-line content description) instead of each owning its own.
-  // Folding a step hides its content entirely — a folded chain reads as a
-  // calm list of labels, and the body appears on expand.
-  assert.match(agentTranscript, /function StepBodyCollapse[\s\S]{0,900}\{expanded \? children : null\}/);
-  // The step bodies pass their own full body for the collapsed view.
-  assert.match(agentTranscript, /<StepBodyCollapse[\s\S]{0,80}label="推理"/);
-  assert.match(agentTranscript, /<StepBodyCollapse[\s\S]{0,80}label="回复"/);
-  assert.match(agentTranscript, /<StepBodyCollapse label="结果">/);
-  assert.match(agentTranscript, /<StepBodyCollapse[\s\S]{0,80}label="内容"/);
+  // Step bodies are always shown in full: thinking, reply, tool result and
+  // generic content have no expand/collapse control. Only the related-fields
+  // inventory folds individual long values, and questions stay unfoldable.
+  assert.doesNotMatch(agentTranscript, /StepBodyCollapse|agent-step__toggle/);
+  assert.match(agentTranscript, /function StepRelated\(/);
+  assert.match(agentTranscript, /<details/);
 });
 
 test("an answers-only question falls back to the markdown answer preview", () => {
@@ -1221,12 +1226,12 @@ test("a single array item renders its content, not a key/value grid", () => {
   assert.match(bareBranch, /payloadToMarkdown\(item\)/);
   assert.doesNotMatch(bareBranch, /payload-item__fields|<dl>/);
   assert.match(itemBlocks, /<PayloadItemContent apiBase=\{apiBase\} bare item=\{items\[0\]\} \/>/);
-  // Long code / shell payloads are rendered whole: the character fold is for
-  // prose dumps only, and uses the shared code-signal inferencer rather than
-  // a second list of languages.
-  assert.match(itemBlocks, /import \{[\s\S]{0,160}inferCodeLanguage/);
-  assert.match(itemBlocks, /function isCodePayload\(raw: string, source: string\)/);
-  assert.match(itemBlocks, /length <= FOLD_TEXT_CHARS \|\| isCodePayload\(raw, source\)/);
+  // Results are shown in full: no per-block fold control. Code still takes the
+  // shared fence decision in `contentToMarkdown`, and images are typed by the
+  // shared classifier before any text rendering.
+  assert.doesNotMatch(itemBlocks, /FoldableMarkdown|FOLD_TEXT_CHARS/);
+  assert.match(itemBlocks, /classifyCapturedResource\(item, apiBase\)/);
+  assert.match(itemBlocks, /contentToMarkdown\(split\.content, findPayloadFilePath\(item\)\)/);
   // A tool result nests its array under `toolResponse.content`; the Agent
   // view must find that array through the same list-shape definition.
   assert.match(agentTranscript, /return findFirstListPayload\(candidate\);/);
@@ -1242,7 +1247,10 @@ test("file and image values share one typed resource classifier", () => {
   assert.match(itemBlocks, /classifyCapturedResource\(item, apiBase\)/);
   assert.match(itemBlocks, /payload-to-markdown|payloadToMarkdown/);
   assert.match(itemBlocks, /className="payload-item__file"/);
-  assert.match(agentTranscript, /classifyCapturedResource\(field\.value, ""\)/);
+  assert.match(
+    agentTranscript,
+    /classifyCapturedResource\(field\.value, apiBase\)/,
+  );
   assert.doesNotMatch(agentTranscript, /IMAGE_SOURCE_EXT|imageFieldKind/);
   assert.match(embeddedImage, /CAPTURED_IMAGE_MIME_TYPES/);
 });
@@ -1366,8 +1374,5 @@ test("an explicit locate holds follow until its animated target is reached", () 
 test("array record fields render through the shared content decision", () => {
   assert.doesNotMatch(itemBlocks, /<dd>\{String\(value\)\}<\/dd>/);
   assert.match(itemBlocks, /contentToMarkdown\(raw, findPayloadFilePath\(item\)\)/);
-  assert.match(
-    itemBlocks,
-    /<FoldableMarkdown\s+length=\{raw\.length\}\s+raw=\{raw\}\s+source=\{source\}/,
-  );
+  assert.match(itemBlocks, /<dd>\s*<MarkdownView source=\{source\} \/>\s*<\/dd>/);
 });

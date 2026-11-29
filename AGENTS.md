@@ -859,7 +859,14 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   errored or non-zero `tool_response`) and `PermissionDenied` are recoverable
   `failed` states; `StopFailure` and `Stop` + `status=failed` are terminal
   turn failures; `Interrupt`, `SessionEnd`, and abort statuses are terminal
-  `terminated`.
+  `terminated`. A recoverable **tool-scoped** failure stays visible as the
+  step's own `failed` badge through `getExceptionOutcome`, but it must not
+  overwrite the run's status: `stepRunState` keeps the current status for a
+  non-terminal `scope === "tool"` outcome. Otherwise a still-executing OpenCode
+  loop flipped between `failed` and `active` on every step failure, flickering
+  the row, `N LIVE`, the Agent header and the completion chime. Only a terminal
+  exception (or a non-tool scope such as a permission rejection) writes the run
+  status.
 - Precedence is termination > waiting > failure > stop > recovery. Throttling
   evidence on a failure event derives `waiting`, never `failed`.
 - Tool events never imply termination. A tool error whose text mentions
@@ -1140,10 +1147,14 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   appending, each content kind carries its own accent with bodies highlighted
   through one `contentToMarkdown`, and the trailing loading row is shown only
   while the run is still executing. Every step body (thinking / reply / tool
-  result / generic content) folds through the one shared control
-  `StepBodyCollapse` in `agent-transcript.tsx` — expanded by default, a
-  collapsed body shows its one-line teaser and the toggle reads
-  收起/展开 + chevron; the question list is the body that is never foldable.
+  result / generic content) renders **in full** — no per-step 收起/展开 control;
+  the only folding left is the per-value 展开/收起 in the related-fields
+  inventory, and the question list is never foldable. A tool call's local image
+  field takes the shared `classifyCapturedResource` path with the real `apiBase`,
+  so it renders through the service's `/api/file` preview instead of a path
+  chip. Reading files and prompt references go through `contentToMarkdown` with
+  a path-derived language, so numbered dumps keep their line gutter and source
+  files keep their fence instead of a bare `<pre>` or field dump.
   The displayed message's execution time
   sits next to the AGENT VIEW label: one clock for two surfaces — the chip
   reads the root display state the RUN HISTORY row reads (prompt-anchored,

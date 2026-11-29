@@ -2721,12 +2721,6 @@ const RunHistory = memo(function RunHistory({
             so a wider window could not add a row. */}
         {canLoadMore && !liveFiltering ? (
           <>
-            {reloading ? (
-              <div aria-live="polite" className="run-history__loading run-history__loading--more">
-                <Loader2 aria-hidden="true" className="run-history__load-spinner" />
-                正在加载更早的消息…
-              </div>
-            ) : null}
             <div
               aria-hidden="true"
               className="run-history__more"
@@ -2749,6 +2743,7 @@ const RunHistory = memo(function RunHistory({
                 <>
                   <Loader2 aria-hidden="true" className="run-history__load-spinner" />
                   LOADING…
+                  <span className="sr-only">正在加载更早的消息…</span>
                 </>
               ) : (
                 "LOAD EARLIER"

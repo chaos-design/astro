@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowDown,
   Bot,
-  ChevronDown,
   ChevronsDown,
   ChevronRight,
   CircleStop,
@@ -201,11 +200,19 @@ const RESOURCE_FIELD_KEYS = new Set([
   "url", "uri", "path",
 ]);
 
-function CallFieldValue({ field }: { field: ToolInputField }) {
+function CallFieldValue({
+  apiBase,
+  field,
+}: {
+  apiBase: string;
+  field: ToolInputField;
+}) {
   const resource = RESOURCE_FIELD_KEYS.has(field.key)
-    ? classifyCapturedResource(field.value, "")
+    ? classifyCapturedResource(field.value, apiBase)
     : ({ kind: "text" } as const);
-  if (resource.kind === "image" && resource.origin !== "local") {
+  // Local images go through the service's read-only /api/file preview window;
+  // with the real apiBase they get a usable src instead of a path chip.
+  if (resource.kind === "image") {
     return (
       <span className="agent-step__call-image">
         <img
@@ -226,7 +233,7 @@ function CallFieldValue({ field }: { field: ToolInputField }) {
     return (
       <span className="agent-step__call-image agent-step__call-image--local">
         <span aria-hidden="true" className="agent-step__call-image__glyph">
-          {resource.kind === "image" ? "🖼" : "📎"}
+          📎
         </span>
         <span className="agent-step__call-image__path">
           <strong>{base}</strong>
@@ -239,9 +246,11 @@ function CallFieldValue({ field }: { field: ToolInputField }) {
 }
 
 function CallBlock({
+  apiBase,
   inputs,
   output,
 }: {
+  apiBase: string;
   inputs: ToolCallInputs;
   /** The shell's captured stdout, when a host provides it — rendered in a
    * terminal frame below the command. Omitted for a call with no output. */
@@ -305,7 +314,7 @@ function CallBlock({
             <div className="agent-step__call-field" key={field.key}>
               <dt>{field.key}</dt>
               <dd>
-                <CallFieldValue field={field} />
+                <CallFieldValue apiBase={apiBase} field={field} />
               </dd>
             </div>
           ))}
@@ -1837,58 +1846,15 @@ function stepCardPropsEqual(
   );
 }
 
-/**
- * One expand/collapse affordance shared by every step body, so the reader can
- * fold any step down to its one-line content description (the same reading the
- * stat cards use) and unfold the full body. Mirrors the related-fields value
- * fold: collapsed shows a truncated description plus a 展开/收起 toggle;
- * expanded shows the body itself.
- */
-function StepBodyCollapse({
-  label,
-  children,
-}: {
-  /** Toggle verb: 收起{label} / 展开{label}. */
-  label: string;
-  /** The expanded view: the body plus the step's apparatus. */
-  children: ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(true);
-  // Collapsed, the step shows only its toggle: the content itself appears on
-  // expand, so a folded chain is a calm list of labels, not a wall of text.
-  return (
-    <>
-      <button
-        aria-expanded={expanded}
-        className="agent-step__toggle"
-        onClick={() => setExpanded((current) => !current)}
-        type="button"
-      >
-        {expanded ? (
-          <ChevronDown aria-hidden="true" />
-        ) : (
-          <ChevronRight aria-hidden="true" />
-        )}
-        {expanded ? `收起${label}` : `展开${label}`}
-      </button>
-      {expanded ? children : null}
-    </>
-  );
-}
-
 function ThinkingBody({ step }: { step: ThinkingStep }) {
-  // The captured thinking is the point of this block: it opens expanded, but
-  // the shared toggle lets the reader fold it down to its one-line content
-  // description like any other step. Inline image resources render as images.
+  // Step bodies are always shown in full — a captured result is the reason the
+  // reader opened this chain. Only the related-fields inventory folds long
+  // values, each on its own row. Inline image resources render as images.
   const source = useMemo(
     () => markdownWithEmbeddedImages(contentToMarkdown(step.text)),
     [step.text],
   );
-  return (
-    <StepBodyCollapse label="推理">
-      <MarkdownView source={source} />
-    </StepBodyCollapse>
-  );
+  return <MarkdownView source={source} />;
 }
 
 function ReplyBody({ step }: { step: ReplyStep }) {
@@ -1897,14 +1863,14 @@ function ReplyBody({ step }: { step: ReplyStep }) {
     [step.text],
   );
   return (
-    <StepBodyCollapse label="回复">
+    <>
       {step.snapshotCount > 0 ? (
         <p className="agent-step__badge">
           {step.snapshotCount} 个流式快照已合并
         </p>
       ) : null}
       <MarkdownView source={source} fallback="这条消息没有正文。" />
-    </StepBodyCollapse>
+    </>
   );
 }
 
@@ -1979,9 +1945,9 @@ function ToolResultBody({
   // command is a terminal line, every other tool is a list of named inputs —
   // never a flattened `field=value` string.
   return (
-    <StepBodyCollapse label="结果">
+    <>
       {step.inputs ? (
-        <CallBlock inputs={step.inputs} output={shellOutput} />
+        <CallBlock apiBase={apiBase} inputs={step.inputs} output={shellOutput} />
       ) : null}
       {hasAnswers ? (
         <div className="agent-step__answers">
@@ -1994,7 +1960,7 @@ function ToolResultBody({
         <MarkdownView source={source} />
       ) : null}
       <StepRelated payload={step.payload} resetToken={step.id} />
-    </StepBodyCollapse>
+    </>
   );
 }
 
@@ -2025,11 +1991,11 @@ function GenericBody({ apiBase, step }: { apiBase: string; step: GenericStep }) 
   // (non-tool) events where it is the whole body.
   const inputs = step.inputs;
   return (
-    <StepBodyCollapse label="内容">
-      {inputs ? <CallBlock inputs={inputs} /> : null}
+    <>
+      {inputs ? <CallBlock apiBase={apiBase} inputs={inputs} /> : null}
       {inputs ? null : <MarkdownView source={source} />}
       <StepRelated payload={step.payload} resetToken={step.id} />
-    </StepBodyCollapse>
+    </>
   );
 }
 

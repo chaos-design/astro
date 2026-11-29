@@ -1,7 +1,6 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   contentToMarkdown,
-  inferCodeLanguage,
   splitPayloadPreview,
 } from "@/lib/payload-preview";
 import { findPayloadFilePath } from "@/lib/numbered-code";
@@ -13,53 +12,6 @@ import {
 import { markdownWithEmbeddedImages } from "@/lib/embedded-image";
 import { MarkdownView } from "@/components/markdown-view";
 import { cn } from "@/lib/utils";
-
-/** Long plain text folds: a result dump of fifty lines collapses to its head
- * until the reader opens it. Code and images never fold — they are why the
- * reader is looking. */
-const FOLD_TEXT_CHARS = 600;
-
-/** Code is the reason the reader opened a tool result: a 2667-character
- *  source file or shell dump is rendered whole even when it dwarfs the fold
- *  threshold. The fenced Markdown is the strongest signal (the shared
- *  content decision already spoke); the raw value catches code that arrived
- *  inside a richer envelope. */
-function isCodePayload(raw: string, source: string): boolean {
-  return /^\s*`{3,}/.test(source) || inferCodeLanguage(raw) !== null;
-}
-
-function FoldableMarkdown({
-  source,
-  raw,
-  length,
-}: {
-  source: string;
-  raw: string;
-  length: number;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  if (length <= FOLD_TEXT_CHARS || isCodePayload(raw, source)) {
-    return <MarkdownView source={source} />;
-  }
-  // Fold by source length, not raw characters: a fenced source is the text the
-  // reader sees, and folding on the raw value could cut a fence mid-line.
-  const head = expanded
-    ? source
-    : `${source.slice(0, FOLD_TEXT_CHARS)}\n\n…`;
-  return (
-    <div className="payload-item__fold">
-      <MarkdownView source={head} />
-      <button
-        aria-expanded={expanded}
-        className="payload-item__fold-toggle"
-        onClick={() => setExpanded((current) => !current)}
-        type="button"
-      >
-        {expanded ? "收起" : `展开（${length} 字符）`}
-      </button>
-    </div>
-  );
-}
 
 /** A non-image attachment: the browser cannot open a local file and the
  * service only previews images, so the honest rendering is a labelled chip
@@ -119,7 +71,7 @@ function PayloadItemContent({
         ? contentToMarkdown(item)
         : payloadToMarkdown(item);
     const source = markdownWithEmbeddedImages(text, item);
-    return <FoldableMarkdown length={text.length} raw={raw} source={source} />;
+    return <MarkdownView source={source} />;
   }
   if (item !== null && typeof item === "object" && !Array.isArray(item)) {
     const entries = Object.entries(item as Record<string, unknown>).filter(
@@ -147,11 +99,7 @@ function PayloadItemContent({
             <div className="payload-item__field" key={key}>
               <dt>{key}</dt>
               <dd>
-                <FoldableMarkdown
-                  length={raw.length}
-                  raw={raw}
-                  source={source}
-                />
+                <MarkdownView source={source} />
               </dd>
             </div>
           );
@@ -160,13 +108,7 @@ function PayloadItemContent({
     );
   }
   const text = contentToMarkdown(String(item));
-  return (
-    <FoldableMarkdown
-      length={String(item).length}
-      raw={String(item)}
-      source={text}
-    />
-  );
+  return <MarkdownView source={text} />;
 }
 
 /**

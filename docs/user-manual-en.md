@@ -441,13 +441,16 @@ ships only the **requested window** (a live session keeps its full history), so
 a large history no longer transfers everything before the first paint;
 `LOAD EARLIER` re-subscribes with the wider window and replaces the loaded
 events instead of only widening a local filter. Until the deeper snapshot's
-`ready` frame lands, the button shows a spinner and `LOADING…` (disabled, busy)
-and a "loading earlier messages…" row appears under the list, so a click never
-reads as a no-op; another click or a scroll cannot double the window or open a
+`ready` frame lands, the button shows a spinner and `LOADING…` (disabled, busy, with a screen-reader-only announcement), so a
+click never reads as a no-op and there is only one visible loading indicator; another click or a scroll cannot double the window or open a
 second subscription while that request is in flight.
 
 Executing messages ignore the window: they are always listed and always pinned
-to the top — within the selected agent. When several execute at once they are
+to the top — within the selected agent. A tool-scoped failure (a failed call or
+a rejected step) shows a failure badge on that step only; it never flips a still
+executing message to `failed` and back to `active` on the next progress event,
+so the row, `N LIVE` and the completion chime stop flickering. A real turn
+failure or interruption still ends the run. When several execute at once they are
 ordered by their **newest message's start time**: the message that began
 executing last sits on top, and each row's position is stable while its
 message runs (no shuffling as events keep arriving) — only a newly sent
@@ -709,9 +712,9 @@ The inspector provides:
   no key/value field grid around it. The Agent bodies, the Preview pane and
   tool-call fields all read the same classifier; `Code` keeps the raw payload.
   The default `Agent` view presents the same run as the artifacts an Agent
-  actually produces: every `Reasoning` event is its own thinking block that
-  shows the real captured thinking by default and can be collapsed
-  (no second aggregation rule; text comes from the `message` / `summary` /
+  actually produces: every `Reasoning` event is its own thinking block showing
+  the full captured thinking (no per-step collapse control; text comes from the
+  `message` / `summary` /
   `content` field the hook actually wrote, never a placeholder), throttled
   snapshots sharing a `messageId` are merged with the final message into one
   Markdown reply marked "N streamed snapshots merged", tool-result cards show
