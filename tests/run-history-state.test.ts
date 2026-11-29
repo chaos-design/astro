@@ -89,7 +89,7 @@ test("times the parent row on the executing Prompt, not the session", () => {
   ] as const;
 
   // The parent row is the session span (first to last message), uncapped.
-  assert.equal(getRunHistoryDuration(session, [...prompts], now), 4_000);
+  assert.equal(getRunHistoryDuration(session, [...prompts], now), 9_000);
 
   for (const status of [
     "complete",
@@ -102,8 +102,8 @@ test("times the parent row on the executing Prompt, not the session", () => {
         [{ duration: 0, start: 10_000, status }],
         now,
       ),
-      session.duration,
-      `${status} Prompt does not change the parent's session span`,
+      0,
+      `${status} Prompt contributes only its own send-to-end span`,
     );
   }
 

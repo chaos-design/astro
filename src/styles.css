@@ -8345,8 +8345,10 @@ pre,
   top: 2.5px;
   width: 6px;
   height: 6px;
-  background: color-mix(in srgb, var(--violet) 76%, var(--text-strong));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--violet) 20%, transparent);
+  /* The fill runs teal → violet; dots deliberately use amber / pink so a
+     marker never disappears into the bar it sits on. */
+  background: var(--amber);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 24%, var(--bg));
 }
 
 /* The turn the reader's position has just reached breathes: a soft pulse
@@ -8355,18 +8357,19 @@ pre,
   top: 2px;
   width: 7px;
   height: 7px;
-  background: var(--violet);
+  background: var(--pink);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pink) 28%, var(--bg));
   animation: agent-progress-breathe 1.6s ease-in-out infinite;
 }
 
 @keyframes agent-progress-breathe {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--violet) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--pink) 45%, transparent);
     opacity: 1;
   }
   50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--violet) 12%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--pink) 12%, transparent);
     opacity: 0.72;
   }
 }
@@ -8379,7 +8382,7 @@ pre,
 
 .agent-transcript__progress-tick:hover::after,
 .agent-transcript__progress-tick:focus-visible::after {
-  background: var(--violet);
+  background: var(--amber);
   transform: translateX(-50%) scale(1.3);
 }
 

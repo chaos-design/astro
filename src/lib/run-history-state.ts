@@ -155,11 +155,11 @@ export function getRunHistoryDisplayStatus(
 }
 
 /**
- * The parent row reports the session span: first message to last message.
- * It is intentionally not capped — an accumulated history may exceed a day.
- * Each Prompt child keeps its own live execution duration; status and liveness
- * still come from `getRunHistoryDisplayState`, which is driven by the newest
- * message, so a resumed session is not immediately `terminated`.
+ * The parent row reports the accumulated execution span: from the first
+ * Prompt's send time to the last Prompt's end. It is intentionally not capped
+ * — accumulated time may exceed a day. Each Prompt child keeps its own live
+ * execution duration (send → end of that one message); status and liveness
+ * still come from `getRunHistoryDisplayState`, driven by the newest message.
  */
 export function getRunHistoryParentDuration(
   session: RunDurationSource & { end?: number },
@@ -177,7 +177,11 @@ export function getRunHistoryParentDuration(
       activeRunTimeoutMs,
     ).duration;
   }
-  return session.duration;
+  const first = _promptRuns[0];
+  const last = _promptRuns.at(-1)!;
+  const start = first.start;
+  const end = last.end ?? last.start + last.duration;
+  return Math.max(0, end - start);
 }
 
 export function getRunHistoryDuration(

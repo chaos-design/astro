@@ -267,8 +267,8 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 
 - `appTimings.activeRunTimeoutMs` is the single frontend timeout policy.
 - Its default is 24 hours in milliseconds.
-- The parent RUN HISTORY row's **displayed duration** is the session span —
-  first message to last — and is not capped at 24h; each Prompt child shows its
+- The parent RUN HISTORY row's **displayed duration** is the accumulated span from the first Prompt's send to the last Prompt's end,
+  and is not capped at 24h; each Prompt child shows its
   own live execution duration. The **status / timeout clock**, by contrast,
   belongs to the executing message, not the session: while the newest Prompt
   run is live, the timeout starts at that Prompt. Timing the status on the
