@@ -11,6 +11,7 @@ import { getWaitingEventsForSource } from "../config/atom-platforms.ts";
 import type {
   EventMeta,
   FlowEntry,
+  GraphEdge,
   MessageCategory,
   RunTerminalReason,
   TraceEvent,
@@ -1598,6 +1599,59 @@ function flowPrefixMatches(
   return slot.eventHashes[upTo - 1] === flowEventHash(events[upTo - 1]);
 }
 
+/** The two node fields a pair close can change; extracted so the incremental
+ *  fold and the full rebuild derive them from one definition. */
+function flowNodeStatusAndDuration(entry: FlowEntry) {
+  const startTime = getEventTimestamp(entry.startEvent);
+  const endTime = entry.endEvent ? getEventTimestamp(entry.endEvent) : startTime;
+  const toolStatus =
+    entry.eventName === "PreToolUse" ? getToolStatus(entry.endEvent) : null;
+  return {
+    status:
+      toolStatus ||
+      (["Stop", "SessionEnd"].includes(entry.eventName)
+        ? "complete"
+        : entry.startEvent.status || "recorded"),
+    duration: entry.endEvent ? Math.max(0, endTime - startTime) : null,
+  };
+}
+
+function createFlowNode(
+  entry: FlowEntry,
+  index: number,
+  laneCounts: Map<number, number>,
+): TraceNode {
+  const meta = eventMeta[entry.eventName] || eventMeta.Unknown;
+  const laneIndex = laneCounts.get(meta.lane) || 0;
+  laneCounts.set(meta.lane, laneIndex + 1);
+  return {
+    id: entry.id,
+    type: "trace",
+    position: { x: 36 + meta.lane * 330, y: 30 + index * 142 },
+    data: {
+      ...entry,
+      index,
+      label:
+        entry.startEvent.toolName ||
+        entry.startEvent.payload?.notification_type ||
+        meta.label,
+      meta,
+      ...flowNodeStatusAndDuration(entry),
+    },
+  };
+}
+
+function createFlowEdge(from: TraceNode, to: TraceNode): GraphEdge {
+  return {
+    id: `edge-${from.id}-${to.id}`,
+    source: from.id,
+    target: to.id,
+    type: "smoothstep",
+    animated: to.data.status === "running",
+    style: { stroke: "var(--edge)", strokeWidth: 1.4 },
+  };
+}
+
 function foldFlowRange(
   slot: FlowFoldSlot,
   events: readonly TraceEvent[],
@@ -1757,68 +1811,120 @@ export function getFlowNodeIdForEvent(
   return event ? `event-${event.id}` : "";
 }
 
+type FlowViewCacheEntry = {
+  entries: FlowEntry[];
+  nodes: TraceNode[];
+  edges: GraphEdge[];
+  laneCounts: Map<number, number>;
+};
+/**
+ * Node/edge views are kept in a tiny pool matched by entry-id prefix. Each
+ * `createFlowEntries` call hands out a fresh snapshot array, so an array-keyed
+ * cache would never hit. Entry ids, by contrast, are stable across batches: a
+ * pair close replaces the object at the same flow index with the same id, and
+ * an appended event adds a new id. Keeping this here (not in the shared fold)
+ * avoids taxing `buildPairDurations` / `buildAgentView`, which consume the same
+ * entries but never render nodes.
+ */
+const flowViewCaches: FlowViewCacheEntry[] = [];
+const FLOW_VIEW_LIMIT = 3;
+
+function flowViewPrefixMatches(cached: FlowViewCacheEntry, entries: readonly FlowEntry[]): boolean {
+  const previous = cached.entries;
+  if (entries.length < previous.length) {
+    return false;
+  }
+  for (let index = 0; index < previous.length; index += 1) {
+    if (previous[index].id !== entries[index]?.id) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildFlowView(entries: readonly FlowEntry[]): TraceFlow {
+  const snapshot = entries as FlowEntry[];
+  let view = flowViewCaches.find((candidate) =>
+    flowViewPrefixMatches(candidate, entries),
+  );
+  if (!view) {
+    const laneCounts = new Map<number, number>();
+    const nodes = entries.map((entry, index) =>
+      createFlowNode(entry, index, laneCounts),
+    );
+    view = {
+      entries: snapshot,
+      nodes,
+      edges: nodes.slice(1).map((node, index) =>
+        createFlowEdge(nodes[index], node),
+      ),
+      laneCounts,
+    };
+    flowViewCaches.push(view);
+    if (flowViewCaches.length > FLOW_VIEW_LIMIT) {
+      flowViewCaches.shift();
+    }
+    return { nodes: nodes.slice(), edges: view.edges.slice() };
+  }
+
+  const previous = view.entries;
+  for (let index = 0; index < previous.length; index += 1) {
+    const before = previous[index];
+    const after = entries[index];
+    if (before === after) {
+      continue;
+    }
+    // Same flow index and id: a pair close. Only status / duration and the
+    // incoming edge's animation can change; lane and position stay put.
+    const node = view.nodes[index];
+    view.nodes[index] = {
+      ...node,
+      data: { ...node.data, ...after, ...flowNodeStatusAndDuration(after) },
+    };
+    const edge = view.edges[index - 1];
+    if (edge) {
+      edge.animated = view.nodes[index].data.status === "running";
+    }
+  }
+  for (let index = previous.length; index < entries.length; index += 1) {
+    const node = createFlowNode(entries[index], index, view.laneCounts);
+    view.nodes.push(node);
+    if (index > 0) {
+      view.edges.push(createFlowEdge(view.nodes[index - 1], node));
+    }
+  }
+  view.entries = snapshot;
+  return { nodes: view.nodes.slice(), edges: view.edges.slice() };
+}
+
+const defaultFlowTypes = new Set(eventOrder);
+
 export function buildFlow(
   events: TraceEvent[],
-  enabledTypes = new Set(eventOrder),
+  enabledTypes: ReadonlySet<string> = defaultFlowTypes,
 ): TraceFlow {
-  const entries = createFlowEntries(events).filter((entry) => {
+  const entries = createFlowEntries(events);
+  // The common path (no type filter) reuses the node/edge view and updates only
+  // the appended entries and the few pair closes in this batch. Handing out
+  // fresh array snapshots keeps a previous result from observing a later close.
+  if (enabledTypes === defaultFlowTypes) {
+    return buildFlowView(entries);
+  }
+
+  const visible = entries.filter((entry) => {
     const hasKnownEnabledType = entry.eventNames.some((name) =>
       enabledTypes.has(name),
     );
     const hasUnknownType = entry.eventNames.some((name) => !eventMeta[name]);
-    return (
-      hasKnownEnabledType ||
-      (hasUnknownType && enabledTypes.has("Unknown"))
-    );
+    return hasKnownEnabledType || (hasUnknownType && enabledTypes.has("Unknown"));
   });
   const laneCounts = new Map<number, number>();
-  const nodes: TraceNode[] = entries.map((entry, index) => {
-    const meta = eventMeta[entry.eventName] || eventMeta.Unknown;
-    const laneIndex = laneCounts.get(meta.lane) || 0;
-    laneCounts.set(meta.lane, laneIndex + 1);
-    const startTime = getEventTimestamp(entry.startEvent);
-    const endTime = entry.endEvent
-      ? getEventTimestamp(entry.endEvent)
-      : startTime;
-    const toolStatus =
-      entry.eventName === "PreToolUse"
-        ? getToolStatus(entry.endEvent)
-        : null;
-
-    return {
-      id: entry.id,
-      type: "trace" as const,
-      position: {
-        x: 36 + meta.lane * 330,
-        y: 30 + index * 142,
-      },
-      data: {
-        ...entry,
-        index,
-        label:
-          entry.startEvent.toolName ||
-          entry.startEvent.payload?.notification_type ||
-          meta.label,
-        meta,
-        status:
-          toolStatus ||
-          (["Stop", "SessionEnd"].includes(entry.eventName)
-            ? "complete"
-            : entry.startEvent.status || "recorded"),
-        duration: entry.endEvent ? Math.max(0, endTime - startTime) : null,
-      },
-    };
-  });
-
-  const edges = nodes.slice(1).map((node, index) => ({
-    id: `edge-${nodes[index].id}-${node.id}`,
-    source: nodes[index].id,
-    target: node.id,
-    type: "smoothstep",
-    animated: node.data.status === "running",
-    style: { stroke: "var(--edge)", strokeWidth: 1.4 },
-  }));
-
+  const nodes: TraceNode[] = visible.map((entry, index) =>
+    createFlowNode(entry, index, laneCounts),
+  );
+  const edges = nodes.slice(1).map((node, index) =>
+    createFlowEdge(nodes[index], node),
+  );
   return { nodes, edges };
 }
 

@@ -713,7 +713,13 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   entry is immutable once handed out: a pair close **replaces** it at its
   `flowIndex` (not `stepIndex` — a collapsed pair drifts the event index from
   the entry's list position), so an older array's cached snapshot can never
-  observe a pair that closed in a later batch. `isUserQuestionToolEvent`
+  observe a pair that closed in a later batch. `buildFlow` keeps its own
+   bounded node/edge view pool outside that shared fold (matched by entry-id
+   prefix, not array identity — every fold hands out a fresh array): an append
+   creates only the new nodes, a close updates the node at the same `flowIndex`
+   and its incoming edge, and each call hands out fresh array snapshots so an
+   older result cannot observe a later close. Pair/agent derivations stay free
+   of node work because they never ask for this view. `isUserQuestionToolEvent`
   caches its verdict per event object — a streaming batch re-asks it for the
   same tool events on every derive, and each uncached answer costs a
   normalized-candidate walk. The overlay's derivations (`overlayAtoms`,

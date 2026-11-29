@@ -909,6 +909,12 @@
   **replaces** it at its `flowIndex` (not `stepIndex` — a collapsed pair
   drifts the event index from the entry's list position), so an older array's
   cached snapshot can never observe a pair that closed in a later batch.
+  `buildFlow` keeps a separate bounded node/edge view pool outside that shared
+  fold, matched by entry-id prefix (each fold hands out a fresh array, so array
+  identity cannot match): an append creates only the new nodes, a close updates
+  the node and its incoming edge at the same `flowIndex`, and every call hands
+  out fresh array snapshots — an older result cannot see a later close. Pair /
+  agent derivations that only need entries stay free of node work.
   `isUserQuestionToolEvent` caches its verdict per event object — a streaming
   batch re-asks it for the same tool events on every derive, and each
   uncached answer costs a normalized-candidate walk. The overlay's
