@@ -25,6 +25,22 @@ export const AGENT_SCROLL_BOTTOM_EPSILON = 24;
  */
 export const AGENT_SCROLL_HIDDEN_STEP_THRESHOLD = 64;
 
+/**
+ * A real scroll gesture is still in flight for this long. A streamed batch
+ * landing inside the window must not pin the view back to the tail: the reader
+ * is moving on purpose, and "the newest step is still partly visible" is not
+ * proof they want to follow it.
+ */
+export const AGENT_SCROLL_GESTURE_QUIET_MS = 160;
+
+export function isGestureQuiet(
+  now: number,
+  lastGestureAt: number,
+  quietMs = AGENT_SCROLL_GESTURE_QUIET_MS,
+): boolean {
+  return now - lastGestureAt > quietMs;
+}
+
 export function isAgentTranscriptAtBottom(element: {
   readonly clientHeight: number;
   readonly scrollHeight: number;

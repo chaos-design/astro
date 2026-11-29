@@ -35,6 +35,7 @@ import { RelatedFields } from "@/components/related-fields";
 import {
   AGENT_SCROLL_HIDDEN_STEP_THRESHOLD,
   followAfterAppend,
+  isGestureQuiet,
   isAgentTranscriptAtBottom,
   isFollowingNewestStep,
   latestStepHiddenOutside,
@@ -1085,6 +1086,9 @@ export function AgentTranscript({
   // the reader back to the tail and loses the pick.
   const explicitLocateTargetRef = useRef<number | null>(null);
   const suppressNextScrollRecordRef = useRef(false);
+  // Last time the reader actually moved the scroll container. A scroll event
+  // from our own pin is excluded, so it cannot masquerade as a gesture.
+  const lastGestureAtRef = useRef(0);
   // The scroll rAF must read the current batch, not the `view.steps` captured
   // when the rAF was scheduled; a batch landing in between would otherwise
   // write a snapshot from stale geometry.
@@ -1116,6 +1120,11 @@ export function AgentTranscript({
         element.scrollTop = top;
       }
     },
+    [],
+  );
+
+  const gestureQuiet = useCallback(
+    () => isGestureQuiet(performance.now(), lastGestureAtRef.current),
     [],
   );
 
@@ -1240,6 +1249,9 @@ export function AgentTranscript({
       // the pin's posture with geometry we deliberately discounted.
       const record = !suppressNextScrollRecordRef.current;
       suppressNextScrollRecordRef.current = false;
+      if (record) {
+        lastGestureAtRef.current = performance.now();
+      }
       syncScrollState(record);
     });
   }, [syncScrollState]);
@@ -1328,6 +1340,7 @@ export function AgentTranscript({
     );
     const shouldFollow =
       explicitLocateTargetRef.current === null &&
+      gestureQuiet() &&
       followAfterAppend(
         following,
         container.scrollTop,
@@ -1344,7 +1357,7 @@ export function AgentTranscript({
     // Reset synchronously instead of waiting for the scroll event's rAF:
     // the pill must never flash between the new step landing and the pin.
     syncScrollState();
-  }, [view.steps, scrollToTop, syncScrollState, recordPinnedFollow]);
+  }, [view.steps, scrollToTop, syncScrollState, recordPinnedFollow, gestureQuiet]);
 
   // Re-evaluate the affordance after the append pin above, never before it:
   // a newly appended step sits below the viewport until that pin runs, so a
@@ -1383,6 +1396,7 @@ export function AgentTranscript({
     );
     const following =
       explicitLocateTargetRef.current === null &&
+      gestureQuiet() &&
       followAfterAppend(
         live,
         container.scrollTop,
@@ -1440,6 +1454,7 @@ export function AgentTranscript({
     scrollToTop,
     syncScrollState,
     recordPinnedFollow,
+    gestureQuiet,
   ]);
 
   const jumpToLatest = useCallback(() => {
@@ -1630,6 +1645,10 @@ export function AgentTranscript({
         <div
           className="agent-transcript__scroll"
           onScroll={handleScroll}
+          // Wheel / touch land before the scroll event's rAF, so the gate sees
+          // the gesture even when a streamed batch commits in that same frame.
+          onWheel={() => { lastGestureAtRef.current = performance.now(); }}
+          onTouchStart={() => { lastGestureAtRef.current = performance.now(); }}
           ref={scrollRef}
         >
           {view.steps.length ? (

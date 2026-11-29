@@ -329,6 +329,7 @@ test("LOAD EARLIER shows a busy state while the deeper snapshot is in flight", (
 
   const loading = cssRule(".run-history__load-earlier.is-loading");
   assert.match(loading, /display:\s*inline-flex/);
+  assert.match(loading, /justify-content:\s*center/);
   assert.match(loading, /cursor:\s*progress/);
   assert.match(
     styles,

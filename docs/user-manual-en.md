@@ -442,7 +442,7 @@ a large history no longer transfers everything before the first paint;
 `LOAD EARLIER` re-subscribes with the wider window and replaces the loaded
 events instead of only widening a local filter. Until the deeper snapshot's
 `ready` frame lands, the button shows a spinner and `LOADING…` (disabled, busy, with a screen-reader-only announcement), so a
-click never reads as a no-op and there is only one visible loading indicator; another click or a scroll cannot double the window or open a
+click never reads as a no-op and there is only one visible loading indicator, centred in the button block; another click or a scroll cannot double the window or open a
 second subscription while that request is in flight.
 
 Executing messages ignore the window: they are always listed and always pinned
@@ -450,7 +450,7 @@ to the top — within the selected agent. A tool-scoped failure (a failed call o
 a rejected step) shows a failure badge on that step only; it never flips a still
 executing message to `failed` and back to `active` on the next progress event,
 so the row, `N LIVE` and the completion chime stop flickering. A real turn
-failure or interruption still ends the run. When several execute at once they are
+failure or interruption still ends the run. The parent row's duration is the sum of its Prompt rows (each capped independently), matching the children below. When several execute at once they are
 ordered by their **newest message's start time**: the message that began
 executing last sits on top, and each row's position is stable while its
 message runs (no shuffling as events keep arriving) — only a newly sent
@@ -648,7 +648,7 @@ The inspector provides:
   matching `Pre/PostToolUse` rows also preview the plan by content while
   keeping their `tool.call` / `tool.result` keys, so projection, waiting state
   and topology counts stay unchanged. `Code` shows the raw payload;
-- `Output`: tool result or response; an event that publishes no response text
+- `Output`: tool result or response (shares the wide layer's content pipeline, with Preview / Code toggles so files, commands and images keep their featured shape); an event that publishes no response text
   (a prompt submit, a recovered thinking step) previews its own payload, so
   the pane shows the same data the row summary shows instead of an empty
   `{message: null}` shell;

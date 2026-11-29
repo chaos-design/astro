@@ -22,7 +22,11 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   (OpenCode keeps the loop running; a declined tool even emits both signals —
   real captured streams show 11 of 23 such events followed by more reasoning,
   tool calls and replies),
-  and `length` / `content_filter` are finish reasons that map to `Stop`.
+  and `length` / `content_filter` are finish reasons that map to `Stop`. The
+  last throttled snapshot may already carry the complete text, so a
+  `session.text.ended` whose text matches `lastWritten` is not written again
+  (a repeated `ended` with the same text is likewise dropped) — one LOG row
+  per message instead of a streamed + final duplicate.
   `claim.ts` guarantees one recorder per
   session by storing the owning pid: `opencode service restart` leaves a stale
   claim behind, so a dead owner (or a reload in the same process) is taken over
@@ -263,7 +267,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 
 - `appTimings.activeRunTimeoutMs` is the single frontend timeout policy.
 - Its default is 24 hours in milliseconds.
-- The clock belongs to the executing message, not the session: while the newest
+- The parent RUN HISTORY row's duration is the sum of its Prompt rows' durations (each capped independently); status and liveness still come from the newest message. The clock belongs to the executing message, not the session: while the newest
   Prompt run is live, both the displayed duration and the timeout start at that
   Prompt. Timing the session made a session resumed two days later read as a
   48-hour run, so it flipped to `terminated` the instant the new prompt
@@ -1119,7 +1123,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   growth, so the pin follows; a changed `scrollTop` means a gesture and the
   snapshot cannot override the live verdict. First open / chain switch pins to
   `scrollHeight` before paint, and returning to the bottom re-arms the same
-  rule. The centered pill reads
+  rule. A real scroll gesture stamps `lastGestureAtRef`; for `AGENT_SCROLL_GESTURE_QUIET_MS` (160ms) after it, a streamed batch cannot pin the view back to the tail — pending steps count up on the pill instead. Programmatic pins are excluded from the stamp. The centered pill reads
   **position only**, never scroll direction: `latestStepHiddenOutside` is the
   one measure of how far the newest step has left the viewport, and the pill
   appears once it exceeds `AGENT_SCROLL_HIDDEN_STEP_THRESHOLD` (64px). An
@@ -1197,7 +1201,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   events, so the resolver is row-event-first: a tool-call row reads its own
   `tool_input`, a result row its `tool_response`, a prompt row its payload),
   and **which payload a tab previews has one definition**:
-  `src/lib/inspector-payload.ts` (`payloadField` + `resolveInputPayload` /
+  The Output tab also offers Preview / Code, reusing `preparePreview` from the wide layer so file results, commands and images keep one content pipeline. `src/lib/inspector-payload.ts` (`payloadField` + `resolveInputPayload` /
   `resolveOutputPayload`) feeds both the inspector tabs and the dialog — the
   two resolvers that used to live in app.tsx drifted (the inspector never read
   the `text` spelling) and both ended the output side on a fabricated

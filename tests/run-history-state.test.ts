@@ -88,7 +88,8 @@ test("times the parent row on the executing Prompt, not the session", () => {
     { duration: 0, start: 10_000, status: "active" },
   ] as const;
 
-  assert.equal(getRunHistoryDuration(session, [...prompts], now), 1_000);
+  // The parent row is the sum of its Prompt rows: 4s finished + 1s executing.
+  assert.equal(getRunHistoryDuration(session, [...prompts], now), 5_000);
 
   for (const status of [
     "complete",
@@ -101,8 +102,8 @@ test("times the parent row on the executing Prompt, not the session", () => {
         [{ duration: 0, start: 10_000, status }],
         now,
       ),
-      session.duration,
-      `${status} latest Prompt should freeze the parent duration`,
+      0,
+      `${status} Prompt contributes its own recorded span to the parent`,
     );
   }
 

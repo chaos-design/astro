@@ -3337,6 +3337,10 @@ pre,
 .run-history__load-earlier.is-loading {
   display: inline-flex;
   align-items: center;
+  /* The button is stretched by the list's flex column, so its default
+     text-align: center stops applying once we switch to flex. Centre the
+     spinner and label inside that block instead of pinning them left. */
+  justify-content: center;
   gap: 4px;
   border-style: solid;
   border-color: var(--selection-border);
@@ -8812,6 +8816,29 @@ pre,
 
 .inspector-tabs__content--json {
   position: relative;
+}
+
+/* Output shares the wide layer's content pipeline; the bar toggles between
+   that prepared content and the raw JSON tree. */
+.inspector-output {
+  display: grid;
+  min-height: 0;
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.inspector-output__bar {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.inspector-output .markdown-preview,
+.inspector-output .json-viewer {
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
 }
 
 /* The inspector's grid row gives the json tab a definite height, so the tree

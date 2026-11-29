@@ -6,6 +6,7 @@ import {
   AGENT_SCROLL_HIDDEN_STEP_THRESHOLD,
   followAfterAppend,
   isAgentTranscriptAtBottom,
+  isGestureQuiet,
   isFollowingNewestStep,
   isLatestStepVisible,
   latestStepHiddenOutside,
@@ -164,4 +165,13 @@ test("a reader who scrolled away is never re-captured by an append", () => {
   );
   // A genuinely following reader is still followed when the live rule agrees.
   assert.equal(followAfterAppend(true, 640, observed), true);
+});
+
+test("a streamed batch inside a real scroll gesture cannot pin the view", () => {
+  // The gesture timestamp is written by real wheel / touch / scroll events.
+  // Programmatic pins are excluded, so they never look like a gesture.
+  assert.equal(isGestureQuiet(1_000, 1_000 - 40), false);
+  assert.equal(isGestureQuiet(1_000, 1_000 - 120), false);
+  assert.equal(isGestureQuiet(1_000, 1_000 - 200), true);
+  assert.equal(isGestureQuiet(1_000, 0), true);
 });

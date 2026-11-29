@@ -1352,7 +1352,7 @@ test("an explicit locate holds follow until its animated target is reached", () 
   assert.match(agentTranscript, /explicitLocateTargetRef\.current = target/);
   assert.match(
     agentTranscript,
-    /explicitLocateTargetRef\.current === null &&\s*\n\s*followAfterAppend\(/,
+    /explicitLocateTargetRef\.current === null &&\s*\n\s*gestureQuiet\(\) &&\s*\n\s*followAfterAppend\(/,
   );
   assert.match(
     agentTranscript,
@@ -1375,4 +1375,30 @@ test("array record fields render through the shared content decision", () => {
   assert.doesNotMatch(itemBlocks, /<dd>\{String\(value\)\}<\/dd>/);
   assert.match(itemBlocks, /contentToMarkdown\(raw, findPayloadFilePath\(item\)\)/);
   assert.match(itemBlocks, /<dd>\s*<MarkdownView source=\{source\} \/>\s*<\/dd>/);
+});
+
+/**
+ * A streamed batch cannot yank a reader who is actively scrolling: the gate
+ * uses a gesture timestamp, not another geometry threshold that would break
+ * the "tall last reply still visible" follow rule.
+ */
+test("a scroll gesture blocks automatic follow for one quiet window", () => {
+  assert.match(agentTranscript, /lastGestureAtRef/);
+  assert.match(
+    agentTranscript,
+    /onTouchStart=\{\(\) => \{ lastGestureAtRef\.current = performance\.now\(\); \}\}/,
+  );
+  assert.match(agentTranscript, /const gestureQuiet = useCallback\(/);
+  assert.match(scrollLib, /AGENT_SCROLL_GESTURE_QUIET_MS = 160/);
+  assert.match(scrollLib, /export function isGestureQuiet\(/);
+});
+
+/** The inspector's Output tab reuses the wide layer's one content pipeline. */
+test("Output tab offers the shared Preview and the raw Code view", () => {
+  assert.match(app, /preparePreview,[\s\S]{0,80}PayloadOverlayAtom/);
+  assert.match(app, /tab === "output" \? \(/);
+  assert.match(app, /<MarkdownView source=\{outputPreview\.source\} \/>/);
+  assert.match(app, /<JsonViewer value=\{payloadByTab\.output\} \/>/);
+  assert.match(overlay, /export function preparePreview\(/);
+  assert.match(overlay, /source,\s*\n\s*contentHtml: rendered\.html/);
 });

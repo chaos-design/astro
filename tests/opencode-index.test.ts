@@ -244,3 +244,18 @@ test("a foreign location never claims this instance's session", async () => {
   );
   assert.equal(events[0].eventName, "SessionStart");
 });
+
+test("an ended message identical to its last snapshot is not written twice", async () => {
+  // A short reply often finishes inside the 800ms throttle window: the streamed
+  // snapshot already carries the complete text, and writing `session.text.ended`
+  // on top of it put a second identical AgentMessage in the LOG.
+  const events = await runEvents([
+    located("session.created", {}),
+    located("session.text.delta", { assistantMessageID: "m3", ordinal: 0, delta: "Done" }),
+    located("session.text.ended", { assistantMessageID: "m3", ordinal: 0, text: "Done" }),
+  ]);
+  const messages = events.filter((event) => event.eventName === "AgentMessage");
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].payload.message, "Done");
+  assert.equal(messages[0].payload.streamed, true);
+});

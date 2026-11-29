@@ -311,7 +311,10 @@ type PayloadOverlayRailItem =
   | { atom: PayloadOverlayAtom; kind: "atom"; row: number }
   | { kind: "turn"; turn: number };
 
-type PreparedPreview = {
+export type PreparedPreview = {
+  /** Markdown source behind `contentHtml`; exported so the inspector's Output
+   *  pane can render the same content without a second extraction pipeline. */
+  source: string;
   contentHtml: string;
   hasContent: boolean;
   related: ReturnType<typeof orderRelated>;
@@ -330,7 +333,7 @@ type PreparedPreview = {
  * message content, a structured patch as a diff), and only a payload with
  * nothing to say falls back to highlighted JSON.
  */
-function preparePreview(
+export function preparePreview(
   raw: unknown,
   variant: "default" | "question",
 ): PreparedPreview {
@@ -365,6 +368,7 @@ function preparePreview(
   // command payload must not be swallowed by the Question heading.
   const question = parseUserQuestionContent(payload as TracePayload);
   return {
+    source,
     contentHtml: rendered.html,
     hasContent: rendered.valid,
     // Every captured field, not just metadata: the related-data pane is a

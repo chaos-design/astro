@@ -148,7 +148,14 @@ export default {
     // complete value arrives later in `session.text.ended`. Accumulate the
     // deltas per message so the console can show content while the main agent
     // is still executing instead of waiting for the final part boundary.
-    const liveText = new Map<string, { text: string; lastAt: number }>();
+    const liveText = new Map<
+      string,
+      { text: string; lastAt: number; lastWritten: string }
+    >();
+    // A host can redeliver `session.text.ended`. Remember the last final text
+    // per reply so an exact replay is dropped, but a new delta for the same key
+    // clears it — two legitimate replies may legitimately read the same text.
+    const lastEndedText = new Map<string, string>();
     const liveTextIntervalMs = 800;
 
     const claimIfNeeded = (sessionId: string): boolean => {
@@ -203,7 +210,12 @@ export default {
       if (event?.type === "session.text.delta") {
         const delta = event?.data?.delta;
         if (typeof delta === "string" && delta) {
-          const state = liveText.get(textKey) ?? { text: "", lastAt: 0 };
+          lastEndedText.delete(textKey);
+          const state = liveText.get(textKey) ?? {
+            text: "",
+            lastAt: 0,
+            lastWritten: "",
+          };
           state.text += delta;
           const now = Date.now();
           if (
@@ -211,6 +223,7 @@ export default {
             claimIfNeeded(sessionId)
           ) {
             state.lastAt = now;
+            state.lastWritten = state.text;
             enqueue({
               eventName: "AgentMessage",
               sessionId,
@@ -227,7 +240,21 @@ export default {
         return;
       }
       if (event?.type === "session.text.ended") {
+        const state = liveText.get(textKey);
+        const finalText = String(event?.data?.text ?? "");
+        if (lastEndedText.get(textKey) === finalText) {
+          return;
+        }
+        lastEndedText.set(textKey, finalText);
+        // A throttled snapshot can already carry the complete message (a short
+        // reply, or no delta after the last snapshot). Writing `session.text.ended`
+        // again produced a second, identical AgentMessage row in the LOG. The
+        // streamed snapshot is already the full content — keep only that one.
+        const alreadyWritten = Boolean(state && state.lastWritten === finalText);
         liveText.delete(textKey);
+        if (alreadyWritten) {
+          return;
+        }
       }
 
       const callId = event?.data?.id;

@@ -76,8 +76,10 @@ import { InteractionPanel } from "./components/interaction-panel";
 import { PairLinkMarker } from "./components/pair-link-marker";
 import {
   PayloadOverlay,
+  preparePreview,
   type PayloadOverlayAtom,
 } from "./components/payload-overlay";
+import { MarkdownView } from "./components/markdown-view";
 import { RepositoryLink } from "./components/repo-link";
 import { RuntimeCanvas } from "./components/runtime-canvas";
 import { SettingsDialog } from "./components/settings-dialog";
@@ -319,6 +321,7 @@ import {
   getRunFreshness,
   getRunHistoryDisplayState,
   getRunHistoryDisplayStatus,
+  getRunHistoryParentDuration,
   getRunHistoryTerminalInfo,
   isLiveRunStatus,
   isSparseRunHistoryList,
@@ -2117,7 +2120,16 @@ const RunHistoryRows = memo(function RunHistoryRows({
     <>
       {sessions.map((session) => {
         const promptRuns = promptRunsBySession.get(session.key) ?? [];
-        const { duration, status } = getRunHistoryDisplayState(
+        const { status } = getRunHistoryDisplayState(
+          session,
+          promptRuns,
+          now,
+          appTimings.activeRunTimeoutMs,
+        );
+        // The parent row reports the sum of its Prompt rows, so it agrees with
+        // the children the reader sees underneath it. Status / liveness still
+        // come from the newest message's display state above.
+        const duration = getRunHistoryParentDuration(
           session,
           promptRuns,
           now,
@@ -3524,6 +3536,19 @@ function TraceInspector({
   overlayOpen: boolean;
   onOverlayOpenChange: (open: boolean) => void;
 }) {
+  // The Output tab shows the same prepared content the wide layer previews:
+  // one extraction pipeline for both surfaces, with the raw JSON still one
+  // Code toggle away. Computed before the empty-state return so hooks stay
+  // unconditional.
+  const capturedOutput =
+    node && event
+      ? getPayloadForTab(node, event, "output")
+      : payloadField(event?.payload?.tool_response);
+  const [outputView, setOutputView] = useState<"preview" | "code">("preview");
+  const outputPreview = useMemo(
+    () => preparePreview(capturedOutput, "default"),
+    [capturedOutput],
+  );
   if ((!node || !event) && !atom) {
     return (
       <section className="message-inspector message-inspector--empty flex min-h-0 flex-col items-center justify-center gap-[7px] p-[22px] text-center">
@@ -3550,10 +3575,6 @@ function TraceInspector({
     node && event
       ? getPayloadForTab(node, event, "input")
       : payloadField(event?.payload?.tool_input, event?.payload);
-  const capturedOutput =
-    node && event
-      ? getPayloadForTab(node, event, "output")
-      : payloadField(event?.payload?.tool_response);
   const promptEvent = event?.eventName === "UserPromptSubmit"
     ? event
     : node?.data.startEvent.eventName === "UserPromptSubmit"
@@ -3734,6 +3755,30 @@ function TraceInspector({
                       onPanelModeChange={onQuestionPanelModeChange}
                       payload={questionEvent.payload}
                     />
+                  </div>
+                ) : tab === "output" ? (
+                  <div className="inspector-output">
+                    <div className="inspector-output__bar">
+                      <Button
+                        onClick={() => setOutputView("preview")}
+                        size="sm"
+                        variant={outputView === "preview" ? "secondary" : "ghost"}
+                      >
+                        Preview
+                      </Button>
+                      <Button
+                        onClick={() => setOutputView("code")}
+                        size="sm"
+                        variant={outputView === "code" ? "secondary" : "ghost"}
+                      >
+                        Code
+                      </Button>
+                    </div>
+                    {outputView === "preview" ? (
+                      <MarkdownView source={outputPreview.source} />
+                    ) : (
+                      <JsonViewer value={payloadByTab.output} />
+                    )}
                   </div>
                 ) : (
                   <JsonViewer value={payloadByTab[tab]} />
