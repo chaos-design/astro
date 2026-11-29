@@ -89,7 +89,7 @@
     读专属的 `--code-accent`（它们曾落在近白上，与正文代码几乎不可分），
     diff 行带 addition/deletion 底色，注释灰斜体。shell 围栏走专用转义 tokenizer，
      命令动词、子命令与普通参数整段着色（不再只染第一个词），词内 `:` / `#`
-     也算词字符，`shell-session` 同样入表；
+     也算词字符，`shell-session` 同样入表；不再注册 bash grammar，命令动词只有这一处定义；
     给命令、选项、变量与赋值分别上色，行内注释与 heredoc 正文不算命令；
     Code 视图 `JsonViewer` 的键沿用同一 `--code-accent`，切标签不再换配色；JSON 树每行都预留折叠箭头槽位（不可折叠行用隐藏占位对齐），嵌套行不会排到父容器左面；主检查器定高面板里树自带滚动条（`.inspector-tabs__content--json` 的 `json-viewer__rows`），不再被裁掉滚不动。
     `.markdown-preview` 显式

@@ -218,3 +218,13 @@ test("shell-session fences use the same tokenizer", () => {
   assert.match(html, /hljs-keyword">git/);
   assert.match(html, /hljs-built_in">status/);
 });
+
+test("shell fences use the single tokenizer even for host-specific verbs", () => {
+  // No hljs bash grammar is registered: a host CLI such as `astrox up` must
+  // still get the same command / argument / flag colouring as `npm run build`.
+  const html = renderMarkdownPreview("```bash\nastrox up --port 4401\n```").html;
+  assert.match(html, /hljs-keyword">astrox/);
+  assert.match(html, /hljs-built_in">up/);
+  assert.match(html, /hljs-attr">--port/);
+  assert.match(html, /4401/);
+});

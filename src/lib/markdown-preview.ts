@@ -1,5 +1,4 @@
 import hljs from "highlight.js/lib/core";
-import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
 import cpp from "highlight.js/lib/languages/cpp";
 import csharp from "highlight.js/lib/languages/csharp";
@@ -35,9 +34,12 @@ import { parseNumberedCode } from "./numbered-code.ts";
 // set is the focused-but-broad list a trace of code edits and shell work
 // produces. Every language below emits `hljs-*` tokens the shared theme
 // already colours, so registering more widens coverage with no CSS changes.
+// Shell is deliberately absent: every shell spelling is handled by the one
+// tokenizer below (`SHELL_LANGUAGES`), which colours real captured commands
+// far better than the stock bash grammar. Registering bash as well gave two
+// competing definitions and a second bundle copy of a grammar that was never
+// reached — a new command verb had to be taught twice.
 const highlightedLanguages: Record<string, Parameters<typeof hljs.registerLanguage>[1]> = {
-  bash,
-  shell: bash,
   diff,
   c,
   cpp,
@@ -192,13 +194,12 @@ function escapeHtml(value: string): string {
 }
 
 /**
- * The registered bash grammar only colours a handful of builtins, so a real
- * captured command (`ASTRO_PORT=4401 pnpm service:up && curl …`) came back
- * almost monochrome — the exact "highlight looks wrong" a reader sees in the
- * atom-content pane. Shell lines have a small, fixed vocabulary, so render
- * them with one explicit tokenizer: command names, flags, assignments and
- * variables each get a stable token class the shared theme already colours.
- * Every token is escaped, so a captured command can never inject markup.
+ * Shell lines have a small, fixed vocabulary, so this is the single shell
+ * highlighter — no hljs grammar is registered for them. A captured command
+ * (`ASTRO_PORT=4401 pnpm service:up && curl …`) needs command names, flags,
+ * assignments and variables each in a stable theme colour; the stock bash
+ * grammar coloured only a handful of builtins and left the rest monochrome.
+ * Every token is escaped here, so a captured command can never inject markup.
  */
 const SHELL_LANGUAGES = new Set([
   "bash", "sh", "shell", "shell-session", "zsh", "console",

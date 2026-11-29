@@ -19,7 +19,9 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `scripts/install-opencode-plugin.mjs`; `mapping.ts` maps OpenCode server
   events onto canonical event names: a failed / interrupted **step** maps to
   the recoverable `PostToolUseFailure`, never to `Interrupt` / `StopFailure`
-  (OpenCode keeps the loop running; a declined tool even emits both signals),
+  (OpenCode keeps the loop running; a declined tool even emits both signals —
+  real captured streams show 11 of 23 such events followed by more reasoning,
+  tool calls and replies),
   and `length` / `content_filter` are finish reasons that map to `Stop`.
   `claim.ts` guarantees one recorder per
   session by storing the owning pid: `opencode service restart` leaves a stale
@@ -1207,7 +1209,9 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `VAR=value` prefix; a shebang qualifies on its own). The shell tokenizer
   colours the whole command phrase (verb, subcommand, plain arguments), not
   just its first word, and treats `:` / `#` inside a word as part of it, so a
-  service name or URL fragment is not left unstyled. Every text the
+  service name or URL fragment is not left unstyled. This tokenizer is the
+  **only** shell highlighter: no bash grammar is registered, so a command
+  verb has a single definition. Every text the
   result extractor unwraps (`payloadToMarkdown`, `resultToMarkdown`) goes
   through this one fence decision, so a captured tool command never falls back
   to an uncoloured paragraph. A

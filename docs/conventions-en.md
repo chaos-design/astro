@@ -102,7 +102,7 @@
     Markdown parsing, code syntax highlighting and
     HTML sanitizing live only in `src/lib/markdown-preview.ts`
     (`renderMarkdownPreview`, with highlight.js registering only the languages
-    captured payloads carry; shell fences use a dedicated escaped tokenizer that colours the whole command phrase (verb, subcommand, plain arguments), treats `:` / `#` inside a word as part of it and includes `shell-session`
+    captured payloads carry; shell fences use a dedicated escaped tokenizer that colours the whole command phrase (verb, subcommand, plain arguments), treats `:` / `#` inside a word as part of it and includes `shell-session`; no bash grammar is registered, so a command verb has one definition
     that colours commands, flags, assignments and variables). A fence that
     names its language is wrapped in a
     `.md-code` header: the language badge renders **outside** the scrolling
