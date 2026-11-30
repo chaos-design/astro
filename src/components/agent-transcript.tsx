@@ -28,6 +28,7 @@ import {
 } from "react";
 
 import { MarkdownView } from "@/components/markdown-view";
+import { ZoomableImage } from "@/components/image-zoom";
 import { AnswerRows } from "@/components/answer-rows";
 import { PairLinkMarker } from "@/components/pair-link-marker";
 import { QuestionContent, QuestionPreview, type QuestionAnswerBinding } from "@/components/question-content";
@@ -226,7 +227,7 @@ function CallFieldValue({
   if (resource.kind === "image") {
     return (
       <span className="agent-step__call-image">
-        <img
+        <ZoomableImage
           alt={resource.name || field.value}
           className="agent-step__call-image__thumb"
           loading="lazy"

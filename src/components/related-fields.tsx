@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
 
+import { ZoomableImage } from "@/components/image-zoom";
 import { cn } from "@/lib/utils";
 import {
   isFoldableRelatedValue,
@@ -28,7 +29,7 @@ export function RelatedValue({ value }: { value: string }) {
     return (
       <span className="payload-overlay__field-images">
         {images.map((src, index) => (
-          <img
+          <ZoomableImage
             alt={`内嵌图片 ${index + 1}`}
             className="payload-overlay__field-image"
             key={src}

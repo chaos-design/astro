@@ -960,8 +960,13 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   code pans; the token map in `styles.css` colours every class the
   registered grammars emit (names, tag names and json/yaml keys read on the
   dedicated `--code-accent`, diff lines carry addition/deletion tints) — the
-  near-white the name family used to inherit read as unstyled code.
-  `.markdown-preview` restores `list-style` and block layout for lists:
+  near-white the name family used to inherit read as unstyled code. Captured
+  text is normalized by `normalizeCapturedText` (`src/lib/payload-preview.ts`)
+  **before** any format decision: ANSI escapes and stray control bytes are
+  stripped, and `looksLikeBinaryText` sends undecodable content to a plain
+  fence rather than the unstyled branch — thinking, replies, tool results and
+  the inspector all share that one rule, while the Code tab keeps the raw
+  payload. `.markdown-preview` restores `list-style` and block layout for lists:
   Tailwind's preflight resets `list-style` globally and a flex column
   blockifies `li` away from `list-item` — either one alone silently dropped
   every bullet and ordered number. GFM task lists swap their marker for the
@@ -978,6 +983,11 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   (`src/lib/captured-image.ts`), whose MIME whitelist is also imported by the
   embedded-image helper and the Markdown sanitizer — an Agent call field, an
   item block and the Preview pane must never disagree about the same value.
+  Every one of those images (Markdown-rendered or a direct `<img>` in a call
+  field / item block / related field) opens the same zoom layer
+  (`src/components/image-zoom.tsx`): Markdown images are reached by click
+  delegation on `MarkdownView`, direct images use `ZoomableImage`, and the
+  scrim is flat so a streaming canvas does not pay for a backdrop blur.
   A non-image file renders as a path-labelled attachment chip, never a broken
   `<img>`; a payload record that also carries body text stays content, not an
   attachment. A one-element array renders that element's own content (body
@@ -1158,7 +1168,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   direction) so the left / right pan affordance reads without a tooltip, and a
   two-layer downward `box-shadow` on `.agent-transcript__progress` separates
   the bed from the list below (an `is-hidden` strip casts none). A passed tick
-  uses the new `--green` token and the executing tick `--blue`
+  uses the new `--green` token and the executing tick `--blue-deep`
   (including its breathe animation) — turn state reads by colour without a
   second status vocabulary. A step produced
   by a delegated child carries a `SUB AGENT` badge from the step's `subagent`

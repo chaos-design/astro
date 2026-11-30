@@ -726,6 +726,11 @@ The inspector provides:
   too, shell highlighting colours the whole command phrase rather than only
   its first word, a bare string tool response is content rather than metadata,
   and a call card's language badge and fenced body come from one inference.
+  Captured text is normalized before that decision: ANSI colour codes and stray
+  control bytes are stripped, undecodable blobs get a plain code fence, and
+  thinking — like replies and tool results — is Markdown by default. Any
+  captured image (Markdown-embedded, a tool field, an array item or a related
+  field) opens in one zoom layer, closed with Esc or by clicking the scrim.
   Each kind carries its own accent (thinking violet,
   reply teal, tool amber, question blue), and every body goes through the same
   `contentToMarkdown`: code and commands are language-highlighted, ordinary text

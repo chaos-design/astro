@@ -1324,8 +1324,8 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   assert.match(progressCss, /box-shadow:[\s\S]*?0 2px 5px -3px rgb\(0 0 0 \/ 55%\)[\s\S]*?0 8px 16px -8px rgb\(0 0 0 \/ 45%\)/);
   // Turn state reads by colour: green for completed, blue for executing.
   assert.match(stylesForOverlay, /\.agent-transcript__progress-tick\.is-passed::after \{[\s\S]*?background: var\(--green\)/);
-  assert.match(stylesForOverlay, /\.agent-transcript__progress-tick\.is-active::after \{[\s\S]*?background: var\(--blue\)/);
-  assert.match(stylesForOverlay, /@keyframes agent-progress-breathe \{[\s\S]*?var\(--blue\)/);
+  assert.match(stylesForOverlay, /\.agent-transcript__progress-tick\.is-active::after \{[\s\S]*?background: var\(--blue-deep\)/);
+  assert.match(stylesForOverlay, /@keyframes agent-progress-breathe \{[\s\S]*?var\(--blue-deep\)/);
   // An actionable edge chip points at its own direction; an idle one is still.
   assert.match(progressCss, /\.agent-transcript__progress-edge:not\(\.is-idle\) svg \{[\s\S]*?agent-progress-edge-hint-left/);
   assert.match(progressCss, /\.agent-transcript__progress-edge:last-of-type:not\(\.is-idle\) svg \{[\s\S]*?agent-progress-edge-hint-right/);
@@ -1471,4 +1471,43 @@ test("Output tab offers the shared Preview and the raw Code view", () => {
   assert.match(app, /<JsonViewer value=\{payloadByTab\.output\} \/>/);
   assert.match(overlay, /export function preparePreview\(/);
   assert.match(overlay, /source,\s*\n\s*contentHtml: rendered\.html/);
+});
+
+/** Every captured image surface shares one zoom layer; the Markdown images
+ *  produced by the sanitizer are reached by click delegation, not a parser. */
+test("captured images zoom through one shared layer with a flat scrim", () => {
+  const imageZoom = readFileSync(
+    new URL("../src/components/image-zoom.tsx", import.meta.url),
+    "utf8",
+  );
+  const markdownView = readFileSync(
+    new URL("../src/components/markdown-view.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(imageZoom, /export function ImageZoomDialog/);
+  assert.match(imageZoom, /DialogPrimitive\.Overlay className="image-zoom__overlay"/);
+  assert.match(imageZoom, /export function useMarkdownImageZoom/);
+  assert.match(imageZoom, /closest\("img"\)/);
+  assert.match(markdownView, /onClick=\{zoom\.onClick\}/);
+  assert.match(markdownView, /\{zoom\.dialog\}/);
+  assert.match(agentTranscript, /<ZoomableImage/);
+  assert.match(stylesForOverlay, /\.image-zoom__overlay \{[\s\S]*?background: rgb\(0 0 0 \/ 82%\)/);
+  assert.match(stylesForOverlay, /\.image-zoom__image \{[\s\S]*?object-fit: contain/);
+});
+
+/** Captured text is validated before the Markdown decision, so a coloured
+ *  tool result or an undecodable blob still lands on a styled surface. */
+test("captured text is normalized before the single Markdown decision", () => {
+  const previewLib = readFileSync(
+    new URL("../src/lib/payload-preview.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(previewLib, /export function normalizeCapturedText/);
+  assert.match(previewLib, /const ANSI_ESCAPE/);
+  assert.match(previewLib, /export function looksLikeBinaryText/);
+  assert.match(
+    previewLib,
+    /const cleaned = normalizeCapturedText\(content\)\.trim\(\)/,
+  );
+  assert.match(previewLib, /return fenceCode\(text, null\)/);
 });

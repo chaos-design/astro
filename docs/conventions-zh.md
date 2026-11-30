@@ -91,7 +91,7 @@
      命令动词、子命令与普通参数整段着色（不再只染第一个词），词内 `:` / `#`
      也算词字符，`shell-session` 同样入表；不再注册 bash grammar，命令动词只有这一处定义；
     给命令、选项、变量与赋值分别上色，行内注释与 heredoc 正文不算命令；
-    Code 视图 `JsonViewer` 的键沿用同一 `--code-accent`，切标签不再换配色；JSON 树每行都预留折叠箭头槽位（不可折叠行用隐藏占位对齐），嵌套行不会排到父容器左面；主检查器定高面板里树自带滚动条（`.inspector-tabs__content--json` 的 `json-viewer__rows`），不再被裁掉滚不动。
+    Code 视图 `JsonViewer` 的键沿用同一 `--code-accent`，切标签不再换配色；JSON 树每行都预留折叠箭头槽位（不可折叠行用隐藏占位对齐），嵌套行不会排到父容器左面；主检查器定高面板里树自带滚动条（`.inspector-tabs__content--json` 的 `json-viewer__rows`），不再被裁掉滚不动。捕获文本在格式判定**之前**由 `normalizeCapturedText`（`src/lib/payload-preview.ts`）统一剥离 ANSI 转义与控制字符，`looksLikeBinaryText` 把乱码送进普通围栏，让思考、回复、工具结果与检查器共用同一条兜底，Code 视图仍保留原始载荷。
     `.markdown-preview` 显式
     恢复列表的 `list-style` 与块级布局：Tailwind preflight 全局重置
     `list-style`，而 flex 列布局会把 `li` 块化掉 `list-item`——任一都会让
@@ -101,7 +101,7 @@
     （工具结果、相关字段）经唯一入口 `markdownWithEmbeddedImages`
     （`src/lib/embedded-image.ts`）内联渲染：原始 blob 换成短标签，去重后的源
     追加为 Markdown 图片行，进入每个 Agent 步骤正文与 Preview 内容窗格；
-    Code 窗格保留未改动的原始载荷，组件里不得再长第二个 data-URL 渲染器；
+    Code 窗格保留未改动的原始载荷，组件里不得再长第二个 data-URL 渲染器；这些图片（含工具字段、数组条目和相关字段里的直接 `<img>`）统一经 `src/components/image-zoom.tsx` 放大：Markdown 图片在 `MarkdownView` 上做点击委托，直接图片用 `ZoomableImage`，遮罩保持纯色不加背景模糊；
     标题按 em 缩放
     （h2 带下划线），行内代码 0.92em 不撑行高，表格塌陷边框 + 表头底色 +
     偶数行斑马纹，引用块紫边 + 底色。检查器的 Input/Output/Raw 与全局浮层共用这两个
@@ -191,7 +191,7 @@
     可操作的两端按钮让箭头各自朝外侧轻摆（`agent-progress-edge-hint-left/right`），
     提示可左右切换，闲置按钮不动，减弱动画偏好下关闭；条带下方两层柔和
     `box-shadow` 把它与消息列表分开（`is-hidden` 时不投影）；已走过的轮次圆点用
-    新的 `--green` 绿、正在执行的用 `--blue` 蓝（呼吸动画同步换色），
+    新的 `--green` 绿、正在执行的用 `--blue-deep` 深蓝（呼吸动画同步换色），
     不另建状态词汇；子 Agent 产生的步骤带
     `SUB AGENT` 徽标（步骤的 `subagent` 字段），身份只由 `getSubagentAttribution`
     读取——Pi 写在 payload 的 `subagentSessionId` / `subagentHandle` /

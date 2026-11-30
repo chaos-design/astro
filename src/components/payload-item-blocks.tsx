@@ -11,6 +11,7 @@ import {
 } from "@/lib/captured-image";
 import { markdownWithEmbeddedImages } from "@/lib/embedded-image";
 import { MarkdownView } from "@/components/markdown-view";
+import { ZoomableImage } from "@/components/image-zoom";
 import { cn } from "@/lib/utils";
 
 /** A non-image attachment: the browser cannot open a local file and the
@@ -43,7 +44,7 @@ function PayloadItemContent({
   const resource = classifyCapturedResource(item, apiBase);
   if (resource.kind === "image") {
     return (
-      <img
+      <ZoomableImage
         alt={resource.name ? `捕获的图片：${resource.name}` : "捕获的图片资源"}
         className="payload-item__image"
         loading="lazy"

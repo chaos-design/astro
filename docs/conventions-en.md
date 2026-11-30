@@ -115,7 +115,12 @@
     comments stay muted italics. Shell fences use a dedicated escaped tokenizer
     that colours commands, flags, variables and assignments; inline comments
     and heredoc bodies are not commands. The Code view's `JsonViewer` keys use
-    the same `--code-accent`, so switching tabs never recolours the payload. Every JSON tree row reserves the collapse-toggle gutter (a hidden spacer on rows without a toggle), so a nested line never sits left of its own container; in the inspector's fixed-height panel the tree's own rows scroll (`.inspector-tabs__content--json`), never clipped.
+    the same `--code-accent`, so switching tabs never recolours the payload.
+    Captured text is normalized by `normalizeCapturedText`
+    (`src/lib/payload-preview.ts`) **before** the format decision: ANSI escapes
+    and stray control bytes are removed and `looksLikeBinaryText` sends
+    undecodable content to a plain fence, so thinking / replies / tool results /
+    the inspector share one fallback while the Code tab keeps the raw payload. Every JSON tree row reserves the collapse-toggle gutter (a hidden spacer on rows without a toggle), so a nested line never sits left of its own container; in the inspector's fixed-height panel the tree's own rows scroll (`.inspector-tabs__content--json`), never clipped.
     `.markdown-preview` restores `list-style`
     and block layout for lists: Tailwind's preflight resets `list-style`
     globally and a flex column blockifies `li` away from `list-item` — either
@@ -129,7 +134,11 @@
     become a short label and the distinct sources append as Markdown image
     lines in every Agent step body and the Preview content pane; the Code
     pane keeps the untouched raw payload, and no second data-URL renderer
-    may grow in a component. Headings scale in em (h2 with an
+    may grow in a component. All such images (including direct `<img>` in tool
+    fields, array items and related fields) open through the one zoom layer
+    (`src/components/image-zoom.tsx`): Markdown images via click delegation on
+    `MarkdownView`, direct images via `ZoomableImage`, with a flat scrim so a
+    streaming canvas never pays for a backdrop blur. Headings scale in em (h2 with an
     underline), inline code is 0.92em so the chip never inflates the line
     height, tables collapse borders with a tinted header row and zebra rows,
     and blockquotes carry the violet border and tint. The inspector's
@@ -259,7 +268,7 @@
     an idle chip stays still, and reduced motion disables it. A two-layer
     downward `box-shadow` under `.agent-transcript__progress` separates the bed
     from the list below (an `is-hidden` strip casts none). A passed tick uses
-    the new `--green` token and the executing tick `--blue`
+    the new `--green` token and the executing tick `--blue-deep`
     (including its breathe animation), with no second status vocabulary. A step produced by a
     delegated child carries a `SUB AGENT` badge from its `subagent` field,
     derived by `getSubagentAttribution` (`src/lib/trace-model.ts`) — the single

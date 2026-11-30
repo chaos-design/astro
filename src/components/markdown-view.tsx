@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { renderMarkdownPreview } from "../lib/markdown-preview";
+import { useMarkdownImageZoom } from "./image-zoom";
 
 /**
  * The one markdown renderer for captured question text and answers. An empty
@@ -20,13 +21,20 @@ export function MarkdownView({
   // app's one-second tick, and an inline literal reset every horizontal
   // scroll inside their fenced code blocks on each tick.
   const html = useMemo(() => ({ __html: render.html }), [render.html]);
+  // The sanitizer already limits images to classified data URLs and https;
+  // click delegation here reuses those sources without a second parser.
+  const zoom = useMarkdownImageZoom();
   if (!render.valid) {
     return <p className="prompt-content__text">{source || fallback}</p>;
   }
   return (
-    <div
-      className="markdown-preview"
-      dangerouslySetInnerHTML={html}
-    />
+    <>
+      <div
+        className="markdown-preview"
+        dangerouslySetInnerHTML={html}
+        onClick={zoom.onClick}
+      />
+      {zoom.dialog}
+    </>
   );
 }

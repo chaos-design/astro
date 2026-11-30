@@ -82,6 +82,7 @@
   --teal: #2dd4bf;
   --green: #4ade80;
   --blue: #60a5fa;
+  --blue-deep: #3b82f6;
   --cyan: #22d3ee;
   --amber: #f59e0b;
   --red: #fb7185;
@@ -183,6 +184,7 @@
   --teal: #087f73;
   --green: #15803d;
   --blue: #2673ca;
+  --blue-deep: #1d4ed8;
   --cyan: #087f9c;
   --amber: #a76400;
   --red: #c9364c;
@@ -6174,6 +6176,54 @@ pre,
   border-radius: 6px;
 }
 
+/* One zoom surface for every captured image. The scrim stays flat — the
+   canvas repaints continuously while a run streams, and a backdrop blur here
+   would charge that cost on every frame. */
+.image-zoom__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgb(0 0 0 / 82%);
+}
+
+.image-zoom__content {
+  position: fixed;
+  inset: 0;
+  z-index: 121;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  outline: none;
+}
+
+.image-zoom__image {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 60%);
+  object-fit: contain;
+}
+
+.image-zoom__close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  color: var(--text-strong);
+}
+
+.image-zoom__trigger {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.image-zoom__trigger img {
+  cursor: zoom-in;
+}
+
 /* Fenced code is highlighted by highlight.js in the markdown pipeline. Only
    token colours are set here — the code surface keeps the panel's own
    background in both themes, and the overlay reuses `.markdown-preview`.
@@ -8407,20 +8457,21 @@ pre,
   top: 2px;
   width: 7px;
   height: 7px;
-  /* The turn being executed reads as in progress: the app's blue accent. */
-  background: var(--blue);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 30%, var(--bg));
+  /* The turn being executed reads as in progress: the deeper blue keeps the
+     dot legible on the pale end of the teal → violet fill. */
+  background: var(--blue-deep);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue-deep) 30%, var(--bg));
   animation: agent-progress-breathe 1.6s ease-in-out infinite;
 }
 
 @keyframes agent-progress-breathe {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue-deep) 45%, transparent);
     opacity: 1;
   }
   50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 12%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue-deep) 12%, transparent);
     opacity: 0.72;
   }
 }

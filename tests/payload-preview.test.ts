@@ -10,12 +10,26 @@ import {
   inferCodeLanguage,
   isFoldableRelatedValue,
   isPayloadMetaKey,
+  looksLikeBinaryText,
+  normalizeCapturedText,
   orderRelated,
   payloadBodyOf,
   RELATED_VALUE_MAX_CHARS,
   splitPayloadPreview,
 } from "../src/lib/payload-preview.ts";
 import { payloadToMarkdown } from "../src/lib/payload-markdown.ts";
+
+test("captured text format is validated before the Markdown decision", () => {
+  const coloured = "\x1b[31mERROR\x1b[0m: \x1b]0;title\x07build failed";
+  assert.equal(normalizeCapturedText(coloured), "ERROR: build failed");
+  assert.equal(normalizeCapturedText("a\tline\r\nb\x00\x01"), "a\tline\r\nb");
+  assert.equal(looksLikeBinaryText("clean text"), false);
+  assert.equal(looksLikeBinaryText("\ufffd\ufffd\ufffd普通文本"), true);
+  // An ANSI prefix no longer hides JSON's structural self-identification.
+  assert.match(contentToMarkdown("\x1b[32m{\"ok\":true}\x1b[0m"), /^```json\n/);
+  // Undecodable bytes get a styled fence, not raw Markdown mangling.
+  assert.match(contentToMarkdown("\ufffd\ufffd\ufffd\ufffd text"), /^```\n/);
+});
 
 test("metadata key matching uses whole words, not substrings", () => {
   // A substring test silently dropped real prose: "id" hid `guidelines`,

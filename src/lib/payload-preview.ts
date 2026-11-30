@@ -21,6 +21,36 @@ import {
   parseNumberedCode,
 } from "./numbered-code.ts";
 
+/**
+ * Captured text often carries terminal colour codes and stray control bytes.
+ * They break Markdown layout, leak into copied text and make a plain tool
+ * result look like binary garbage. Strip them once here, before any format
+ * decision, so thinking / replies / tool results / the inspector all read the
+ * same cleaned source. The Code tab still shows the untouched payload.
+ */
+const ANSI_ESCAPE =
+  /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
+const STRAY_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
+
+export function normalizeCapturedText(text: string): string {
+  return text.replace(ANSI_ESCAPE, "").replace(STRAY_CONTROL, "");
+}
+
+/** True when a cleaned text still looks like undecodable binary content. */
+export function looksLikeBinaryText(text: string): boolean {
+  if (!text) {
+    return false;
+  }
+  let suspicious = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code === 0xfffd) {
+      suspicious += 1;
+    }
+  }
+  return suspicious / text.length > 0.02;
+}
+
 const CONTENT_KEYS = [
   "content",
   "message",
@@ -873,9 +903,18 @@ export function contentToMarkdown(
   filePath?: string | null,
   forcedLanguage?: string | null,
 ): string {
-  const text = content.trim();
+  // Clean before *any* format decision: an ANSI prefix would otherwise hide
+  // JSON / diff self-identification and drop the text into the unstyled branch.
+  const cleaned = normalizeCapturedText(content).trim();
+  const text = cleaned;
   if (!text) {
     return "";
+  }
+  if (looksLikeBinaryText(text)) {
+    // Undecodable bytes get a plain code frame instead of raw Markdown: that
+    // keeps them styled and prevents replacement characters from mangling a
+    // heading or list. Nothing is truncated or rewritten.
+    return fenceCode(text, null);
   }
   // A Read result's numbered dump is a file, not a prose paragraph. The path
   // is the host's own language statement; fall back to the stripped source
