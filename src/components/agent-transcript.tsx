@@ -915,19 +915,26 @@ function ChainProgress({
     measureTicks();
   }, [measureTicks, steps.length, lastChainStep]);
 
+  // Streaming changes `measureTicks` on every batch. The listeners must be
+  // registered once for the scroller, not torn down and rebuilt each time;
+  // refs let a stable effect always call the current measurement.
+  const measureTicksRef = useRef(measureTicks);
+  measureTicksRef.current = measureTicks;
+  const updateReadingRef = useRef(updateReading);
+  updateReadingRef.current = updateReading;
+
   useEffect(() => {
     const container = scrollRef.current;
     if (!container) {
       return;
     }
-    measureTicks();
     const onScroll = () => {
       if (frameRef.current !== null) {
         return;
       }
       frameRef.current = window.requestAnimationFrame(() => {
         frameRef.current = null;
-        updateReading();
+        updateReadingRef.current();
       });
     };
     // A resize changes geometry, not just the reading line: it gets its own
@@ -939,7 +946,7 @@ function ChainProgress({
       }
       resizeFrame = window.requestAnimationFrame(() => {
         resizeFrame = null;
-        measureTicks();
+        measureTicksRef.current();
       });
     };
     container.addEventListener("scroll", onScroll, { passive: true });
@@ -956,7 +963,7 @@ function ChainProgress({
         window.cancelAnimationFrame(resizeFrame);
       }
     };
-  }, [measureTicks, updateReading, scrollRef]);
+  }, [scrollRef]);
 
   return (
     <div

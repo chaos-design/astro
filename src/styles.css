@@ -7877,6 +7877,11 @@ pre,
 .atomic-log__row {
   --log-tone: var(--muted-soft);
 
+  /* A long run renders thousands of rail rows; skip layout and paint for the
+     ones outside the viewport. `auto` remembers each row's real height once
+     seen, so scrolling never jitters from a wrong estimate. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 46px;
   display: grid;
   width: 100%;
   min-width: 0;

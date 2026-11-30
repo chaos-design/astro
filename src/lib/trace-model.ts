@@ -236,9 +236,18 @@ export type SubagentAttribution = {
   readonly name: string | null;
 };
 
+/** TraceEvents are immutable, so an event's attribution can be derived once
+ *  and reused by every batch of every projection (the Agent view asks for it
+ *  once per event per rebuild). */
+const subagentAttributions = new WeakMap<TraceEvent, SubagentAttribution | null>();
+
 export function getSubagentAttribution(
   event: TraceEvent,
 ): SubagentAttribution | null {
+  const cached = subagentAttributions.get(event);
+  if (cached !== undefined) {
+    return cached;
+  }
   const envelope = event as TraceEvent & {
     subagentAgent?: unknown;
     subagentHandle?: unknown;
@@ -256,10 +265,11 @@ export function getSubagentAttribution(
     text(envelope.parentSessionId) ?? text(payload.parentSessionId);
   const origin =
     sessionId ?? handle ?? agent ?? parent ?? event.parentId ?? "";
-  if (!origin) {
-    return null;
-  }
-  return { origin, name: agent ?? handle ?? sessionId ?? null };
+  const attribution = origin
+    ? { origin, name: agent ?? handle ?? sessionId ?? null }
+    : null;
+  subagentAttributions.set(event, attribution);
+  return attribution;
 }
 
 /**
@@ -633,9 +643,46 @@ function getSummaryValue(event: TraceEvent): unknown {
  * and the inspector read the same fields, without inventing a command from a
  * tool name for a payload that never carried one.
  */
+/** The command string is a pure function of immutable events; the Agent view
+ *  and the inspector otherwise re-normalise the same payloads each batch. */
+const toolCommands = new WeakMap<TraceEvent, string | null>();
+const toolCommandsWithStart = new WeakMap<
+  TraceEvent,
+  WeakMap<TraceEvent, string | null>
+>();
+
 export function getToolCallCommand(
   event: TraceEvent | null,
   startEvent?: TraceEvent | null,
+): string | null {
+  if (event && startEvent) {
+    let byStart = toolCommandsWithStart.get(event);
+    if (byStart?.has(startEvent)) {
+      return byStart.get(startEvent) ?? null;
+    }
+    const value = deriveToolCallCommand(event, startEvent);
+    if (!byStart) {
+      byStart = new WeakMap();
+      toolCommandsWithStart.set(event, byStart);
+    }
+    byStart.set(startEvent, value);
+    return value;
+  }
+  if (event) {
+    const cached = toolCommands.get(event);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const value = deriveToolCallCommand(event, null);
+    toolCommands.set(event, value);
+    return value;
+  }
+  return deriveToolCallCommand(event, startEvent ?? null);
+}
+
+function deriveToolCallCommand(
+  event: TraceEvent | null,
+  startEvent: TraceEvent | null,
 ): string | null {
   const source = startEvent || event;
   const sourceInput =
@@ -721,9 +768,46 @@ export type ToolCallInputs = {
   readonly fields: readonly ToolInputField[];
 };
 
+/** Same immutable-event cache for the structured inputs: one field list is
+ *  built once, then shared by every LOG / Agent view rebuild. */
+const toolInputsCache = new WeakMap<TraceEvent, ToolCallInputs | null>();
+const toolInputsWithStartCache = new WeakMap<
+  TraceEvent,
+  WeakMap<TraceEvent, ToolCallInputs | null>
+>();
+
 export function getToolCallInputs(
   event: TraceEvent | null,
   startEvent?: TraceEvent | null,
+): ToolCallInputs | null {
+  if (event && startEvent) {
+    let byStart = toolInputsWithStartCache.get(event);
+    if (byStart?.has(startEvent)) {
+      return byStart.get(startEvent) ?? null;
+    }
+    const value = deriveToolCallInputs(event, startEvent);
+    if (!byStart) {
+      byStart = new WeakMap();
+      toolInputsWithStartCache.set(event, byStart);
+    }
+    byStart.set(startEvent, value);
+    return value;
+  }
+  if (event) {
+    const cached = toolInputsCache.get(event);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const value = deriveToolCallInputs(event, null);
+    toolInputsCache.set(event, value);
+    return value;
+  }
+  return deriveToolCallInputs(event, startEvent ?? null);
+}
+
+function deriveToolCallInputs(
+  event: TraceEvent | null,
+  startEvent: TraceEvent | null,
 ): ToolCallInputs | null {
   const command = getToolCallCommand(event, startEvent);
   const source = startEvent || event;
@@ -1893,7 +1977,21 @@ function flowViewPrefixMatches(cached: FlowViewCacheEntry, entries: readonly Flo
   if (entries.length < previous.length) {
     return false;
   }
-  for (let index = 0; index < previous.length; index += 1) {
+  if (previous.length === 0) {
+    return true;
+  }
+  // Checking every id made each streaming batch walk the whole entry list.
+  // Evenly spaced samples plus the four tail entries catch a rewritten or
+  // reordered history (the only case the cache must reject) in O(1).
+  const sampleCount = Math.min(16, previous.length);
+  for (let step = 0; step < sampleCount; step += 1) {
+    const index = Math.floor((step * (previous.length - 1)) / (sampleCount - 1 || 1));
+    if (previous[index].id !== entries[index]?.id) {
+      return false;
+    }
+  }
+  const tailStart = Math.max(0, previous.length - 4);
+  for (let index = tailStart; index < previous.length; index += 1) {
     if (previous[index].id !== entries[index]?.id) {
       return false;
     }

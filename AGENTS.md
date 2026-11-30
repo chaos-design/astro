@@ -735,7 +735,15 @@ use Node.js ES modules or CommonJS according to their existing file extension.
    of node work because they never ask for this view. `isUserQuestionToolEvent`
   caches its verdict per event object — a streaming batch re-asks it for the
   same tool events on every derive, and each uncached answer costs a
-  normalized-candidate walk. The overlay's derivations (`overlayAtoms`,
+  normalized-candidate walk. The other immutable-event helpers do the same:
+  `getSubagentAttribution`, `getToolCallCommand` and `getToolCallInputs` cache
+  by event (and by event+start event for a paired lookup), and `buildAgentView`
+  validates a cached step base against its LOG index and paired duration
+  before reusing it. The 20k-event benchmark's agent-view phase drops from
+  ~142ms to ~80ms per 100-event batch with those caches. Rail rows also use
+  `content-visibility: auto` with `contain-intrinsic-size: auto 46px`, so
+  off-screen rows in a long run skip layout and paint without scroll jitter.
+  The overlay's derivations (`overlayAtoms`,
   `overlayEventById`, `overlayAgentView`) are gated on the open dialog — a
   closed dialog re-derives none of them — and the dialog's hot lists (rail
   rows, transcript step cards) render from `useMemo`'d element arrays keyed

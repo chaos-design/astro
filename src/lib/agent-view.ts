@@ -251,6 +251,20 @@ interface Placement {
  * Project a run into thinking / reply / tool-result / question / event steps.
  * The result is computed from the given array only; callers may memoize it.
  */
+/**
+ * `base()` used to allocate a fresh status / attribution / sequence object for
+ * every event on every batch. Events are immutable and their LOG index and
+ * paired span only change when the trace actually gains a partner, so a cached
+ * entry validated against those two values is safe to reuse across rebuilds.
+ */
+type CachedBase = {
+  platformId: string;
+  index: number;
+  durationMs: number | null;
+  base: AgentStepBase;
+};
+const baseCache = new WeakMap<TraceEvent, CachedBase>();
+
 export function buildAgentView(
   events: readonly TraceEvent[],
   platformId = "chatgpt",
@@ -360,21 +374,36 @@ export function buildAgentView(
     };
   };
 
-  const base = (event: TraceEvent): AgentStepBase => ({
-    id: `event:${event.id}`,
-    eventId: event.id,
-    atomId: getAtomIdForEvent(event, platformId),
-    sequence: formatLogSequence((indexById.get(event.id) ?? 0) + 1),
-    turn: turnByEventId.get(event.id) ?? 1,
-    capturedAt: event.capturedAt,
-    tone: eventMeta[event.eventName]?.tone ?? "unknown",
-    // The same paired span the LOG badge and the rail tooltip read: keys cover
-    // both halves of a closed pair, so a start event and its result report
-    // one duration.
-    durationMs: pairDurations.get(event.id) ?? null,
-    status: stepStatus(event),
-    subagent: getSubagentAttribution(event),
-  });
+  const base = (event: TraceEvent): AgentStepBase => {
+    const index = indexById.get(event.id) ?? 0;
+    const durationMs = pairDurations.get(event.id) ?? null;
+    const cached = baseCache.get(event);
+    if (
+      cached &&
+      cached.platformId === platformId &&
+      cached.index === index &&
+      cached.durationMs === durationMs
+    ) {
+      return cached.base;
+    }
+    const value: AgentStepBase = {
+      id: `event:${event.id}`,
+      eventId: event.id,
+      atomId: getAtomIdForEvent(event, platformId),
+      sequence: formatLogSequence(index + 1),
+      turn: turnByEventId.get(event.id) ?? 1,
+      capturedAt: event.capturedAt,
+      tone: eventMeta[event.eventName]?.tone ?? "unknown",
+      // The same paired span the LOG badge and the rail tooltip read: keys
+      // cover both halves of a closed pair, so a start event and its result
+      // report one duration.
+      durationMs,
+      status: stepStatus(event),
+      subagent: getSubagentAttribution(event),
+    };
+    baseCache.set(event, { platformId, index, durationMs, base: value });
+    return value;
+  };
 
   const singleReply = (event: TraceEvent, messageId: string | null): ReplyStep => ({
     ...base(event),

@@ -411,6 +411,9 @@ test("the rail row is the LOG row, not a second row imitation", () => {
   assert.match(overlay, /className="atomic-log__key"/);
   assert.match(overlay, /<time dateTime=\{atom\.timestamp\}/);
   assert.match(overlay, /className="atomic-log__summary"/);
+  // Off-screen rail rows skip layout / paint; `auto <size>` keeps their real
+  // height once measured so scrolling a long run stays stable.
+  assert.match(stylesForOverlay, /\.atomic-log__row \{[\s\S]*?content-visibility: auto[\s\S]*?contain-intrinsic-size: auto 46px/);
   // Execution duration: the closed-pair badge the LOG row prints, with heat.
   // No native `title` tooltips: the row itself carries the data (the old
   // "Turn N · #NNN / event / TYPE / STATUS" hover title is gone).
@@ -1307,7 +1310,8 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   // pass runs on step / resize changes, with its own rAF budget.
   assert.match(agentTranscript, /const updateReading = useCallback/);
   assert.match(agentTranscript, /const measureTicks = useCallback/);
-  assert.match(agentTranscript, /frameRef\.current = null;\s*\n\s*updateReading\(\);/);
+  assert.match(agentTranscript, /frameRef\.current = null;\s*\n\s*updateReadingRef\.current\(\);/);
+  assert.match(agentTranscript, /\}, \[scrollRef\]\);/);
   assert.match(agentTranscript, /new ResizeObserver\(onResize\)/);
   assert.match(agentTranscript, /ticksRef\.current = next/);
   assert.match(agentTranscript, /for \(const tick of ticksNow\)/);

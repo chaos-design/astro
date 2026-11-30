@@ -63,6 +63,20 @@ test("resolves subagent attribution from payload or envelope spellings", () => {
   });
 });
 
+test("immutable event helpers reuse their derived objects across batches", () => {
+  const sample = createDemoEvents(Date.now());
+  const event = sample.find((item) => item.eventName === "PreToolUse") ?? sample[0];
+  const attributed = {
+    ...event,
+    payload: { ...(event.payload ?? {}), subagentSessionId: "child-cache" },
+  };
+  assert.equal(getSubagentAttribution(attributed), getSubagentAttribution(attributed));
+  assert.equal(getToolCallCommand(event), getToolCallCommand(event));
+  assert.equal(getToolCallInputs(event), getToolCallInputs(event));
+  // A paired lookup stays distinct from the standalone one.
+  assert.notEqual(getToolCallInputs(event, attributed), getToolCallInputs(event));
+});
+
 test("groups events by session and calculates duration", () => {
   const events = createDemoEvents(2_000_000_000_000);
   const sessions = buildSessions(events);
