@@ -15,7 +15,9 @@ import {
   formatLogSequence,
   getEventSummary,
   getEventTimestamp,
+  getSubagentAttribution,
   getToolCallInputs,
+  type SubagentAttribution,
   type ToolCallInputs,
   type TracePairLink,
 } from "./trace-model.ts";
@@ -84,6 +86,11 @@ export interface AgentStepBase {
   readonly durationMs: number | null;
   /** Non-normal outcome for this step's own event; `null` when it is normal. */
   readonly status: AgentStepStatus | null;
+  /**
+   * The event came from a subagent, never the main Agent. Derived once by
+   * `getSubagentAttribution` so the badge and the reply grouping cannot drift.
+   */
+  readonly subagent: SubagentAttribution | null;
 }
 
 export interface ThinkingStep extends AgentStepBase {
@@ -232,13 +239,7 @@ function isStreamSnapshot(event: TraceEvent): boolean {
  * the main agent's and one of them disappears.
  */
 function replyScopeKey(event: TraceEvent): string {
-  const scoped = event as TraceEvent & {
-    subagentSessionId?: string;
-    subagentHandle?: string;
-    subagentAgent?: string;
-  };
-  const origin =
-    scoped.subagentSessionId || scoped.subagentHandle || scoped.subagentAgent || "";
+  const origin = getSubagentAttribution(event)?.origin ?? "";
   return `${event.sessionId}\u0000${origin}\u0000`;
 }
 
@@ -373,6 +374,7 @@ export function buildAgentView(
     // one duration.
     durationMs: pairDurations.get(event.id) ?? null,
     status: stepStatus(event),
+    subagent: getSubagentAttribution(event),
   });
 
   const singleReply = (event: TraceEvent, messageId: string | null): ReplyStep => ({

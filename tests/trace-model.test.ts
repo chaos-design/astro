@@ -18,6 +18,7 @@ import {
   getSessionTitle,
   getSessionDisplayState,
   getSessionDuration,
+  getSubagentAttribution,
   getToolCallCommand,
   getToolCallInputs,
   getToolCallInvocation,
@@ -26,6 +27,41 @@ import {
 } from "../src/lib/trace-model.ts";
 import { buildTraceTurnIndex } from "../src/lib/trajectory-model.ts";
 import { createDemoEvents } from "./helpers/demo-fixture.ts";
+
+test("resolves subagent attribution from payload or envelope spellings", () => {
+  const [event] = createDemoEvents(Date.now());
+  assert.equal(getSubagentAttribution(event), null);
+
+  const inPayload = {
+    ...event,
+    payload: {
+      ...event.payload,
+      subagentSessionId: "child-1",
+      subagentAgent: "general-purpose",
+      parentSessionId: "main",
+    },
+  };
+  assert.deepEqual(getSubagentAttribution(inPayload), {
+    origin: "child-1",
+    name: "general-purpose",
+  });
+
+  const inEnvelope = Object.assign({}, event, { subagentHandle: "fork-2" });
+  assert.deepEqual(getSubagentAttribution(inEnvelope), {
+    origin: "fork-2",
+    name: "fork-2",
+  });
+
+  const byParent = {
+    ...event,
+    parentId: "main",
+    payload: { ...event.payload, subagentAgent: undefined },
+  };
+  assert.deepEqual(getSubagentAttribution(byParent), {
+    origin: "main",
+    name: null,
+  });
+});
 
 test("groups events by session and calculates duration", () => {
   const events = createDemoEvents(2_000_000_000_000);

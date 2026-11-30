@@ -164,15 +164,30 @@ export function progressPanToNewestTick(
 }
 
 /**
- * The progress strip's follow rule: a reader who panned the ticks by hand owns
- * the window until they deliberately come back to the newest message. Only a
- * real scroll event can re-arm it — a batch's geometry re-check sees the same
- * "newest step visible" state and must never steal the reader's pan back.
+ * The progress strip's follow rule: automatic panning is only meaningful while
+ * the message is at its tail. Scrolling away hands the window back to the
+ * reader even without a manual pan; a batch's geometry re-check never runs
+ * with `fromScrollEvent`, so a streamed append cannot disarm a reader who is
+ * still pinned to the tail.
+ */
+export function shouldDisarmProgressFollow(
+  armed: boolean,
+  atBottom: boolean,
+  fromScrollEvent: boolean,
+): boolean {
+  return armed && !atBottom && fromScrollEvent;
+}
+
+/**
+ * Follow is re-armed only on the rising edge of "reader is back at the very
+ * bottom" from a real scroll event (or an explicit jump, which arms directly).
+ * A partially visible newest step is not enough: a long reply can fill the
+ * viewport while the reader is well above its tail.
  */
 export function shouldRearmProgressFollow(
   armed: boolean,
-  newestVisible: boolean,
-  fromScrollEvent: boolean,
+  atBottom: boolean,
+  returnedToBottom: boolean,
 ): boolean {
-  return !armed && newestVisible && fromScrollEvent;
+  return !armed && atBottom && returnedToBottom;
 }

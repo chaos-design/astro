@@ -183,12 +183,19 @@
     填充与活跃刻度跟随阅读位置；刻度几何按**最后一个步骤对象**重测
     （不只看数量与末位 id）——合并快照批次在两者都不变时增长正文；钉底
     修复后，跟随中进度条跟进最新轮次，仅真实滚动才会移动它；消息仍实时执行（`live`）
-    且读者停在最新消息时，刻度层才自动平移，把最新轮次的圆点带进可视窗口——
-    与两端按钮共用同一个 `pan`；手动点两端按钮或某轮刻度后跟随让位给读者，
-    只有真实滚动回最新步骤（或「回到最新」、定位最后一步、切换消息链）才经
-    `shouldRearmProgressFollow` 重新武装，批次的几何复查绝不抢回窗口；
-    运行结束后保留读者最后停留的窗口；条带下方一层柔和 `box-shadow` 把它与消息列表
-    分开（`is-hidden` 时不投影）；当前消息的执行时间显示在 AGENT VIEW 标签
+    且读者钉在消息**绝对底部**时，刻度层才自动平移，把最新轮次的圆点带进可视窗口——
+    与两端按钮共用同一个 `pan`；滚离底部即经 `shouldDisarmProgressFollow` 解除，
+    手动点两端按钮或某轮刻度同样解除，只有真实滚动回底部（或「回到最新」、
+    定位最后一步、切换消息链）才经 `shouldRearmProgressFollow` 重新武装，
+    批次的几何复查绝不改变位姿；运行结束后保留读者最后停留的窗口。
+    可操作的两端按钮让箭头各自朝外侧轻摆（`agent-progress-edge-hint-left/right`），
+    提示可左右切换，闲置按钮不动，减弱动画偏好下关闭；条带下方两层柔和
+    `box-shadow` 把它与消息列表分开（`is-hidden` 时不投影）；子 Agent 产生的步骤带
+    `SUB AGENT` 徽标（步骤的 `subagent` 字段），身份只由 `getSubagentAttribution`
+    读取——Pi 写在 payload 的 `subagentSessionId` / `subagentHandle` /
+    `subagentAgent`、信封上的同名拼写与 `parentId` 共用一处判定，
+    `buildAgentView` 的回复分组也复用它，主 Agent 步骤不带标记；
+    当前消息的执行时间显示在 AGENT VIEW 标签
     之后：读根级 display state（与 RUN HISTORY 行同源，Prompt 起算、
     超时封顶），消息执行中由根级 1s `now` tick 推进、结束停在记录的
     总时长。该头部计时的是**这一条**消息，故用共享的复合时长格式器

@@ -756,12 +756,16 @@ The inspector provides:
   run is still executing, a spinning
   loading state follows the newest step and disappears when it finishes. The
   chain progress strip under the header pans its ticks while a message is
-  executing only while you are at the newest message, so the newest turn's dot
-  stays in view without pressing either edge button. Pressing an edge button or
-  picking a turn hands the window back to you; automatic following resumes only
-  after you scroll back to the newest message (or jump to it). Once the run
-  ends it keeps the window you last chose. A soft shadow under the strip lifts
-  it off the message list below. The
+  executing only while you are pinned to the absolute bottom, so the newest
+  turn's dot stays in view without pressing either edge button. Scrolling away,
+  pressing an edge button or picking a turn hands the window back to you;
+  automatic following resumes only after you scroll back to the bottom (or
+  jump to it). An actionable edge chip's arrow eases towards its own side to
+  show the window can be panned both ways. Once the run ends it keeps the
+  window you last chose. A two-layer shadow under the strip lifts it off the
+  message list below. Steps produced by a delegated subagent carry a
+  `SUB AGENT` badge (with the child's name when captured) in the card header;
+  main-Agent steps stay unmarked, so delegated content is easy to spot. The
   scroll test is throttled to one layout read per frame, so the console's
   once-a-second refresh never re-lays out the transcript. `Preview` and `Code`
   remain one click away.

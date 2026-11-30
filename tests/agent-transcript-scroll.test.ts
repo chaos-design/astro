@@ -12,6 +12,7 @@ import {
   latestStepHiddenOutside,
   progressPanToNewestTick,
   PROGRESS_TICK_INSET,
+  shouldDisarmProgressFollow,
   shouldRearmProgressFollow,
 } from "../src/lib/agent-transcript-scroll.ts";
 
@@ -187,16 +188,17 @@ test("the progress pan lands the newest dot inside the window and holds still", 
   assert.equal(progressPanToNewestTick(1, layerWidth + 0.6, trackWidth, pan), pan);
 });
 
-test("a manual progress pan holds the window until a real scroll reaches the newest message", () => {
-  // Already armed: nothing to re-arm, including on every scroll frame.
-  assert.equal(shouldRearmProgressFollow(true, true, true), false);
-  assert.equal(shouldRearmProgressFollow(true, true, false), false);
-  // A batch's geometry re-check sees the newest step but must not steal the
-  // window straight after the reader panned the ticks by hand.
+test("the progress strip follows only at the absolute bottom of the message", () => {
+  // A real scroll away from the tail disarms; batches never do.
+  assert.equal(shouldDisarmProgressFollow(true, false, true), true);
+  assert.equal(shouldDisarmProgressFollow(true, true, true), false);
+  assert.equal(shouldDisarmProgressFollow(true, false, false), false);
+  assert.equal(shouldDisarmProgressFollow(false, false, true), false);
+  // Re-arming requires the rising edge of "back at the bottom" from a scroll.
+  assert.equal(shouldRearmProgressFollow(false, true, true), true);
   assert.equal(shouldRearmProgressFollow(false, true, false), false);
   assert.equal(shouldRearmProgressFollow(false, false, true), false);
-  // A real scroll back to the newest message hands follow back.
-  assert.equal(shouldRearmProgressFollow(false, true, true), true);
+  assert.equal(shouldRearmProgressFollow(true, true, true), false);
 });
 
 test("a streamed batch inside a real scroll gesture cannot pin the view", () => {

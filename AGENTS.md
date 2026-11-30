@@ -1146,15 +1146,25 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   pin fixed the fill and the active tick track the newest turn while
   following and move only on a real scroll otherwise. While the message is
   still executing (`live`) the strip pans its tick layer to the newest turn
-  only while the reader is at the newest message — the same `pan` the two edge
-  buttons write, so one window has two ways to move it, with the pan rule in
-  the pure `progressPanToNewestTick`. A hand pan or a tick pick disarms follow;
-  only a *real* scroll back to the newest step (or jump-to-latest, locating the
-  last step, or a new chain) re-arms it through `shouldRearmProgressFollow` —
-  a batch's geometry re-check never steals the window back. Once the run ends
-  the reader's last window stays put. A soft downward `box-shadow` on
-  `.agent-transcript__progress` separates the bed from the list below (an
-  `is-hidden` strip casts none). Once armed, a live run's pill carries the pending-step
+  only while the reader is pinned to the **absolute bottom** of the message —
+  the same `pan` the two edge buttons write, so one window has two ways to move
+  it, with the pan rule in the pure `progressPanToNewestTick`. Scrolling away
+  disarms it (`shouldDisarmProgressFollow`), as does a hand pan or a tick pick;
+  only the rising edge of a real scroll back to the bottom (or jump-to-latest,
+  locating the last step, or a new chain) re-arms it through
+  `shouldRearmProgressFollow` — a batch's geometry re-check never changes the
+  posture. Once the run ends the reader's last window stays put. An actionable
+  edge chip's chevron eases towards its own side (two keyframes, one per
+  direction) so the left / right pan affordance reads without a tooltip, and a
+  two-layer downward `box-shadow` on `.agent-transcript__progress` separates
+  the bed from the list below (an `is-hidden` strip casts none). A step produced
+  by a delegated child carries a `SUB AGENT` badge from the step's `subagent`
+  field, derived by `getSubagentAttribution` (`src/lib/trace-model.ts`) — the one
+  reader of Pi's payload spellings (`subagentSessionId` / `subagentHandle` /
+  `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
+  reuses that same helper for reply grouping, so tests that put the fields on
+  the envelope and real captures that write them into the payload cannot drift.
+  A main-Agent step stays unmarked. Once armed, a live run's pill carries the pending-step
   count and an ended run's becomes a plain scroll-to-bottom control. Locating
   the *newest* step — a live follow, a
   jump, or an explicit pick of the last step alike — pins the container to the

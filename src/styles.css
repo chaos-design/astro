@@ -8171,7 +8171,9 @@ pre,
   /* A soft drop under the bed: the hairline alone let the strip merge into the
      message list below it. Spread is negative so the shadow stays under the
      bar instead of haloing the edge buttons. Hidden strips cast none. */
-  box-shadow: 0 5px 12px -6px rgb(0 0 0 / 45%);
+  box-shadow:
+    0 2px 5px -3px rgb(0 0 0 / 55%),
+    0 8px 16px -8px rgb(0 0 0 / 45%);
   /* The pan buttons own fixed slots at the two outer edges; the track takes
      every pixel between them. Only the tick layer grows when turns get dense. */
   display: grid;
@@ -8240,6 +8242,48 @@ pre,
 
 .agent-transcript__progress-edge:not(.is-idle):active {
   transform: scale(0.92);
+}
+
+/* An actionable chip quietly points the way it can move: the chevron eases
+   towards its own edge and back, so "these pan the tick window" reads without
+   a tooltip. Idle chips stay still — a disabled control must not advertise an
+   action it cannot perform. */
+.agent-transcript__progress-edge:not(.is-idle) svg {
+  animation: agent-progress-edge-hint-left 2.4s ease-in-out infinite;
+}
+
+.agent-transcript__progress-edge:last-of-type:not(.is-idle) svg {
+  animation-name: agent-progress-edge-hint-right;
+}
+
+@keyframes agent-progress-edge-hint-left {
+  0%,
+  100% {
+    transform: translateX(0);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translateX(-2px);
+    opacity: 1;
+  }
+}
+
+@keyframes agent-progress-edge-hint-right {
+  0%,
+  100% {
+    transform: translateX(0);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translateX(2px);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-transcript__progress-edge:not(.is-idle) svg {
+    animation: none;
+  }
 }
 
 .agent-transcript__progress-track {
@@ -12113,6 +12157,24 @@ pre,
      is wide enough that the badges would otherwise press together. */
   gap: 8px;
   padding-right: 12px;
+}
+
+/* A subagent's step carries its own mark while the main Agent's steps stay
+   unmarked, so a delegated artifact is distinguishable at a glance. */
+.agent-step__subagent {
+  display: inline-flex;
+  align-items: center;
+  max-width: 132px;
+  overflow: hidden;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The step's own clock and outcome as one hover target. A step reports *its

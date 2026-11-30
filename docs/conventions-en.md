@@ -245,16 +245,26 @@
     just the count or the last id), because a merged-snapshot batch grows the
     body while both hold still — with the pin fixed, the strip tracks the
     newest turn while following and moves only on a real scroll otherwise.
-    While the message is still executing (`live`) and the reader is at the
-    newest message, the tick layer pans to keep the newest turn's dot inside
-    the visible window — the same `pan` the two edge buttons write, so one
-    window has two ways to move it. A hand pan or a tick pick hands the window
-    back to the reader; only a *real* scroll to the newest step (or
-    jump-to-latest, locating the last step, or a new chain) re-arms follow via
-    `shouldRearmProgressFollow` — a batch's geometry re-check never steals it.
-    Once the run ends the reader's last window stays put. A soft downward
-    `box-shadow` under `.agent-transcript__progress` separates the bed from
-    the list below (an `is-hidden` strip casts none).
+    While the message is still executing (`live`) and the reader is pinned to
+    the **absolute bottom**, the tick layer pans to keep the newest turn's dot
+    inside the visible window — the same `pan` the two edge buttons write, so
+    one window has two ways to move it. Scrolling away disarms it through
+    `shouldDisarmProgressFollow`, as does a hand pan or a tick pick; only the
+    rising edge of a real scroll back to the bottom (or jump-to-latest,
+    locating the last step, or a new chain) re-arms it through
+    `shouldRearmProgressFollow` — a batch's geometry re-check never changes
+    the posture. Once the run ends the reader's last window stays put. An
+    actionable edge chip's chevron eases towards its own side
+    (`agent-progress-edge-hint-left/right`) to advertise the left / right pan,
+    an idle chip stays still, and reduced motion disables it. A two-layer
+    downward `box-shadow` under `.agent-transcript__progress` separates the bed
+    from the list below (an `is-hidden` strip casts none). A step produced by a
+    delegated child carries a `SUB AGENT` badge from its `subagent` field,
+    derived by `getSubagentAttribution` (`src/lib/trace-model.ts`) — the single
+    reader of Pi's payload spellings (`subagentSessionId` / `subagentHandle` /
+    `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
+    reuses it for reply grouping, so envelope-written test fixtures and
+    payload-written real captures cannot drift. A main-Agent step stays unmarked.
     The displayed message's execution
     time sits after the AGENT VIEW label: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,

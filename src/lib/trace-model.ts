@@ -224,6 +224,45 @@ export function getSessionKey(event: TraceEvent) {
 }
 
 /**
+ * One definition of "this event came from a subagent". Pi writes the
+ * attribution into the payload, older captures carry it on the event envelope,
+ * and other hosts only set `parentId`; all three spellings resolve here so the
+ * reply grouping and the Agent view's badge cannot disagree.
+ */
+export type SubagentAttribution = {
+  /** Stable origin for reply grouping; empty only for a main-agent event. */
+  readonly origin: string;
+  /** Host's own name / handle when it published one, for the badge. */
+  readonly name: string | null;
+};
+
+export function getSubagentAttribution(
+  event: TraceEvent,
+): SubagentAttribution | null {
+  const envelope = event as TraceEvent & {
+    subagentAgent?: unknown;
+    subagentHandle?: unknown;
+    subagentSessionId?: unknown;
+    parentSessionId?: unknown;
+  };
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const text = (value: unknown): string | null =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  const sessionId =
+    text(envelope.subagentSessionId) ?? text(payload.subagentSessionId);
+  const handle = text(envelope.subagentHandle) ?? text(payload.subagentHandle);
+  const agent = text(envelope.subagentAgent) ?? text(payload.subagentAgent);
+  const parent =
+    text(envelope.parentSessionId) ?? text(payload.parentSessionId);
+  const origin =
+    sessionId ?? handle ?? agent ?? parent ?? event.parentId ?? "";
+  if (!origin) {
+    return null;
+  }
+  return { origin, name: agent ?? handle ?? sessionId ?? null };
+}
+
+/**
  * A canonical event built by {@link normalizeTraceEvent} (or by the recorder
  * on the server). Streaming paths re-derive projections from lists of these
  * on every batch, so re-normalizing them would allocate a full copy of the

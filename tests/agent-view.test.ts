@@ -20,6 +20,31 @@ function copyEvents(mutate: (event: TraceEvent, index: number) => void) {
   });
 }
 
+test("a subagent step carries its attribution while a main-agent step stays unmarked", () => {
+  const main = buildAgentView(createDemoEvents(NOW), "chatgpt");
+  assert.ok(main.steps.length > 0);
+  assert.ok(main.steps.every((step) => step.subagent === null));
+
+  const delegated = buildAgentView(
+    copyEvents((event) => {
+      event.payload = {
+        ...event.payload,
+        subagentAgent: "general-purpose",
+        subagentSessionId: "child-1",
+      };
+    }),
+    "chatgpt",
+  );
+  assert.ok(delegated.steps.length > 0);
+  assert.ok(
+    delegated.steps.every(
+      (step) =>
+        step.subagent?.origin === "child-1" &&
+        step.subagent?.name === "general-purpose",
+    ),
+  );
+});
+
 test("merges two streamed prefixes and the final message into one reply", () => {
   const view = buildAgentView(createDemoEvents(NOW), "chatgpt");
   assert.equal(view.stats.snapshotsMerged, 2);

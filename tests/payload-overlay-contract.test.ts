@@ -1321,7 +1321,13 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   assert.match(stylesForOverlay, /\.agent-transcript__progress-tip \{[\s\S]*?width: 148px[\s\S]*?pointer-events: none/);
   // The bed casts a soft shadow downward so the strip reads above the list;
   // the hidden strip has no height and no visible shadow of its own.
-  assert.match(progressCss, /box-shadow: 0 5px 12px -6px rgb\(0 0 0 \/ 45%\)/);
+  assert.match(progressCss, /box-shadow:[\s\S]*?0 2px 5px -3px rgb\(0 0 0 \/ 55%\)[\s\S]*?0 8px 16px -8px rgb\(0 0 0 \/ 45%\)/);
+  // An actionable edge chip points at its own direction; an idle one is still.
+  assert.match(progressCss, /\.agent-transcript__progress-edge:not\(\.is-idle\) svg \{[\s\S]*?agent-progress-edge-hint-left/);
+  assert.match(progressCss, /\.agent-transcript__progress-edge:last-of-type:not\(\.is-idle\) svg \{[\s\S]*?agent-progress-edge-hint-right/);
+  assert.match(progressCss, /@keyframes agent-progress-edge-hint-left \{[\s\S]*?translateX\(-2px\)/);
+  assert.match(progressCss, /@keyframes agent-progress-edge-hint-right \{[\s\S]*?translateX\(2px\)/);
+  assert.match(progressCss, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.agent-transcript__progress-edge:not\(\.is-idle\) svg \{[\s\S]*?animation: none/);
 });
 
 /** A live message keeps producing turns past the pan window. The newest tick
@@ -1346,8 +1352,10 @@ test("the progress strip pans to the newest turn only while the reader follows",
 /** A hand-moved progress window belongs to the reader: only a real scroll back
  *  to the newest message hands it back to automatic following. */
 test("the progress strip yields to manual panning until the reader returns to the newest message", () => {
+  assert.match(scrollLib, /export function shouldDisarmProgressFollow/);
+  assert.match(scrollLib, /return armed && !atBottom && fromScrollEvent/);
   assert.match(scrollLib, /export function shouldRearmProgressFollow/);
-  assert.match(scrollLib, /return !armed && newestVisible && fromScrollEvent/);
+  assert.match(scrollLib, /return !armed && atBottom && returnedToBottom/);
   assert.match(agentTranscript, /onManualNavigate\(\);\s*\n\s*const next = Math\.min/);
   assert.match(agentTranscript, /onManualNavigate\(\);\s*\n\s*const element = stepRefs\.get\(tick\.firstStepId\)/);
   assert.match(agentTranscript, /const disarmProgress = useCallback/);
@@ -1355,10 +1363,28 @@ test("the progress strip yields to manual panning until the reader returns to th
   assert.match(agentTranscript, /const armProgress = useCallback/);
   assert.match(
     agentTranscript,
-    /shouldRearmProgressFollow\(\s*\n\s*progressArmedRef\.current,\s*\n\s*newestVisible \|\| absoluteBottom,\s*\n\s*recordFollow,/,
+    /shouldDisarmProgressFollow\(\s*\n\s*progressArmedRef\.current,\s*\n\s*absoluteBottom,\s*\n\s*recordFollow,/,
+  );
+  assert.match(
+    agentTranscript,
+    /shouldRearmProgressFollow\(\s*\n\s*progressArmedRef\.current,\s*\n\s*absoluteBottom,\s*\n\s*recordFollow && !tailReturnRef\.current,/,
   );
   assert.match(agentTranscript, /if \(isLastStep\) \{\s*\n\s*armProgress\(\);/);
   assert.match(agentTranscript, /armProgress\(\);\s*\n\s*explicitLocateTargetRef\.current = null/);
+});
+
+/** A delegated step is marked from the one attribution helper, not a second
+ *  payload scan in the component; main-agent steps carry no mark. */
+test("the agent view marks subagent steps from one shared attribution", () => {
+  assert.match(traceModel, /export function getSubagentAttribution/);
+  assert.match(traceModel, /subagentAgent\?\: unknown/);
+  assert.match(agentTranscript, /step\.subagent \? \(/);
+  assert.match(agentTranscript, /className="agent-step__subagent"/);
+  assert.match(agentTranscript, /SUB AGENT/);
+  assert.match(
+    stylesForOverlay,
+    /\.agent-step__subagent \{[\s\S]*?border-radius: 999px/,
+  );
 });
 
 /**

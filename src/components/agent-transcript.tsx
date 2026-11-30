@@ -41,6 +41,7 @@ import {
   latestStepHiddenOutside,
   progressPanToNewestTick,
   PROGRESS_TICK_INSET,
+  shouldDisarmProgressFollow,
   shouldRearmProgressFollow,
 } from "@/lib/agent-transcript-scroll";
 import { cn } from "@/lib/utils";
@@ -1254,14 +1255,24 @@ export function AgentTranscript({
     const lastElement = lastStep ? stepRefs.current.get(lastStep.id) : null;
     const stepRect = lastElement?.getBoundingClientRect() ?? null;
     const newestVisible = isFollowingNewestStep(container, viewport, stepRect);
-    // Only a real scroll event can hand follow back: a batch's geometry
-    // re-check sees the same "newest step visible" state and would otherwise
-    // steal the window straight after the reader panned it by hand.
+    // Only real scroll events change the follow posture: a batch's geometry
+    // re-check sees the same DOM state and would otherwise disarm / re-arm a
+    // reader who never moved. Scrolling away also hands the window back, and
+    // only the rising edge of "back at the absolute bottom" arms it again.
+    if (
+      shouldDisarmProgressFollow(
+        progressArmedRef.current,
+        absoluteBottom,
+        recordFollow,
+      )
+    ) {
+      disarmProgress();
+    }
     if (
       shouldRearmProgressFollow(
         progressArmedRef.current,
-        newestVisible || absoluteBottom,
-        recordFollow,
+        absoluteBottom,
+        recordFollow && !tailReturnRef.current,
       )
     ) {
       armProgress();
@@ -1308,7 +1319,7 @@ export function AgentTranscript({
       hidden > AGENT_SCROLL_HIDDEN_STEP_THRESHOLD &&
         (liveRef.current || scrollable),
     );
-  }, [armProgress, onActiveEventChange]);
+  }, [armProgress, disarmProgress, onActiveEventChange]);
 
   // One stable registration callback for every card: an inline closure per
   // row would defeat the memo above on every render.
@@ -1904,6 +1915,15 @@ const StepCard = memo(function StepCard({
           />
           {step.kind === "tool-result" && step.pairLink ? (
             <PairLinkMarker link={step.pairLink} onLocate={onLocate} />
+          ) : null}
+          {step.subagent ? (
+            <span
+              aria-label={`来自子 Agent${step.subagent.name ? `：${step.subagent.name}` : ""}`}
+              className="agent-step__subagent"
+            >
+              SUB AGENT
+              {step.subagent.name ? ` · ${step.subagent.name}` : ""}
+            </span>
           ) : null}
         </span>
       </div>
