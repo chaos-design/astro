@@ -1327,11 +1327,12 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
 /** A live message keeps producing turns past the pan window. The newest tick
  *  is brought into view through the same `pan` the edge buttons write; a
  *  finished run keeps the reader's last window instead. */
-test("the progress strip pans to the newest turn while the message executes", () => {
-  assert.match(agentTranscript, /function ChainProgress\(\{[\s\S]*?live,[\s\S]*?live: boolean;/);
-  assert.match(agentTranscript, /<ChainProgress\s+live=\{live\}/);
+test("the progress strip pans to the newest turn only while the reader follows", () => {
+  assert.match(agentTranscript, /function ChainProgress\(\{[\s\S]*?armed,[\s\S]*?onManualNavigate,/);
+  assert.match(agentTranscript, /<ChainProgress\s+armed=\{progressArmed\}/);
+  assert.match(agentTranscript, /onManualNavigate=\{disarmProgress\}/);
   assert.match(agentTranscript, /const followLatestTick = useCallback/);
-  assert.match(agentTranscript, /if \(!live \|\| !canShift\) \{/);
+  assert.match(agentTranscript, /if \(!live \|\| !armed \|\| !canShift\) \{/);
   assert.match(agentTranscript, /const newest = ticks\.at\(-1\)/);
   assert.match(scrollLib, /center - trackWidth \+ PROGRESS_TICK_INSET/);
   assert.match(agentTranscript, /progressPanToNewestTick\(/);
@@ -1340,6 +1341,24 @@ test("the progress strip pans to the newest turn while the message executes", ()
     agentTranscript,
     /useEffect\(\(\) => \{\s*\n\s*followLatestTick\(\);\s*\n\s*\}, \[followLatestTick\]\)/,
   );
+});
+
+/** A hand-moved progress window belongs to the reader: only a real scroll back
+ *  to the newest message hands it back to automatic following. */
+test("the progress strip yields to manual panning until the reader returns to the newest message", () => {
+  assert.match(scrollLib, /export function shouldRearmProgressFollow/);
+  assert.match(scrollLib, /return !armed && newestVisible && fromScrollEvent/);
+  assert.match(agentTranscript, /onManualNavigate\(\);\s*\n\s*const next = Math\.min/);
+  assert.match(agentTranscript, /onManualNavigate\(\);\s*\n\s*const element = stepRefs\.get\(tick\.firstStepId\)/);
+  assert.match(agentTranscript, /const disarmProgress = useCallback/);
+  assert.match(agentTranscript, /progressArmedRef\.current = false/);
+  assert.match(agentTranscript, /const armProgress = useCallback/);
+  assert.match(
+    agentTranscript,
+    /shouldRearmProgressFollow\(\s*\n\s*progressArmedRef\.current,\s*\n\s*newestVisible \|\| absoluteBottom,\s*\n\s*recordFollow,/,
+  );
+  assert.match(agentTranscript, /if \(isLastStep\) \{\s*\n\s*armProgress\(\);/);
+  assert.match(agentTranscript, /armProgress\(\);\s*\n\s*explicitLocateTargetRef\.current = null/);
 });
 
 /**

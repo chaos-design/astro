@@ -245,10 +245,14 @@
     just the count or the last id), because a merged-snapshot batch grows the
     body while both hold still — with the pin fixed, the strip tracks the
     newest turn while following and moves only on a real scroll otherwise.
-    While the message is still executing (`live`) the tick layer also pans to
-    keep the newest turn's dot inside the visible window — the same `pan` the
-    two edge buttons write, so there is one window with two ways to move it;
-    once the run ends the reader's last window stays put. A soft downward
+    While the message is still executing (`live`) and the reader is at the
+    newest message, the tick layer pans to keep the newest turn's dot inside
+    the visible window — the same `pan` the two edge buttons write, so one
+    window has two ways to move it. A hand pan or a tick pick hands the window
+    back to the reader; only a *real* scroll to the newest step (or
+    jump-to-latest, locating the last step, or a new chain) re-arms follow via
+    `shouldRearmProgressFollow` — a batch's geometry re-check never steals it.
+    Once the run ends the reader's last window stays put. A soft downward
     `box-shadow` under `.agent-transcript__progress` separates the bed from
     the list below (an `is-hidden` strip casts none).
     The displayed message's execution

@@ -162,3 +162,17 @@ export function progressPanToNewestTick(
   );
   return Math.abs(currentPan - next) < 1 ? currentPan : next;
 }
+
+/**
+ * The progress strip's follow rule: a reader who panned the ticks by hand owns
+ * the window until they deliberately come back to the newest message. Only a
+ * real scroll event can re-arm it — a batch's geometry re-check sees the same
+ * "newest step visible" state and must never steal the reader's pan back.
+ */
+export function shouldRearmProgressFollow(
+  armed: boolean,
+  newestVisible: boolean,
+  fromScrollEvent: boolean,
+): boolean {
+  return !armed && newestVisible && fromScrollEvent;
+}

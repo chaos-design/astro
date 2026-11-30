@@ -12,6 +12,7 @@ import {
   latestStepHiddenOutside,
   progressPanToNewestTick,
   PROGRESS_TICK_INSET,
+  shouldRearmProgressFollow,
 } from "../src/lib/agent-transcript-scroll.ts";
 
 function viewport(scrollTop: number) {
@@ -184,6 +185,18 @@ test("the progress pan lands the newest dot inside the window and holds still", 
   assert.equal(center - pan, trackWidth - PROGRESS_TICK_INSET);
   // A sub-pixel growth must not restart the 420ms slide.
   assert.equal(progressPanToNewestTick(1, layerWidth + 0.6, trackWidth, pan), pan);
+});
+
+test("a manual progress pan holds the window until a real scroll reaches the newest message", () => {
+  // Already armed: nothing to re-arm, including on every scroll frame.
+  assert.equal(shouldRearmProgressFollow(true, true, true), false);
+  assert.equal(shouldRearmProgressFollow(true, true, false), false);
+  // A batch's geometry re-check sees the newest step but must not steal the
+  // window straight after the reader panned the ticks by hand.
+  assert.equal(shouldRearmProgressFollow(false, true, false), false);
+  assert.equal(shouldRearmProgressFollow(false, false, true), false);
+  // A real scroll back to the newest message hands follow back.
+  assert.equal(shouldRearmProgressFollow(false, true, true), true);
 });
 
 test("a streamed batch inside a real scroll gesture cannot pin the view", () => {

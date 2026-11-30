@@ -41,6 +41,7 @@ import {
   latestStepHiddenOutside,
   progressPanToNewestTick,
   PROGRESS_TICK_INSET,
+  shouldRearmProgressFollow,
 } from "@/lib/agent-transcript-scroll";
 import { cn } from "@/lib/utils";
 import type {
@@ -679,12 +680,18 @@ function ChainProgress({
   steps,
   stepRefs,
   live,
+  armed,
+  onManualNavigate,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   steps: readonly AgentStep[];
   stepRefs: Map<string, HTMLElement>;
-  /** While the message executes, the newest turn stays inside the pan window. */
+  /** The message is still executing — auto-follow is meaningful only then. */
   live: boolean;
+  /** The reader is at the newest message; a manual pan has disarmed this. */
+  armed: boolean;
+  /** A pan button or a tick pick: the reader takes over the window. */
+  onManualNavigate: () => void;
 }) {
   const fillRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -740,6 +747,7 @@ function ChainProgress({
     if (max <= 0) {
       return;
     }
+    onManualNavigate();
     const next = Math.min(max, Math.max(0, panRef.current + direction * max * 0.6));
     panRef.current = next;
     setPan(next);
@@ -752,7 +760,7 @@ function ChainProgress({
       panTimerRef.current = null;
       setPanning(false);
     }, PROGRESS_PAN_FEEDBACK_MS);
-  }, []);
+  }, [onManualNavigate]);
   useEffect(
     () => () => {
       if (panTimerRef.current !== null) {
@@ -771,12 +779,12 @@ function ChainProgress({
   const [activeTurn, setActiveTurn] = useState<number | null>(null);
 
   /** A live message keeps opening turns past the pan window. Slide the layer
-   *  until the newest tick sits at the right edge of the track, so the reader
-   *  always sees the turn that is executing; once the run ends the last window
-   *  the reader chose stays put. This is the same `pan` the edge buttons write
-   *  — one window with two ways to move it, never a second scroll state. */
+   *  until the newest tick sits at the right edge of the track — but only while
+   *  the reader is at the newest message and has not taken the window over.
+   *  Once the run ends (or they pan by hand) the last window stays put. This is
+   *  the same `pan` the edge buttons write, never a second scroll state. */
   const followLatestTick = useCallback(() => {
-    if (!live || !canShift) {
+    if (!live || !armed || !canShift) {
       return;
     }
     const newest = ticks.at(-1);
@@ -796,7 +804,7 @@ function ChainProgress({
     panRef.current = next;
     setPan(next);
     setHoveredTick(null);
-  }, [canShift, layerWidth, live, ticks]);
+  }, [armed, canShift, layerWidth, live, ticks]);
 
   useEffect(() => {
     followLatestTick();
@@ -990,6 +998,9 @@ function ChainProgress({
               )}
               key={tick.turn}
               onClick={() => {
+                // Picking a turn is the reader choosing where to read; auto
+                // follow must not yank the window back on the next batch.
+                onManualNavigate();
                 const element = stepRefs.get(tick.firstStepId);
                 element?.scrollIntoView({ behavior: "smooth", block: "start" });
               }}
@@ -1129,6 +1140,26 @@ export function AgentTranscript({
   // Last time the reader actually moved the scroll container. A scroll event
   // from our own pin is excluded, so it cannot masquerade as a gesture.
   const lastGestureAtRef = useRef(0);
+  // The progress strip follows the newest turn only while the reader is at the
+  // newest message. Panning the ticks or picking a turn hands the window back
+  // to them; a real scroll to the tail (or the jump control) arms it again.
+  // The ref mirrors the state so a scroll rAF reads the current posture.
+  const [progressArmed, setProgressArmed] = useState(true);
+  const progressArmedRef = useRef(true);
+  const armProgress = useCallback(() => {
+    if (progressArmedRef.current) {
+      return;
+    }
+    progressArmedRef.current = true;
+    setProgressArmed(true);
+  }, []);
+  const disarmProgress = useCallback(() => {
+    if (!progressArmedRef.current) {
+      return;
+    }
+    progressArmedRef.current = false;
+    setProgressArmed(false);
+  }, []);
   // The scroll rAF must read the current batch, not the `view.steps` captured
   // when the rAF was scheduled; a batch landing in between would otherwise
   // write a snapshot from stale geometry.
@@ -1222,12 +1253,25 @@ export function AgentTranscript({
     const lastStep = steps.at(-1);
     const lastElement = lastStep ? stepRefs.current.get(lastStep.id) : null;
     const stepRect = lastElement?.getBoundingClientRect() ?? null;
+    const newestVisible = isFollowingNewestStep(container, viewport, stepRect);
+    // Only a real scroll event can hand follow back: a batch's geometry
+    // re-check sees the same "newest step visible" state and would otherwise
+    // steal the window straight after the reader panned it by hand.
+    if (
+      shouldRearmProgressFollow(
+        progressArmedRef.current,
+        newestVisible || absoluteBottom,
+        recordFollow,
+      )
+    ) {
+      armProgress();
+    }
     if (recordFollow) {
       // A batch's re-check calls this with `false`, so only scroll events write
       // the snapshot. While an explicit locate animates, hold the detached
       // posture; once the target is reached, resume the live geometry verdict.
       const pendingTarget = explicitLocateTargetRef.current;
-      let following = isFollowingNewestStep(container, viewport, stepRect);
+      let following = newestVisible;
       if (pendingTarget !== null) {
         if (Math.abs(container.scrollTop - pendingTarget) <= 2) {
           explicitLocateTargetRef.current = null;
@@ -1264,7 +1308,7 @@ export function AgentTranscript({
       hidden > AGENT_SCROLL_HIDDEN_STEP_THRESHOLD &&
         (liveRef.current || scrollable),
     );
-  }, [onActiveEventChange]);
+  }, [armProgress, onActiveEventChange]);
 
   // One stable registration callback for every card: an inline closure per
   // row would defeat the memo above on every render.
@@ -1340,9 +1384,10 @@ export function AgentTranscript({
     // the reader had scrolled away from.
     tailReturnRef.current = true;
     stepCountRef.current = view.steps.length;
+    armProgress();
     setShowJump(false);
     setPendingCount(0);
-  }, [chainId, scrollToTop, recordPinnedFollow]);
+  }, [armProgress, chainId, scrollToTop, recordPinnedFollow]);
 
   // New steps while reading history are counted, never inserted under the
   // reader's scroll position. At the bottom the view stays pinned to the end.
@@ -1461,6 +1506,11 @@ export function AgentTranscript({
       return;
     }
     if (isLastStep || !element) {
+      // An explicit jump to the newest message re-arms the progress strip even
+      // though the pin is programmatic: the reader chose to be at the tail.
+      if (isLastStep) {
+        armProgress();
+      }
       explicitLocateTargetRef.current = null;
       scrollToTop(container, container.scrollHeight, explicit);
       recordPinnedFollow(true);
@@ -1495,6 +1545,7 @@ export function AgentTranscript({
     syncScrollState,
     recordPinnedFollow,
     gestureQuiet,
+    armProgress,
   ]);
 
   const jumpToLatest = useCallback(() => {
@@ -1502,12 +1553,13 @@ export function AgentTranscript({
     if (!container) {
       return;
     }
+    armProgress();
     explicitLocateTargetRef.current = null;
     scrollToTop(container, container.scrollHeight);
     recordPinnedFollow(true);
     setShowJump(false);
     setPendingCount(0);
-  }, [scrollToTop, recordPinnedFollow]);
+  }, [armProgress, scrollToTop, recordPinnedFollow]);
 
   // The transcript renders one card per run event — with a 20k-event run the
   // per-second root re-render used to re-diff the whole list while nothing
@@ -1677,7 +1729,9 @@ export function AgentTranscript({
       {/* The progress strip sits directly under the header — it reads as part
           of the view's chrome, not as a floating bar over the list's end. */}
       <ChainProgress
+        armed={progressArmed}
         live={live}
+        onManualNavigate={disarmProgress}
         scrollRef={scrollRef}
         stepRefs={stepRefs.current}
         steps={view.steps}
