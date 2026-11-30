@@ -80,6 +80,7 @@
   --violet: #a78bfa;
   --violet-deep: #4f46e5;
   --teal: #2dd4bf;
+  --green: #4ade80;
   --blue: #60a5fa;
   --cyan: #22d3ee;
   --amber: #f59e0b;
@@ -180,6 +181,7 @@
   --violet: #7458d6;
   --violet-deep: #4f46e5;
   --teal: #087f73;
+  --green: #15803d;
   --blue: #2673ca;
   --cyan: #087f9c;
   --amber: #a76400;
@@ -8393,10 +8395,10 @@ pre,
   top: 2.5px;
   width: 6px;
   height: 6px;
-  /* The fill runs teal → violet; dots deliberately use amber / pink so a
-     marker never disappears into the bar it sits on. */
-  background: var(--amber);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 24%, var(--bg));
+  /* Passed turns read as completed: the app's success green, ringed against
+     the bar so a marker never disappears into the teal → violet fill. */
+  background: var(--green);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 28%, var(--bg));
 }
 
 /* The turn the reader's position has just reached breathes: a soft pulse
@@ -8405,19 +8407,20 @@ pre,
   top: 2px;
   width: 7px;
   height: 7px;
-  background: var(--pink);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pink) 28%, var(--bg));
+  /* The turn being executed reads as in progress: the app's blue accent. */
+  background: var(--blue);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 30%, var(--bg));
   animation: agent-progress-breathe 1.6s ease-in-out infinite;
 }
 
 @keyframes agent-progress-breathe {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--pink) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue) 45%, transparent);
     opacity: 1;
   }
   50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--pink) 12%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 12%, transparent);
     opacity: 0.72;
   }
 }
@@ -8428,9 +8431,10 @@ pre,
   }
 }
 
+/* Hover only enlarges the existing dot: repainting it would make a completed
+   turn look active for as long as the pointer rests on it. */
 .agent-transcript__progress-tick:hover::after,
 .agent-transcript__progress-tick:focus-visible::after {
-  background: var(--amber);
   transform: translateX(-50%) scale(1.3);
 }
 

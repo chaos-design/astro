@@ -761,7 +761,8 @@ The inspector provides:
   pressing an edge button or picking a turn hands the window back to you;
   automatic following resumes only after you scroll back to the bottom (or
   jump to it). An actionable edge chip's arrow eases towards its own side to
-  show the window can be panned both ways. Once the run ends it keeps the
+  show the window can be panned both ways. Passed turns show a green dot and
+  the executing turn a breathing blue one. Once the run ends it keeps the
   window you last chose. A two-layer shadow under the strip lifts it off the
   message list below. Steps produced by a delegated subagent carry a
   `SUB AGENT` badge (with the child's name when captured) in the card header;

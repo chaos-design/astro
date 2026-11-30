@@ -1322,6 +1322,10 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   // The bed casts a soft shadow downward so the strip reads above the list;
   // the hidden strip has no height and no visible shadow of its own.
   assert.match(progressCss, /box-shadow:[\s\S]*?0 2px 5px -3px rgb\(0 0 0 \/ 55%\)[\s\S]*?0 8px 16px -8px rgb\(0 0 0 \/ 45%\)/);
+  // Turn state reads by colour: green for completed, blue for executing.
+  assert.match(stylesForOverlay, /\.agent-transcript__progress-tick\.is-passed::after \{[\s\S]*?background: var\(--green\)/);
+  assert.match(stylesForOverlay, /\.agent-transcript__progress-tick\.is-active::after \{[\s\S]*?background: var\(--blue\)/);
+  assert.match(stylesForOverlay, /@keyframes agent-progress-breathe \{[\s\S]*?var\(--blue\)/);
   // An actionable edge chip points at its own direction; an idle one is still.
   assert.match(progressCss, /\.agent-transcript__progress-edge:not\(\.is-idle\) svg \{[\s\S]*?agent-progress-edge-hint-left/);
   assert.match(progressCss, /\.agent-transcript__progress-edge:last-of-type:not\(\.is-idle\) svg \{[\s\S]*?agent-progress-edge-hint-right/);

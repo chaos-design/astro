@@ -258,7 +258,9 @@
     (`agent-progress-edge-hint-left/right`) to advertise the left / right pan,
     an idle chip stays still, and reduced motion disables it. A two-layer
     downward `box-shadow` under `.agent-transcript__progress` separates the bed
-    from the list below (an `is-hidden` strip casts none). A step produced by a
+    from the list below (an `is-hidden` strip casts none). A passed tick uses
+    the new `--green` token and the executing tick `--blue`
+    (including its breathe animation), with no second status vocabulary. A step produced by a
     delegated child carries a `SUB AGENT` badge from its `subagent` field,
     derived by `getSubagentAttribution` (`src/lib/trace-model.ts`) — the single
     reader of Pi's payload spellings (`subagentSessionId` / `subagentHandle` /

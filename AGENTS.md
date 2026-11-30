@@ -1157,7 +1157,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   edge chip's chevron eases towards its own side (two keyframes, one per
   direction) so the left / right pan affordance reads without a tooltip, and a
   two-layer downward `box-shadow` on `.agent-transcript__progress` separates
-  the bed from the list below (an `is-hidden` strip casts none). A step produced
+  the bed from the list below (an `is-hidden` strip casts none). A passed tick
+  uses the new `--green` token and the executing tick `--blue`
+  (including its breathe animation) — turn state reads by colour without a
+  second status vocabulary. A step produced
   by a delegated child carries a `SUB AGENT` badge from the step's `subagent`
   field, derived by `getSubagentAttribution` (`src/lib/trace-model.ts`) — the one
   reader of Pi's payload spellings (`subagentSessionId` / `subagentHandle` /

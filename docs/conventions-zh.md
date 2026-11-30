@@ -190,7 +190,9 @@
     批次的几何复查绝不改变位姿；运行结束后保留读者最后停留的窗口。
     可操作的两端按钮让箭头各自朝外侧轻摆（`agent-progress-edge-hint-left/right`），
     提示可左右切换，闲置按钮不动，减弱动画偏好下关闭；条带下方两层柔和
-    `box-shadow` 把它与消息列表分开（`is-hidden` 时不投影）；子 Agent 产生的步骤带
+    `box-shadow` 把它与消息列表分开（`is-hidden` 时不投影）；已走过的轮次圆点用
+    新的 `--green` 绿、正在执行的用 `--blue` 蓝（呼吸动画同步换色），
+    不另建状态词汇；子 Agent 产生的步骤带
     `SUB AGENT` 徽标（步骤的 `subagent` 字段），身份只由 `getSubagentAttribution`
     读取——Pi 写在 payload 的 `subagentSessionId` / `subagentHandle` /
     `subagentAgent`、信封上的同名拼写与 `parentId` 共用一处判定，
