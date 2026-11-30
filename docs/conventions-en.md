@@ -196,7 +196,10 @@
     uses `classifyCapturedResource` with the real `apiBase` so it renders via
     `/api/file` rather than a path chip; file and prompt-reference content go
     through `contentToMarkdown` with a path-derived language, keeping numbered
-    dumps' line gutter. Scrolling the Agent pane drives
+    dumps' line gutter — `parseNumberedCode` accepts both `N→` and `N: ` prefixes,
+    and `filePathFromNumberedDump` recovers the path from a `Read file …` header
+    so a dump without a `file_path` field still gets its extension-derived language.
+    Scrolling the Agent pane drives
     the rail too: the reading line's atom row scrolls back into the rail's
     visible band through the content-active follow effect (an explicit
     locate's eased reveal takes one pass of precedence). While the Agent

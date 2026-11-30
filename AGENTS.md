@@ -1195,6 +1195,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   chip. Reading files and prompt references go through `contentToMarkdown` with
   a path-derived language, so numbered dumps keep their line gutter and source
   files keep their fence instead of a bare `<pre>` or field dump.
+  `parseNumberedCode` is the one dump recognizer: it accepts both `N→` and
+  `N: ` prefixes, is not fooled by a short dump's `Read file …` header, and
+  `filePathFromNumberedDump` supplies that header path when the payload has
+  no `file_path` field — ts / tsx / css reads without a path still highlight.
   The displayed message's execution time
   sits next to the AGENT VIEW label: one clock for two surfaces — the chip
   reads the root display state the RUN HISTORY row reads (prompt-anchored,

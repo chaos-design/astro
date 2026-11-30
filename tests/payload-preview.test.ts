@@ -19,6 +19,24 @@ import {
 } from "../src/lib/payload-preview.ts";
 import { payloadToMarkdown } from "../src/lib/payload-markdown.ts";
 
+test("a Read dump with a header path fences in that file's language", () => {
+  const dump = [
+    "Read file /repo/src/pages/theme.css, lines 294-297",
+    "294:   position: absolute;",
+    "295:   top: 18px;",
+    "296: }",
+  ].join("\n");
+  assert.match(contentToMarkdown(dump), /^```css\n/);
+  const tsx = [
+    "Read file /repo/src/pages/source.tsx, lines 45-48",
+    "45:         ))}",
+    "46:         <p>note</p>",
+    "47:       </div>",
+    "48:     ) : (",
+  ].join("\n");
+  assert.match(contentToMarkdown(tsx), /^```typescript\n/);
+});
+
 test("a captured stylesheet is fenced as css without a file path", () => {
   const css = ":root { --ink: #fff; }\nbody { color: var(--ink); margin: 0; }";
   assert.equal(inferCodeLanguage(css), "css");

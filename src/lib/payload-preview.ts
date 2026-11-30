@@ -16,6 +16,7 @@
  */
 
 import {
+  filePathFromNumberedDump,
   findPayloadFilePath,
   languageFromFilePath,
   parseNumberedCode,
@@ -934,7 +935,10 @@ export function contentToMarkdown(
   // when no path was captured. The renderer reads the same prefix pattern to
   // split the numbers back out into a gutter.
   const numbered = parseNumberedCode(text);
-  const pathLanguage = languageFromFilePath(filePath);
+  // A Read result often names the file only in its header text, not in a
+  // `file_path` field: use that spelling when the payload has no field.
+  const dumpPath = numbered ? filePathFromNumberedDump(text) : null;
+  const pathLanguage = languageFromFilePath(filePath ?? dumpPath);
   const language =
     forcedLanguage ??
     pathLanguage ??

@@ -1511,4 +1511,14 @@ test("captured text is normalized before the single Markdown decision", () => {
     /const cleaned = normalizeCapturedText\(content\)\.trim\(\)/,
   );
   assert.match(previewLib, /return fenceCode\(text, null\)/);
+  // A Read dump names its language in the header text when no field carries a
+  // path; both `N→` and `N:` prefixes reach the same renderer.
+  const numberedCode = readFileSync(
+    new URL("../src/lib/numbered-code.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(numberedCode, /const NUMBERED_LINE = .*→\|:/);
+  assert.match(numberedCode, /export function filePathFromNumberedDump/);
+  assert.match(previewLib, /filePathFromNumberedDump\(text\)/);
+  assert.match(previewLib, /languageFromFilePath\(filePath \?\? dumpPath\)/);
 });

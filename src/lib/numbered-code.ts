@@ -1,28 +1,42 @@
 /**
- * Recognise the line-numbered dump a `Read` tool returns (`   1→content`)
- * and turn it into two parallel columns the renderer can align: the original
- * line numbers and the source lines with their prefixes removed.
+ * Recognise the line-numbered dump a `Read` tool returns (`   1→content` or
+ * `   1: content` — both spellings occur in captured host payloads) and turn
+ * it into two parallel columns the renderer can align: the original line
+ * numbers and the source lines with their prefixes removed.
  *
  * This is presentation only — the captured text is never rewritten in the
  * event. Keeping the parser separate from both the Markdown projection and
  * the renderer means one definition decides when a dump is a numbered file
- * and when an ordinary multi-line string just happens to contain an arrow.
+ * and when an ordinary multi-line string just happens to contain a number.
  */
 
 export type NumberedCode = {
   /** The captured numbers, verbatim (they may start at an offset). */
   readonly numbers: readonly string[];
-  /** The source lines with their `N→` prefixes removed. */
+  /** The source lines with their `N→` / `N:` prefixes removed. */
   readonly lines: readonly string[];
 };
 
-const NUMBERED_LINE = /^\s*(\d{1,7})→(.*)$/;
+// Colon prefixes need a following space (`294: text`) so a timestamp like
+// `1:30` is not mistaken for a source line; arrow prefixes keep their original
+// spelling and may be glued straight to the code.
+const NUMBERED_LINE = /^\s*(\d{1,7})(?:→|:\s)(.*)$/;
+
+/** The `Read file …` header some hosts put above a numbered dump. */
+const READ_FILE_HEADER = /^(?:Read file|File)\s+(.+?)(?:,\s*lines?\s*\d+.*)?$/i;
+
+/** Recover the addressed path from the dump header when no field carries it. */
+export function filePathFromNumberedDump(text: string): string | null {
+  const first = text.replace(/\r\n/g, "\n").split("\n")[0]?.trim() ?? "";
+  const match = READ_FILE_HEADER.exec(first);
+  return match ? match[1].trim() : null;
+}
 
 /**
  * A text is a numbered dump when the overwhelming majority of its lines carry
- * the `N→` prefix. Requiring both two lines and an 80% majority keeps a prose
- * paragraph with one `1→step` note from turning into a code gutter, while a
- * file read that ends with a blank `  9→` line still parses.
+ * the `N→` / `N:` prefix. Requiring both two lines and an 80% majority keeps a
+ * prose paragraph with one `1: step` note from turning into a code gutter,
+ * while a file read that ends with a blank `  9:` line still parses.
  */
 export function parseNumberedCode(text: string): NumberedCode | null {
   if (typeof text !== "string") {
@@ -49,7 +63,12 @@ export function parseNumberedCode(text: string): NumberedCode | null {
       lines.push(line);
     }
   }
-  return numbered >= Math.max(2, Math.ceil(raw.length * 0.8))
+  // A `Read file …` header is metadata, not a source line: counting it in the
+  // denominator rejected short reads like `lines 45-50` where 5 of 6 body
+  // lines are numbered.
+  const headerOffset = READ_FILE_HEADER.test(raw[0]) ? 1 : 0;
+  const counted = Math.max(1, raw.length - headerOffset);
+  return numbered >= Math.max(headerOffset ? 1 : 2, Math.ceil(counted * 0.8))
     ? { numbers, lines }
     : null;
 }
