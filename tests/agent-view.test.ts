@@ -76,7 +76,8 @@ test("keeps every Reasoning event as its own thinking block", () => {
   const thinking = view.steps.filter((step) => step.kind === "thinking");
   assert.equal(thinking.length, 3);
   assert.equal(new Set(thinking.map((step) => step.id)).size, 3);
-  assert.ok(thinking.every((step) => step.kind === "thinking" && step.collapsedByDefault));
+  // Thinking is always rendered in full — there is no per-step collapse state.
+  assert.ok(thinking.every((step) => step.kind === "thinking" && step.text.length > 0));
 });
 
 test("a run with no AgentMessage projects its Stop final message as a reply", () => {

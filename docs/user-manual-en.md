@@ -733,7 +733,8 @@ The inspector provides:
   field) opens in one zoom layer, closed with Esc or by clicking the scrim.
   Each kind carries its own accent (thinking violet,
   reply teal, tool amber, question blue), and every body goes through the same
-  `contentToMarkdown`: code and commands are language-highlighted, ordinary text
+  `contentToMarkdown`: code and commands are language-highlighted (a CSS
+  snippet self-identifies even without a file path), ordinary text
   renders as a Markdown document, with no second parser. A broken prefix keeps
   every step and records a diagnostic instead
   of silently dropping data. Questions reuse the existing read-only preview

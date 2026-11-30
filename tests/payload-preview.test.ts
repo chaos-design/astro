@@ -19,12 +19,23 @@ import {
 } from "../src/lib/payload-preview.ts";
 import { payloadToMarkdown } from "../src/lib/payload-markdown.ts";
 
+test("a captured stylesheet is fenced as css without a file path", () => {
+  const css = ":root { --ink: #fff; }\nbody { color: var(--ink); margin: 0; }";
+  assert.equal(inferCodeLanguage(css), "css");
+  assert.match(contentToMarkdown(css), /^```css\n/);
+  // A universal selector must not be swallowed as a Markdown bullet.
+  assert.match(contentToMarkdown("* { margin: 0; }"), /^```css\n/);
+  assert.equal(inferCodeLanguage("const value = { color: 'red' };"), "typescript");
+});
+
 test("captured text format is validated before the Markdown decision", () => {
   const coloured = "\x1b[31mERROR\x1b[0m: \x1b]0;title\x07build failed";
   assert.equal(normalizeCapturedText(coloured), "ERROR: build failed");
   assert.equal(normalizeCapturedText("a\tline\r\nb\x00\x01"), "a\tline\r\nb");
   assert.equal(looksLikeBinaryText("clean text"), false);
-  assert.equal(looksLikeBinaryText("\ufffd\ufffd\ufffd普通文本"), true);
+  // A single bad byte in a short message is still text, not a binary blob.
+  assert.equal(looksLikeBinaryText(" caf\u00e9 \ufffd ok"), false);
+  assert.equal(looksLikeBinaryText("\ufffd\ufffd\ufffd普通文本 ok"), true);
   // An ANSI prefix no longer hides JSON's structural self-identification.
   assert.match(contentToMarkdown("\x1b[32m{\"ok\":true}\x1b[0m"), /^```json\n/);
   // Undecodable bytes get a styled fence, not raw Markdown mangling.

@@ -36,19 +36,23 @@ export function normalizeCapturedText(text: string): string {
   return text.replace(ANSI_ESCAPE, "").replace(STRAY_CONTROL, "");
 }
 
-/** True when a cleaned text still looks like undecodable binary content. */
+/**
+ * True only when a cleaned text really looks like undecodable binary content.
+ * A lone replacement character in an otherwise readable message is legitimate
+ * captured text, so the test needs *several* of them and a real share of the
+ * body — not a 2% threshold that flipped short messages with one bad byte.
+ */
 export function looksLikeBinaryText(text: string): boolean {
   if (!text) {
     return false;
   }
   let suspicious = 0;
   for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code === 0xfffd) {
+    if ((char.codePointAt(0) ?? 0) === 0xfffd) {
       suspicious += 1;
     }
   }
-  return suspicious / text.length > 0.02;
+  return suspicious >= 3 && suspicious / text.length > 0.05;
 }
 
 const CONTENT_KEYS = [
@@ -769,6 +773,15 @@ function inferStructuralLanguage(body: string): string | null {
   if (/^\s*<\?xml\b/i.test(body) || /^\s*<(?:!doctype|html|head|body|div|span|p|section|template|svg|table|ul|li)\b/i.test(body)) {
     return "xml";
   }
+  // A stylesheet is code even when the capture carries no filename. Without
+  // this, `body { color: red; }` has no keyword evidence and fell into the
+  // unstyled prose branch — the Agent view showed raw CSS.
+  if (
+    /@(?:media|supports|keyframes|import|charset|font-face)\b/.test(body) ||
+    /^\s*(?::root|[.#]?[\w-]+(?:\s*[,>+~]\s*[\w-]+)*|\*)\s*\{[^}]*:[^}]*\}/m.test(body)
+  ) {
+    return "css";
+  }
   return null;
 }
 
@@ -941,7 +954,13 @@ export function contentToMarkdown(
     ) {
       return fenceCode(text.trimEnd(), language);
     }
-    const structural = language === "json" || language === "diff" || language === "xml";
+    // CSS self-identifies like the other structural formats: a universal
+    // selector would otherwise be eaten as a Markdown bullet (`* { … }`).
+    const structural =
+      language === "json" ||
+      language === "diff" ||
+      language === "xml" ||
+      language === "css";
     // A source line with real code punctuation is code even when a JSDoc bullet
     // or a subscript like `items[0](ctx)` looks document-shaped. The prose
     // guard keeps a Markdown plan that merely sketches `export type …` intact.

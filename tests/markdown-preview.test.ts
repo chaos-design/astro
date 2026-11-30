@@ -128,6 +128,9 @@ test("the registered language set covers the file types a trace carries", () => 
     // whereas the unregistered fallback would be a single bare text node.
     assert.match(render.html, /<span class="hljs-/);
   }
+  const css = renderMarkdownPreview("```css\nbody { color: red; }\n```");
+  assert.match(css.html, /<span class="hljs-selector-tag">body<\/span>/);
+  assert.match(css.html, /<span class="hljs-attribute">color<\/span>/);
 });
 
 test("shell comments and heredoc bodies are not painted as commands", () => {

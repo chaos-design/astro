@@ -262,7 +262,7 @@
     metadata 键
     不进正文（`isPayloadMetaKey`，容器键 `tool_input`/`toolResponse` 除外，
     它们递归展开），字段名标签不打印，字符串值按推断语言围栏高亮
-    （`inferCodeLanguage` / `fenceCode`：json / diff / xml / typescript /
+    （`inferCodeLanguage` / `fenceCode`：json / diff / xml / css / typescript /
     python / bash；弱信号必须另有代码标点或多行才围栏，单行 shell 命令靠
     命令动词 + 普通参数（`pnpm build` / `git status` / `npm run build`）也算
      单行 shell 证据，只要该行不是在叙述命令；`items[0](ctx)` 的下标不再被当成
@@ -272,7 +272,7 @@
     链接、围栏、表格）的文本是文档，整体按文档渲染（文档内部自带的围栏代码
     仍高亮、宽代码块与宽表格在块内横向滚动），绝不因其中一行像代码
     （计划里勾勒的 `export type …`）而把整篇变成横向滚动的等宽墙；
-    json / diff / xml 自识别、无条件围栏，shell / Python 里 `#` 是注释、
+    json / diff / xml / css 自识别、无条件围栏，shell / Python 里 `#` 是注释、
     不算文档证据）；多元素数组的记录字段也走同一处 `contentToMarkdown` / `FoldableMarkdown`，
      命令与嵌套对象保留围栏、长文本保留展开按钮，不再用 `String(value)` 压成标签堆砌；
     仍无内容才回退为高亮 JSON（`payload-preview.ts` 的

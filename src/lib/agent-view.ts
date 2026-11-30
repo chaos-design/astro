@@ -97,7 +97,6 @@ export interface ThinkingStep extends AgentStepBase {
   readonly kind: "thinking";
   readonly text: string;
   readonly source: "reasoning" | "snapshot";
-  readonly collapsedByDefault: true;
 }
 
 export interface ReplyStep extends AgentStepBase {
@@ -490,7 +489,6 @@ export function buildAgentView(
           kind: "thinking",
           text: getEventSummary(event),
           source: "reasoning",
-          collapsedByDefault: true,
         },
       });
       return;

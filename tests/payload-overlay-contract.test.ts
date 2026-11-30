@@ -1485,7 +1485,8 @@ test("captured images zoom through one shared layer with a flat scrim", () => {
     "utf8",
   );
   assert.match(imageZoom, /export function ImageZoomDialog/);
-  assert.match(imageZoom, /DialogPrimitive\.Overlay className="image-zoom__overlay"/);
+  assert.match(imageZoom, /DialogPrimitive\.Overlay[\s\S]*?onPointerDown=\{\(\) => onOpenChange\(false\)\}/);
+  assert.match(imageZoom, /event\.target === event\.currentTarget/);
   assert.match(imageZoom, /export function useMarkdownImageZoom/);
   assert.match(imageZoom, /closest\("img"\)/);
   assert.match(markdownView, /onClick=\{zoom\.onClick\}/);

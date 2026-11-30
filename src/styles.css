@@ -6227,7 +6227,7 @@ pre,
 /* Fenced code is highlighted by highlight.js in the markdown pipeline. Only
    token colours are set here — the code surface keeps the panel's own
    background in both themes, and the overlay reuses `.markdown-preview`.
-   The map covers every token class the registered grammars (bash / diff /
+   The map covers every token class the registered grammars (bash / css / diff /
    json / markdown / python / ts / xml / yaml) emit: control keywords violet,
    captured strings teal, constants amber, names and keys — functions, tag
    names, json/yaml keys, variables — the dedicated `--code-accent`, and

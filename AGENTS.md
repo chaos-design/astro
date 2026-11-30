@@ -1262,7 +1262,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   metadata keys stay out (they are labelled in the related-data pane),
   field-name headings are not printed, and a string value is fenced with its
   inferred language (`inferCodeLanguage` / `fenceCode` — json / diff / xml /
-  typescript / python / bash; a wrong guess colours prose into noise, so weak
+  css / typescript / python / bash; a wrong guess colours prose into noise, so weak
   signals additionally require code punctuation or a multi-line body — a
   single-line shell command also qualifies through a command verb with plain
   arguments (`pnpm build`, `git status`, `npm run build`) as long as the line
@@ -1281,7 +1281,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   and renders as one — its own fenced code highlighted, wide code blocks and
   tables scrolling inside their block — never wholesale-fenced into a
   horizontally scrolling monospace wall because one line inside looks like
-  code (an `export type …` sketch inside an agent's plan); json / diff / xml
+  code (an `export type …` sketch inside an agent's plan); json / diff / xml / css
   self-identify and fence unconditionally, and `#` lines are comments in
   shell / Python, never document evidence there. The
   related-data pane lists **every captured field** via `collectPayloadFields`

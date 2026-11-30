@@ -23,10 +23,21 @@ export function ImageZoomDialog({
   return (
     <DialogPrimitive.Root onOpenChange={onOpenChange} open={target !== null}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="image-zoom__overlay" />
+        <DialogPrimitive.Overlay
+          className="image-zoom__overlay"
+          onPointerDown={() => onOpenChange(false)}
+        />
         <DialogPrimitive.Content
           aria-label={target?.alt || "放大图片"}
           className="image-zoom__content"
+          // The content covers the viewport to center the image, so a click on
+          // the empty area is *inside* the content, not an outside dismiss.
+          // Close explicitly when the pointer lands on the content itself.
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget) {
+              onOpenChange(false);
+            }
+          }}
         >
           <DialogPrimitive.Title className="sr-only">放大图片</DialogPrimitive.Title>
           {target ? (
