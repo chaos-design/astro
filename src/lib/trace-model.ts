@@ -2040,7 +2040,14 @@ function buildFlowView(entries: readonly FlowEntry[]): TraceFlow {
     };
     const edge = view.edges[index - 1];
     if (edge) {
-      edge.animated = view.nodes[index].data.status === "running";
+      // Replace the edge rather than mutating it: `buildFlowView` hands out
+      // `edges.slice()`, so an in-place write here would let an earlier
+      // result observe a pair that closed in a later batch. A fresh object
+      // keeps every handed-out snapshot frozen at the moment it was built.
+      const animated = view.nodes[index].data.status === "running";
+      if (edge.animated !== animated) {
+        view.edges[index - 1] = { ...edge, animated };
+      }
     }
   }
   for (let index = previous.length; index < entries.length; index += 1) {

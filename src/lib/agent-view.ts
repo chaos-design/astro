@@ -260,6 +260,7 @@ interface Placement {
 type CachedBase = {
   platformId: string;
   index: number;
+  turn: number;
   durationMs: number | null;
   base: AgentStepBase;
 };
@@ -376,12 +377,19 @@ export function buildAgentView(
 
   const base = (event: TraceEvent): AgentStepBase => {
     const index = indexById.get(event.id) ?? 0;
+    // Turn numbering is derived from the *whole* array: a batch that starts
+    // carrying turn identities flips `buildTraceTurnIndex` from its structural
+    // fallback to authoritative numbering, renumbering events whose index and
+    // paired span did not change. Keep it in the validation key so a cached
+    // step can never show the previous index's turn.
+    const turn = turnByEventId.get(event.id) ?? 1;
     const durationMs = pairDurations.get(event.id) ?? null;
     const cached = baseCache.get(event);
     if (
       cached &&
       cached.platformId === platformId &&
       cached.index === index &&
+      cached.turn === turn &&
       cached.durationMs === durationMs
     ) {
       return cached.base;
@@ -391,7 +399,7 @@ export function buildAgentView(
       eventId: event.id,
       atomId: getAtomIdForEvent(event, platformId),
       sequence: formatLogSequence(index + 1),
-      turn: turnByEventId.get(event.id) ?? 1,
+      turn,
       capturedAt: event.capturedAt,
       tone: eventMeta[event.eventName]?.tone ?? "unknown",
       // The same paired span the LOG badge and the rail tooltip read: keys
@@ -401,7 +409,7 @@ export function buildAgentView(
       status: stepStatus(event),
       subagent: getSubagentAttribution(event),
     };
-    baseCache.set(event, { platformId, index, durationMs, base: value });
+    baseCache.set(event, { platformId, index, turn, durationMs, base: value });
     return value;
   };
 

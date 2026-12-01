@@ -738,8 +738,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   normalized-candidate walk. The other immutable-event helpers do the same:
   `getSubagentAttribution`, `getToolCallCommand` and `getToolCallInputs` cache
   by event (and by event+start event for a paired lookup), and `buildAgentView`
-  validates a cached step base against its LOG index and paired duration
-  before reusing it. The 20k-event benchmark's agent-view phase drops from
+  validates a cached step base against its LOG index, derived turn and paired
+  duration before reusing it (turn can change without index or span when a
+  batch newly carries turn identities and flips the whole index to the
+  authoritative path). The 20k-event benchmark's agent-view phase drops from
   ~142ms to ~80ms per 100-event batch with those caches. Rail rows also use
   `content-visibility: auto` with `contain-intrinsic-size: auto 46px`, so
   off-screen rows in a long run skip layout and paint without scroll jitter.

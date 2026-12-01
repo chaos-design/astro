@@ -1428,3 +1428,23 @@ test("the session title falls back to the workspace when no prompt has input", (
   assert.equal(getSessionTitle(events), "astro-workspace");
   assert.equal(buildSessions(events)[0].title, "astro-workspace");
 });
+
+test("closing a pair does not mutate edges handed out by an earlier flow result", () => {
+  const events = createDemoEvents(Date.parse("2026-11-23T10:00:00.000Z"));
+  // At index 16 the tool-test pair closes; before it the start is still running
+  // and its incoming edge is animated.
+  const open = buildFlow(events.slice(0, 16));
+  const frozen = open.edges.map((edge) => ({
+    ...edge,
+    style: { ...edge.style },
+  }));
+  const animatedCount = frozen.filter((edge) => edge.animated).length;
+  assert.ok(animatedCount > 0, "the open pair's incoming edge should animate");
+
+  buildFlow(events.slice(0, 17));
+  assert.deepEqual(
+    open.edges,
+    frozen,
+    "a later pair close must not rewrite an earlier result's edges",
+  );
+});

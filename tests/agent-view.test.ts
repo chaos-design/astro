@@ -416,3 +416,34 @@ test("a subagent reply does not suppress the main agent's Stop reply", () => {
     "the main agent's final text still projects as a reply",
   );
 });
+
+test("a cached step rebuilds its turn when the index switches to authoritative numbering", () => {
+  const original = createDemoEvents(NOW);
+  // A batch with no turn identity falls back to structural turn inference.
+  const reasoning = original
+    .filter((event) => event.eventName === "Reasoning")
+    .slice(0, 2)
+    .map((event) => ({
+      ...event,
+      turnId: null,
+      payload: { ...event.payload, turn: undefined, iteration: undefined },
+    }));
+  assert.equal(reasoning.length, 2);
+
+  const before = buildAgentView(reasoning, "chatgpt");
+  const stamped = {
+    ...original.find((event) => event.eventName === "UserPromptSubmit")!,
+    id: "stamped-turn",
+    turnId: "9",
+  } as TraceEvent;
+  // The same event objects now sit in a batch that carries a turn identity,
+  // so buildTraceTurnIndex takes the authoritative path and renumbers them.
+  const after = buildAgentView([...reasoning, stamped], "chatgpt");
+
+  const stepIn = (view: ReturnType<typeof buildAgentView>, eventId: string) =>
+    view.steps.find((step) => step.eventId === eventId);
+  const beforeTurn = stepIn(before, reasoning[0].id)?.turn;
+  const afterTurn = stepIn(after, reasoning[0].id)?.turn;
+  assert.equal(beforeTurn, 1);
+  assert.equal(afterTurn, 9, "the cached step must not keep the structural turn");
+});
