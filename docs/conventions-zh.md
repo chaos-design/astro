@@ -105,7 +105,14 @@
     标题按 em 缩放
     （h2 带下划线），行内代码 0.92em 不撑行高，表格塌陷边框 + 表头底色 +
     偶数行斑马纹，引用块紫边 + 底色。检查器的 Input/Output/Raw 与全局浮层共用这两个
-    单一来源，浮层组件 `src/components/payload-overlay.tsx` 只负责展示，并用同一个
+    单一来源。CAPTURED PAYLOAD 是左栏常驻区（与 RUN HISTORY 上下各 50%、各自独立
+    滚动），其单一投影是纯函数 `buildPayloadDocument`（`src/lib/payload-document.ts`）
+    产出的 `PayloadDocument`（atoms / agentView / 事件索引 / 行优先载荷解析 / 提问绑定）；
+    常驻面板与放大浮层共用同一渲染 `src/components/payload-surface.tsx`（`PayloadSurface`，
+    `docked` / `dialog` 两壳）与同一视图态 `payloadViewMode`（App 层单点，持久化键
+    `ASTROX_PAYLOAD_VIEW`，默认 `agent`，两壳双向同步、不再有第二份 `viewMode`）；
+    `src/components/payload-overlay.tsx` 退化为薄 Dialog 包装（只负责 Radix 弹窗与无障碍
+    标题，内部渲染 `PayloadSurface mode="dialog"`，不再持有 viewMode state）。用同一个
     切换提供 `Agent`（默认：把同一事件序列投影为思考块、合并后的回复、工具结果与提问）、
     `Preview`（渲染后的 Markdown：标题、GFM 任务列表、高亮代码、问题/选项/答案）
     与 `Code`（未加工的原始 JSON）三种形态，不再另写一份转换或消毒逻辑；

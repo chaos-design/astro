@@ -77,8 +77,8 @@ import { PairLinkMarker } from "./components/pair-link-marker";
 import {
   PayloadOverlay,
   preparePreview,
-  type PayloadOverlayAtom,
 } from "./components/payload-overlay";
+import { CapturedPayloadPanel } from "./components/captured-payload-panel";
 import { MarkdownView } from "./components/markdown-view";
 import { RepositoryLink } from "./components/repo-link";
 import { RuntimeCanvas } from "./components/runtime-canvas";
@@ -156,6 +156,7 @@ import {
   retiredStorageKeys,
   resolvePerfHudInitial,
   resolveRetentionPreference,
+  resolvePayloadViewMode,
   isDemoGateOpen,
   shouldShowDemo,
   storageKeys,
@@ -165,6 +166,7 @@ import {
   type ChimeStyleId,
   type HistoryRangeId,
   type MaxSyncId,
+  type PayloadViewMode,
   type QuestionPanelMode,
   type RetentionPreference,
   type Theme,
@@ -233,6 +235,12 @@ import {
   type DurationHeat,
 } from "./lib/duration-label";
 import { buildAgentView, type AgentView } from "./lib/agent-view";
+import {
+  buildPayloadAtoms,
+  buildPayloadDocument,
+  resolvePayloadScope,
+  type PayloadDocument,
+} from "./lib/payload-document";
 import {
   OTHERS_AGENT_ID,
   canLoadMoreRunHistory,
@@ -427,13 +435,25 @@ const EMPTY_AGENT_VIEW: AgentView = {
   diagnostics: [],
 };
 /**
- * The message chain while the overlay is closed — the same frozen-empty idea
- * as `EMPTY_AGENT_VIEW`: the chain derivation is gated on the open dialog, and
- * the stable empty reference keeps the closed dialog's props unchanged.
+ * The CAPTURED PAYLOAD document while the left column is collapsed — the same
+ * frozen-empty idea as `EMPTY_AGENT_VIEW`: the chain projection is gated on
+ * `historyOpen`, and the stable empty reference keeps the closed panel's props
+ * unchanged without re-deriving the run.
  */
-const EMPTY_OVERLAY_ATOMS: PayloadOverlayAtom[] = [];
-/** The closed dialog's row lookup: one frozen empty map, same idea as above. */
-const EMPTY_OVERLAY_EVENT_BY_ID = new Map<string, TraceEvent>();
+const EMPTY_PAYLOAD_DOCUMENT: PayloadDocument = buildPayloadDocument({
+  key: "",
+  label: "CAPTURED PAYLOAD",
+  platform: "claude",
+  events: EMPTY_EVENTS,
+  nodes: [],
+  questionAtomIds: new Set(),
+  questionBinding: null,
+  questionEventId: null,
+  runningEventId: "",
+  searchEvent: () => false,
+  atoms: [],
+  agentView: EMPTY_AGENT_VIEW,
+});
 /**
  * Minimum horizontal slot per node in the trajectory lane overview. Below
  * roughly this width the segments stop being distinguishable (and clickable),
@@ -3421,13 +3441,14 @@ function InspectorOverview({
 
 function TraceInspector({
   activeTab,
-  agentView,
   atom,
   event,
   index,
   node,
   onActiveTabChange,
-  overlayAtoms,
+  payloadDocument,
+  payloadViewMode,
+  onPayloadViewModeChange,
   overlaySelectedEventId,
   overlayRunningEventId,
   overlayFollowing,
@@ -3437,13 +3458,9 @@ function TraceInspector({
   overlayAgentRunState,
   apiBase,
   messageStepper,
-  overlayAgentPlatform,
-  overlaySearchEvent,
   onOverlayFollowingChange,
   onOverlayReturnToBottom,
   onOverlaySelectEvent,
-  overlayPayloadForAtom,
-  overlayVariantForAtom,
   overlayQuestionEventId,
   matchedQuestion,
   answerDrafts,
@@ -3459,15 +3476,19 @@ function TraceInspector({
   onOverlayOpenChange,
 }: {
   activeTab: string;
-  /** Same events as the overlay rail, projected as the Agent artifacts. */
-  agentView: AgentView;
+  /**
+   * The single CAPTURED PAYLOAD projection the enlarged dialog reads — the
+   * same document the docked panel consumes, so the two never disagree.
+   */
+  payloadDocument: PayloadDocument;
+  /** The Agent / Preview / Code reading, shared by both surfaces (App-level). */
+  payloadViewMode: PayloadViewMode;
+  onPayloadViewModeChange: (mode: PayloadViewMode) => void;
   atom: HarnessNodeData | null;
   event: TraceEvent | null;
   index: number;
   node: TraceNodeType | null;
   onActiveTabChange: (tab: string) => void;
-  /** The run's message chain (LOG-standard rows) for the overlay's left rail. */
-  overlayAtoms: PayloadOverlayAtom[];
   /** The console's selected event — the rail highlights and previews it. */
   overlaySelectedEventId: string;
   /** The event the LOG marks as executing (its START row), for the rail marker. */
@@ -3501,15 +3522,9 @@ function TraceInspector({
   } | null;
   /** Whether the selected message is executing — drives the Agent view's loading / scroll control. */
   overlayAgentRunExecuting: boolean;
-  /** The agent that produced the run, for the dialog header's brand mark. */
-  overlayAgentPlatform?: PlatformId;
-  /** Deep payload match for the rail's search (shared per-event haystacks). */
-  overlaySearchEvent: (eventId: string, needle: string) => boolean;
   onOverlayFollowingChange: (following: boolean) => void;
   onOverlayReturnToBottom: () => void;
   onOverlaySelectEvent: (atomId: string, eventId: string) => void;
-  overlayPayloadForAtom: (atomId: string, eventId?: string) => unknown;
-  overlayVariantForAtom: (atomId: string, eventId?: string) => "default" | "question";
   /** The question that matches the current view, for the Agent view's form. */
   overlayQuestionEventId: string | null;
   matchedQuestion: MatchedQuestionInteraction | null;
@@ -3802,30 +3817,21 @@ function TraceInspector({
         </div>
       </Tabs>
       <PayloadOverlay
-        atoms={overlayAtoms}
-        agentView={agentView}
         agentRunDurationMs={overlayAgentRunDurationMs}
         agentRunExecuting={overlayAgentRunExecuting}
         agentRunState={overlayAgentRunState}
         apiBase={apiBase}
-        messageStepper={messageStepper}
-        platform={overlayAgentPlatform}
-        cacheScope={activeTab}
+        document={payloadDocument}
         followAvailable={overlayFollowAvailable}
         following={overlayFollowing}
         label={`事件载荷检视 · ${activeTab === "input" ? "输入载荷" : activeTab === "output" ? "输出载荷" : "原始数据"}`}
+        messageStepper={messageStepper}
         onFollowingChange={onOverlayFollowingChange}
         onOpenChange={onOverlayOpenChange}
         onReturnToBottom={onOverlayReturnToBottom}
         onSelectAtom={onOverlaySelectEvent}
         open={overlayOpen}
-        payloadForAtom={overlayPayloadForAtom}
-        questionBinding={questionBinding}
-        questionEventId={overlayQuestionEventId}
-        variantForAtom={overlayVariantForAtom}
-        runningEventId={overlayRunningEventId}
-        searchEvent={overlaySearchEvent}
-        selectedEventId={overlaySelectedEventId}
+        onViewModeChange={onPayloadViewModeChange}
         payload={
           activeTab === "input" && questionEvent
             ? questionEvent.payload
@@ -3835,7 +3841,10 @@ function TraceInspector({
                 ? payloadByTab[activeTab]
                 : null
         }
+        scope={resolvePayloadScope(activeTab)}
+        selectedEventId={overlaySelectedEventId}
         variant={activeTab === "input" && questionEvent ? "question" : "default"}
+        viewMode={payloadViewMode}
       />
     </section>
   );
@@ -5630,6 +5639,13 @@ export default function App() {
   // message is selected, letting a reader jump from the transport bar to the
   // full inspector without first clicking into the inspector header.
   const [overlayOpen, setOverlayOpen] = useState(false);
+  // CAPTURED PAYLOAD's Agent / Preview / Code reading. A browser preference
+  // shared by the docked panel and the enlarged dialog: it persists across
+  // reloads so neither surface can reopen in a different view, and an invalid
+  // stored value falls back to the default without a legacy key to migrate.
+  const [payloadViewMode, setPayloadViewMode] = useState<PayloadViewMode>(
+    () => resolvePayloadViewMode(window.localStorage),
+  );
   // The canvas view and the runtime-atom filter are user preferences, not
   // session state: both survive a reload through localStorage so the studio
   // reopens the way it was left.
@@ -6242,6 +6258,28 @@ export default function App() {
       consoleOpen,
     );
   }, [consoleOpen]);
+
+  useEffect(() => {
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.payloadViewMode,
+      payloadViewMode,
+    );
+  }, [payloadViewMode]);
+
+  // When the enlarged dialog closes, return focus to the docked panel's expand
+  // control so the reader lands back where the reading started. Only on the
+  // open→close transition, never on first paint.
+  const wasOverlayOpenRef = useRef(false);
+  useEffect(() => {
+    const wasOpen = wasOverlayOpenRef.current;
+    wasOverlayOpenRef.current = overlayOpen;
+    if (wasOpen && !overlayOpen) {
+      document
+        .querySelector<HTMLButtonElement>(".captured-payload__expand")
+        ?.focus();
+    }
+  }, [overlayOpen]);
 
   // First committed app frame: navigation start → here, exposed through
   // window.__astroPerf as the first-screen metric.
@@ -7089,19 +7127,11 @@ export default function App() {
   const latestPromptRun = activePromptRuns.at(-1);
   const activeEvents =
     activePromptRun?.events ?? activeSession?.events ?? EMPTY_EVENTS;
-  // The Agent view is a pure projection of the same events the overlay rail
-  // uses. Memoize it so a once-per-second `now` tick never rebuilds the steps —
-  // and only build it while the overlay is open: the projection walks every
-  // event of the run (turn index, pair spans, steps), which is the single most
-  // expensive derivation per streaming batch, and the dialog mounts nothing
-  // while closed. Opening the overlay derives it once, on that render.
-  const overlayAgentView = useMemo(
-    () =>
-      overlayOpen
-        ? buildAgentView(activeEvents, platformId)
-        : EMPTY_AGENT_VIEW,
-    [activeEvents, overlayOpen, platformId],
-  );
+  // The Agent view is a pure projection of the same events the CAPTURED PAYLOAD
+  // chain uses. It is built once inside the single `payloadDocument` projection
+  // (below), gated on the left column being open — not on the enlarged dialog —
+  // so the docked panel and the dialog share one chain. The per-second `now`
+  // tick stays out of that memo's deps, so a live run never rebuilds the steps.
   const activeDisplayState = activePromptRun
     ? getRunDisplayState(
         activePromptRun,
@@ -7147,10 +7177,6 @@ export default function App() {
         detail: overlayAgentTerminal?.detail ?? null,
       }
     : null;
-  // The dialog header carries the producing agent's brand; the recorder's
-  // client version is deliberately not shown — it belongs to the envelope,
-  // not to the captured event.
-  const overlayAgentPlatform = platformId;
   // Clicking any executing run opens Live: follow mode is allowed while the
   // ACTIVE run executes, not only for the newest session in the window.
   const promptExecuting = isPromptExecuting(
@@ -7383,64 +7409,11 @@ export default function App() {
     () => activeEvents.findIndex((event) => event.id === selectedEventId),
     [activeEvents, selectedEventId],
   );
-  // The payload overlay's left rail is the run's message chain in the LOG's
-  // own data standard: every event of the run the LOG renders, with the same
-  // `buildLogEntries` result the LOG row prints — sequence number, TYPE badge,
-  // turn, pair duration and pair link — plus the harness atom id the event
-  // commits to. It is a view of this one selection, never a second one:
-  // picking a row lands on the same state the LOG's own select handler writes.
-  // Store only display fields here so the overlay needs no knowledge of
-  // TraceEvent / HarnessNodeData. (The LOG computes the same builder inside
-  // AtomicLog; two O(n) passes per batch keep both readers on one definition
-  // without widening the LOG's contract.) Both passes are **gated on the open
-  // dialog** like `overlayAgentView` above: while the overlay is closed no
-  // consumer reads the chain, and a 20k-event run paid the walks on every
-  // batch anyway.
-  const overlayAtoms = useMemo<PayloadOverlayAtom[]>(
-    () =>
-      overlayOpen
-        ? buildLogEntries(activeEvents, platformId).map(
-            ({ event, index, atomType, pairDuration, pairLink, turn }) => {
-              const durationLabel =
-                pairDuration === null ? null : formatDurationMs(pairDuration);
-              return {
-                id: event.id,
-                atomId: getAtomIdForEvent(event, platformId),
-                index: index + 1,
-                key: getTraceEventKey(event),
-                eventName: event.eventName,
-                status: event.status || "complete",
-                sequence: formatLogSequence(index + 1),
-                turn,
-                timestamp: event.capturedAt,
-                dateLabel: formatDate(event.capturedAt),
-                clockLabel: formatClock(event.capturedAt),
-                action: getEventAction(event),
-                summary: getEventSummary(event),
-                // The TYPE badge reads the primary atom's label *and tone* —
-                // the same atom the canvas colours — so the badge and the
-                // highlighted node on the canvas agree at a glance.
-                type: atomType?.label ?? "",
-                typeTone: atomType?.tone ?? "unknown",
-                tone: eventMeta[event.eventName]?.tone || "unknown",
-                pairDuration,
-                durationLabel,
-                durationHeat:
-                  pairDuration === null ? null : durationHeatClass(pairDuration),
-                pairLink,
-              };
-            },
-          )
-        : EMPTY_OVERLAY_ATOMS,
-    [activeEvents, overlayOpen, platformId],
-  );
-  // Resolve any overlay row's payload for the active tab without rebuilding
-  // the inspector's whole tab model. The dialog caches each prepared preview
-  // by event id, so switching rows in its rail is a lookup, not a re-render of
-  // this tree — the source of the old switch lag. A stable Set of question
-  // atom ids keeps the question variant scoped to the atom that is actually
-  // being previewed; a row whose own event carries the question display key
-  // (or a plan) previews as a question even when its atom aggregates more.
+  // The stable set of question atoms: the CAPTURED PAYLOAD document scopes the
+  // question variant to the atom actually being previewed — a row whose own
+  // event carries the question display key (or a plan) previews as a question
+  // even when its atom aggregates more. The atom chain and the Agent view are
+  // built once inside the single `payloadDocument` projection below.
   const questionAtomIds = useMemo(
     () =>
       new Set(
@@ -7449,82 +7422,6 @@ export default function App() {
           .map((node) => node.id),
       ),
     [harnessFlow.nodes],
-  );
-  // The row-event lookup the dialog's payload resolution needs. Gated on the
-  // open dialog like the other overlay derivations: while it is closed none of
-  // the consumers below is invoked, so building the id→event Map (one entry
-  // per run event, rebuilt per batch) would be pure per-batch waste.
-  const overlayEventById = useMemo(
-    () =>
-      overlayOpen
-        ? new Map(activeEvents.map((event) => [event.id, event]))
-        : EMPTY_OVERLAY_EVENT_BY_ID,
-    [activeEvents, overlayOpen],
-  );
-  const overlayPayloadForAtom = useCallback(
-    (atomId: string, eventId?: string): unknown => {
-      const node = harnessFlow.nodes.find((candidate) => candidate.id === atomId);
-      if (!node) {
-        return null;
-      }
-      // The picked row's own event wins — and it decides the payload, not the
-      // atom's start event. One atom aggregates many events, so resolving
-      // every row from `startEvent` made the pane show the same content (or
-      // the same empty one) no matter which step of the chain was picked.
-      const rowEvent = eventId ? overlayEventById.get(eventId) ?? null : null;
-      const boundEvent = rowEvent ?? node.data.event ?? node.data.startEvent;
-      if (!boundEvent) {
-        return null;
-      }
-      if (inspectorTab === "input") {
-        if (
-          questionAtomIds.has(atomId) ||
-          getTraceEventKey(boundEvent) === "user.question" ||
-          hasPlanContent(boundEvent.payload)
-        ) {
-          return boundEvent.payload;
-        }
-        // A row is what the chain carried at that step: a tool call row reads
-        // its own arguments, a prompt row its own prompt, anything else its
-        // captured payload. The atom start stays only as the last fallback
-        // for a row without one — both through the one shared resolver, so a
-        // row without a tool_input previews its own payload instead of a
-        // `{prompt: undefined, message: null}` shell.
-        if (boundEvent.eventName === "UserPromptSubmit") {
-          return boundEvent.payload;
-        }
-        if (rowEvent) {
-          return resolveInputPayload(boundEvent, node.data.startEvent);
-        }
-        return resolveInputPayload(node.data.startEvent, node.data.startEvent);
-      }
-      if (inspectorTab === "output") {
-        // The step's own result first, then the atom's closed result, then a
-        // real reply / thinking text, then the row payload itself — never a
-        // `{message: null}` stub (a prompt row or a recovered Reasoning has
-        // no response object, and the stub hid the data the row summary
-        // showed). One shared resolver with the inspector tabs.
-        return resolveOutputPayload(boundEvent, node.data.endEvent);
-      }
-      return boundEvent;
-    },
-    [harnessFlow.nodes, inspectorTab, overlayEventById, questionAtomIds],
-  );
-  const overlayVariantForAtom = useCallback(
-    (atomId: string, eventId?: string): "default" | "question" => {
-      if (inspectorTab !== "input") {
-        return "default";
-      }
-      const rowEvent = eventId ? overlayEventById.get(eventId) : null;
-      if (rowEvent) {
-        return getTraceEventKey(rowEvent) === "user.question" ||
-          hasPlanContent(rowEvent.payload)
-          ? "question"
-          : "default";
-      }
-      return questionAtomIds.has(atomId) ? "question" : "default";
-    },
-    [inspectorTab, overlayEventById, questionAtomIds],
   );
   // The question the inspector shows is also the question an answer must be
   // keyed to. Prefer the selected event (a LOG row may be the question itself,
@@ -7637,15 +7534,6 @@ export default function App() {
   // resumes following the moment it produces an event again.
   const overlayFollowing =
     overlayFollowAvailable && selectedAtomId === undefined;
-  // The rail's search matches payload content too, through the shared
-  // per-event haystacks the LOG warms for the same run.
-  const overlaySearchEvent = useCallback(
-    (eventId: string, needle: string) => {
-      const event = overlayEventById.get(eventId);
-      return event ? matchesEventQuery(event, needle) : false;
-    },
-    [overlayEventById],
-  );
   // After a refresh the SSE interaction frames are gone (the service never
   // replays them), so `interactions.requests` is empty and the waiting
   // question would read as read-only. Recover the *original* request from the
@@ -7752,6 +7640,96 @@ export default function App() {
     }, INTERACTION_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [activeInteraction, interactions]);
+
+  // CAPTURED PAYLOAD's live answer binding, built once at the app level so the
+  // docked panel and the enlarged dialog answer through the *same* rule: it is
+  // the open (or just-settled) request, only when it matches the current view
+  // and is actionable. This mirrors the inspector's own question surface — the
+  // two must never diverge about which question is answerable.
+  const payloadQuestionBinding = useMemo<QuestionAnswerBinding | null>(() => {
+    const draft =
+      matchedQuestionInteraction?.draft ??
+      (settlingMatchesView ? settlingInteraction : null);
+    if (!draft) {
+      return null;
+    }
+    return {
+      questions: draft.request.questions,
+      drafts: questionAnswerDrafts,
+      onDraftChange: (question, text) =>
+        setQuestionAnswerDrafts((current) => ({
+          ...current,
+          [question]: text,
+        })),
+      onSend: (answers) => {
+        if (matchedQuestionInteraction) {
+          handleQuestionAnswer(matchedQuestionInteraction, answers);
+        }
+      },
+      onCancel: () => handleInteractionCancel(draft.request.requestId),
+      pending: Boolean(draft.pending),
+      readOnly:
+        !questionActionable ||
+        Boolean(draft.result) ||
+        Boolean(draft.lockedBy && draft.lockedBy !== consoleDeviceId),
+      result: draft.result,
+    };
+  }, [
+    matchedQuestionInteraction,
+    settlingMatchesView,
+    settlingInteraction,
+    questionAnswerDrafts,
+    questionActionable,
+    handleQuestionAnswer,
+    handleInteractionCancel,
+  ]);
+  // The single CAPTURED PAYLOAD projection: one atom chain (the LOG's own
+  // rows), one Agent view, one event index, one payload resolver and one
+  // question binding. Gated on the left column being open — not on the
+  // enlarged dialog — so the docked panel and the dialog share it; the
+  // per-second `now` clock is a separate surface prop, so a live run never
+  // rebuilds the chain.
+  const payloadDocument = useMemo<PayloadDocument>(() => {
+    if (!historyOpen) {
+      return EMPTY_PAYLOAD_DOCUMENT;
+    }
+    const eventById = new Map(activeEvents.map((event) => [event.id, event]));
+    return buildPayloadDocument({
+      key: activePromptRun?.key || activeSession?.key || "",
+      label: "CAPTURED PAYLOAD",
+      platform: platformId,
+      events: activeEvents,
+      nodes: harnessFlow.nodes,
+      questionAtomIds,
+      questionBinding: payloadQuestionBinding,
+      questionEventId: inspectedQuestionEvent?.id ?? null,
+      runningEventId: executingLive && pendingEvent ? pendingEvent.id : "",
+      searchEvent: (eventId, needle) => {
+        const event = eventById.get(eventId);
+        return event ? matchesEventQuery(event, needle) : false;
+      },
+      atoms: buildPayloadAtoms(
+        buildLogEntries(activeEvents, platformId),
+        platformId,
+        formatDate,
+        formatClock,
+        getEventAction,
+      ),
+      agentView: buildAgentView(activeEvents, platformId),
+    });
+  }, [
+    historyOpen,
+    activeEvents,
+    activePromptRun,
+    activeSession,
+    platformId,
+    harnessFlow,
+    questionAtomIds,
+    payloadQuestionBinding,
+    inspectedQuestionEvent,
+    executingLive,
+    pendingEvent,
+  ]);
 
   useEffect(() => {
     if (!animatingFlow || !activeExecutionAtomId) {
@@ -8829,26 +8807,54 @@ export default function App() {
             side="left"
           />
           {historyOpen ? (
-            <RunHistory
-              sessions={visibleSessions}
-              activeKey={activeSession?.key || ""}
-              activePromptRunKey={activePromptRun?.key || ""}
-              demoError={demoError}
-              gitInfo={gitInfo}
-              isDemo={isDemo}
-              liveFilter={liveFilter}
-              liveKeys={liveSessionKeys}
-              now={now}
-              promptRunsBySession={promptRunsBySession}
-              canLoadMore={canLoadMoreHistory}
-              initialLoading={!eventsLoaded && !isDemo}
-              onLoadMore={handleLoadMoreRunHistory}
-              onReloadLatest={handleReloadLatestEvents}
-              onToggleLiveFilter={() => setLiveFilter((current) => !current)}
-              rangeLabel={historyRangeLabel}
-              reloading={reloadingEvents}
-              onSelect={selectSession}
-            />
+            <>
+              <div className="history-pane">
+                <RunHistory
+                  sessions={visibleSessions}
+                  activeKey={activeSession?.key || ""}
+                  activePromptRunKey={activePromptRun?.key || ""}
+                  demoError={demoError}
+                  gitInfo={gitInfo}
+                  isDemo={isDemo}
+                  liveFilter={liveFilter}
+                  liveKeys={liveSessionKeys}
+                  now={now}
+                  promptRunsBySession={promptRunsBySession}
+                  canLoadMore={canLoadMoreHistory}
+                  initialLoading={!eventsLoaded && !isDemo}
+                  onLoadMore={handleLoadMoreRunHistory}
+                  onReloadLatest={handleReloadLatestEvents}
+                  onToggleLiveFilter={() => setLiveFilter((current) => !current)}
+                  rangeLabel={historyRangeLabel}
+                  reloading={reloadingEvents}
+                  onSelect={selectSession}
+                />
+              </div>
+              <div className="history-pane">
+                <CapturedPayloadPanel
+                  agentRunDurationMs={overlayAgentRunDurationMs}
+                  agentRunExecuting={executingLive}
+                  agentRunState={overlayAgentRunState}
+                  apiBase={apiBase}
+                  document={payloadDocument}
+                  followAvailable={overlayFollowAvailable}
+                  following={overlayFollowing}
+                  loading={!eventsLoaded && !isDemo}
+                  messageStepper={{
+                    activeKey: activePromptRun?.key || "",
+                    onStep: stepPromptRun,
+                    runs: activePromptRuns,
+                  }}
+                  onExpand={() => setOverlayOpen(true)}
+                  onFollowingChange={handleOverlayFollowingChange}
+                  onSelectAtom={handleOverlaySelectEvent}
+                  onReturnToBottom={handleOverlayReturnToBottom}
+                  selectedEventId={selectedEventId || ""}
+                  viewMode={payloadViewMode}
+                  onViewModeChange={setPayloadViewMode}
+                />
+              </div>
+            </>
           ) : (
             <span className="panel-rail-label">RUNS</span>
           )}
@@ -9095,7 +9101,9 @@ export default function App() {
               <TraceInspector
                 activeTab={inspectorTab}
                 apiBase={apiBase}
-                agentView={overlayAgentView}
+                payloadDocument={payloadDocument}
+                payloadViewMode={payloadViewMode}
+                onPayloadViewModeChange={setPayloadViewMode}
                 node={selectedNode}
                 event={selectedEvent}
                 atom={selectedAtom}
@@ -9106,7 +9114,6 @@ export default function App() {
                   onStep: stepPromptRun,
                   runs: activePromptRuns,
                 }}
-                overlayAtoms={overlayAtoms}
                 overlaySelectedEventId={selectedEventId || ""}
                 overlayRunningEventId={
                   executingLive && pendingEvent ? pendingEvent.id : ""
@@ -9115,13 +9122,9 @@ export default function App() {
                 overlayFollowAvailable={overlayFollowAvailable}
                 overlayAgentRunDurationMs={overlayAgentRunDurationMs}
                 overlayAgentRunExecuting={executingLive}
-                overlayAgentPlatform={overlayAgentPlatform}
-                overlaySearchEvent={overlaySearchEvent}
                 onOverlayFollowingChange={handleOverlayFollowingChange}
                 onOverlayReturnToBottom={handleOverlayReturnToBottom}
                 onOverlaySelectEvent={handleOverlaySelectEvent}
-                overlayPayloadForAtom={overlayPayloadForAtom}
-                overlayVariantForAtom={overlayVariantForAtom}
                 overlayQuestionEventId={inspectedQuestionEvent?.id ?? null}
                 matchedQuestion={matchedQuestionInteraction}
                 answerDrafts={questionAnswerDrafts}

@@ -556,6 +556,40 @@ parent row *is* that message). The left panel can collapse to a `RUNS` rail to
 give the topology more desktop workspace.
 The expanded state is stored in `ASTROX_HISTORY_OPEN` and restored after refresh.
 
+**Lower half of the left column: the CAPTURED PAYLOAD region.** The left column is no
+longer just RUN HISTORY: it splits into two equal, independently scrolling regions —
+RUN HISTORY on top and a permanent **CAPTURED PAYLOAD** region below (the
+`--left-panel-width` track stays 240 px, 220 px on narrow screens, so the canvas is
+untouched). Once you pick a run, the lower region immediately shows that run's Agent
+data chain, so you can read the thinking, replies and tool results without opening a
+modal. The `Agent` / `Preview` / `Code` switch (default `Agent`) is shared with the
+**enlarged dialog** the inspector opens: both read one projection
+(`buildPayloadDocument`) and one view state (`ASTROX_PAYLOAD_VIEW`, persisted across
+reloads), so the two surfaces can never show different views or selections:
+
+- Picking a run / message in RUN HISTORY swaps the document, scrolls to the top and
+  clears the pending count; it does not change the central topology/trajectory, and it
+  does not clear the filter or time window;
+- Picking an atom in topology / trajectory / LOG locates that event in the lower
+  region, keeping the current view — it does **not** auto-open the dialog or switch
+  `activeView`;
+- Picking an Agent step / atom in the lower region locates it in the *currently
+  active* topology or trajectory (only the active one), and never changes RUN
+  HISTORY's selected row or the live filter;
+- "Expand" opens the enlarged dialog over the **same document** (rail + two-column
+  Preview + Code); closing it returns focus to the region's expand control and keeps
+  the view state and the selected atom;
+- An executing run advances with the `Live` toggle; the region holds your reading
+  position when you scroll away and only resumes when you jump back to the newest
+  message; switching runs resets scroll and the pending count;
+- Collapsing the left column unmounts both panes and zeroes the derivation; expanding
+  re-mounts them with the persisted view state and the current document.
+
+The empty / loading states stay truthful: before the first snapshot a skeleton reads
+"loading captured events…" (never a "0 runs" flash); with no run open it reads "pick a
+run to view its captured payload"; with a run but a blank selected payload it shows the
+event identity plus "no payload to show for this event" (never a `{message: null}` stub).
+
 ### 5.4 Main Workspace
 
 The workspace renders the selected prompt run. It provides:
@@ -1694,6 +1728,7 @@ only effective display state.
 | `ASTROX_PERF_HUD` | `true` / `false` | Performance panel on, `false` unless changed |
 | `ASTROX_TASK_COMPLETION_CHIME` | `true` / `false` | Task-completion chime on, `true` unless changed |
 | `ASTROX_CHIME_STYLE` | `bright` / `soft` / `pulse` | Chime timbre (bright/soft/pulse), `bright` unless changed |
+| `ASTROX_PAYLOAD_VIEW` | `agent` / `preview` / `code` | CAPTURED PAYLOAD reading shared by the docked panel and the dialog, `agent` unless changed |
 
 Legacy `astro-theme`, `astro-platform`, and `astro:perf-hud` values are removed
 after the corresponding new key is written: the first two migrate automatically;

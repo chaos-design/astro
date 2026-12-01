@@ -2,6 +2,12 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import type { PlatformId } from "@/types/trace";
 
 export type ActiveView = "topology" | "trajectory";
+/**
+ * The reading surface of CAPTURED PAYLOAD. It is a presentation choice shared
+ * by the docked panel and the enlarged dialog, never a third `ActiveView`: the
+ * payload region is permanent and parallel to the topology/trajectory canvas.
+ */
+export type PayloadViewMode = "agent" | "preview" | "code";
 export type HistoryRangeId =
   | "1h"
   | "3h"
@@ -58,6 +64,12 @@ type AppDefaults = {
    * session never shows it, and it measures without touching captured events.
    */
   perfHud: boolean;
+  /**
+   * Which of the three CAPTURED PAYLOAD readings opens by default. Shared by
+   * the docked panel and the enlarged dialog and persisted across reloads, so
+   * neither surface can drift into a different view.
+   */
+  payloadViewMode: PayloadViewMode;
   /**
    * Whether a short chime plays when a run reaches a terminal state. On by
    * default so the notification works without hunting for a switch; Settings →
@@ -150,6 +162,7 @@ export const appDefaults: AppDefaults = {
   maxSync: "8h",
   menuOpen: false,
   perfHud: false,
+  payloadViewMode: "agent",
   taskCompletionChime: true,
   chimeStyle: "bright",
   platform: "claude",
@@ -217,6 +230,36 @@ export const chimeStyleOptions: ReadonlyArray<{
   { id: "soft", label: "柔和" },
   { id: "pulse", label: "脉冲" },
 ];
+
+/** Mode used until the reader picks another one in the payload panel. */
+export const defaultPayloadViewMode: PayloadViewMode = appDefaults.payloadViewMode;
+
+export const payloadViewModeOptions: ReadonlyArray<{
+  id: PayloadViewMode;
+  label: string;
+}> = [
+  { id: "agent", label: "Agent" },
+  { id: "preview", label: "Preview" },
+  { id: "code", label: "Code" },
+];
+
+export function isPayloadViewMode(
+  value: string | null | undefined,
+): value is PayloadViewMode {
+  return payloadViewModeOptions.some((option) => option.id === value);
+}
+
+/**
+ * Reads the shared payload reading from storage. An absent or malformed value
+ * falls back to `agent`; there is no legacy key to migrate, so an old stored
+ * value can never silently arm a view the reader never chose.
+ */
+export function resolvePayloadViewMode(storage: {
+  getItem(key: string): string | null;
+}): PayloadViewMode {
+  const raw = storage.getItem(storageKeys.payloadViewMode);
+  return isPayloadViewMode(raw) ? raw : defaultPayloadViewMode;
+}
 
 /** Style used until the user picks another one in Settings. */
 export const defaultChimeStyle: ChimeStyleId = appDefaults.chimeStyle;
@@ -366,6 +409,8 @@ export const storageKeys = {
   questionPanelMode: "ASTROX_QUESTION_PANEL_MODE",
   /** The performance HUD toggle (Settings → 性能). */
   perfHud: "ASTROX_PERF_HUD",
+  /** CAPTURED PAYLOAD's shared Agent / Preview / Code reading. */
+  payloadViewMode: "ASTROX_PAYLOAD_VIEW",
   /**
    * Retention for captured runs (Settings → 运行历史): `{ enabled, days }`.
    * Default off with a 15-day window — deleting captured evidence is the

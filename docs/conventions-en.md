@@ -143,12 +143,23 @@
     height, tables collapse borders with a tinted header row and zebra rows,
     and blockquotes carry the violet border and tint. The inspector's
     Input/Output/Raw tabs and the
-    global overlay share these two single sources; `src/components/payload-overlay.tsx`
-    only renders them, with one toggle between `Agent` (the default: the same
-    event sequence projected as thinking blocks, merged replies, tool results
-    and questions), `Preview` (rendered Markdown — headings, GFM task lists,
-    highlighted code — and question/option/answer lists) and `Code` (the
-    untouched structured JSON), never a second conversion or sanitizer.
+    global overlay share these two single sources. CAPTURED PAYLOAD is a permanent
+    left-column region (50/50 with RUN HISTORY, each independently scrolling);
+    its single projection is the pure `buildPayloadDocument`
+    (`src/lib/payload-document.ts`), which yields a `PayloadDocument` (atoms /
+    agentView / event index / row-first payload resolution / question binding).
+    The docked panel and the enlarged dialog share one renderer,
+    `src/components/payload-surface.tsx` (`PayloadSurface`, `docked` / `dialog`
+    shells) and one view state, `payloadViewMode` (single app-level source,
+    persisted as `ASTROX_PAYLOAD_VIEW`, default `agent`, synced both ways —
+    never a second `viewMode`); `src/components/payload-overlay.tsx` is a thin
+    Radix Dialog wrapper (the accessible title and dialog only, rendering
+    `PayloadSurface mode="dialog"`; it keeps no view-mode state of its own). One
+    toggle offers `Agent` (the default: the same event sequence projected as
+    thinking blocks, merged replies, tool results and questions), `Preview`
+    (rendered Markdown — headings, GFM task lists, highlighted code — and
+    question/option/answer lists) and `Code` (the untouched structured JSON),
+    never a second conversion or sanitizer.
     Clients that only publish hook events (WorkBuddy / CodeBuddy / Claude /
     ZCode) carry no thinking or intermediate reply in their payloads; the one
     recovery path is `plugin/transcript-enrich.cjs`: it reads the host's

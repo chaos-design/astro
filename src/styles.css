@@ -2890,7 +2890,130 @@ pre,
 
 .history-column {
   grid-column: 1;
+  display: grid;
+  /* CAPTURED PAYLOAD is a permanent peer of RUN HISTORY: the left column is
+   * split into two equal, independently scrolling regions. Keeping the split
+   * vertical preserves the 240px track and leaves the canvas untouched. */
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   border-right: 1px solid var(--line);
+}
+
+.studio-workspace.is-left-collapsed .history-column {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.history-column > .history-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.history-column > .history-pane + .history-pane {
+  border-top: 1px solid var(--line);
+}
+
+/* CAPTURED PAYLOAD's docked shell: the permanent lower half of the left column,
+   a peer of RUN HISTORY above it. The shared surface renders its own head and
+   a single-column body here (no rail), so this region only fills its 240px
+   wide pane and scrolls the reading; the enlarged dialog is the wide
+   two-column treatment of the *same* document. */
+.captured-payload {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The dialog head reserves a 56px right slot for its close button; the docked
+   head has no close button and a narrow budget, so drop that reservation. */
+.captured-payload .payload-overlay__head {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+/* 240px is single-column: the Preview's two-pane grid stacks (content above,
+   related data below, each scrolling) instead of sitting side by side. */
+.captured-payload .payload-overlay__preview-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.captured-payload .payload-overlay__pane--content {
+  border-right: 0;
+  border-bottom: 1px solid var(--chrome-line);
+}
+
+/* The panel's own states (the surface does not draw them): a pinned eyebrow
+   bar, a shimmering skeleton while the first snapshot is in flight, and a
+   muted line when no run is open. */
+.captured-payload-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.captured-payload-panel__bar {
+  flex: none;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--chrome-line);
+}
+
+.captured-payload-panel__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 12px;
+}
+
+.captured-payload-panel__body small,
+.captured-payload-panel__empty {
+  color: var(--muted);
+  font-size: var(--text-body);
+}
+
+.captured-payload-panel__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.captured-payload-panel__skeleton i {
+  height: 14px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--line) 62%, transparent);
+  animation: captured-payload-shimmer 1.2s ease-in-out infinite;
+}
+
+.captured-payload-panel__skeleton i:nth-child(1) {
+  width: 82%;
+}
+
+.captured-payload-panel__skeleton i:nth-child(2) {
+  width: 64%;
+}
+
+.captured-payload-panel__skeleton i:nth-child(3) {
+  width: 74%;
+}
+
+@keyframes captured-payload-shimmer {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .canvas-column {

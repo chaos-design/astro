@@ -94,6 +94,22 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   halves and every projected atom carry the same span. The LOG row, the
   trajectory data layer (`pairDuration` / `totalPairDuration`), the Agent
   step's own duration, and the hover block card all read from this one source.
+  CAPTURED PAYLOAD is a permanent left-column region (split 50/50 with RUN
+  HISTORY, each pane independently scrolling; the `--left-panel-width` track is
+  unchanged). Its single projection is `buildPayloadDocument` in
+  `src/lib/payload-document.ts`, which builds one `PayloadDocument` (the LOG's
+  own atom chain via `buildPayloadAtoms`, the Agent view, the event index, the
+  row-first payload resolver and the question binding); it is gated on the left
+  column being open (`historyOpen`), not on the dialog, and its memo deps
+  exclude the per-second `now` tick. The docked panel
+  (`src/components/captured-payload-panel.tsx`) and the enlarged dialog
+  (`src/components/payload-overlay.tsx`, now a thin Radix wrapper) are two
+  shells of the one `PayloadSurface` (`src/components/payload-surface.tsx`,
+  `docked` / `dialog`). The `Agent` / `Preview` / `Code` reading is held once
+  in App (`payloadViewMode`, persisted `ASTROX_PAYLOAD_VIEW`, default
+  `agent`) and shared by both surfaces — never a second view-mode state. The
+  dialog inherits the inspector tab as its payload scope; the docked panel
+  defaults to `output`; both resolve through the one `resolvePayload`.
   A step's `status` is `getExceptionOutcome` plus the host's own detail text —
   never a second failure list — and the Chinese reason sentences live only in
   `src/lib/run-history-state.ts` (`runTerminalReasonDescriptions`).

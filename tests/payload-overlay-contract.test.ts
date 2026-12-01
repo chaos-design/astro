@@ -2,8 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+// The CAPTURED PAYLOAD content (Agent / Preview / Code, the LOG-standard rail,
+// the hover card, the image + Markdown pipeline) lives once in the shared
+// surface; the docked panel and the enlarged dialog are two shells of it. The
+// `payload-overlay.tsx` module is the thin dialog wrapper around that surface.
+const surface = readFileSync(
+  new URL("../src/components/payload-surface.tsx", import.meta.url),
+  "utf8",
+);
 const overlay = readFileSync(
   new URL("../src/components/payload-overlay.tsx", import.meta.url),
+  "utf8",
+);
+const documentLib = readFileSync(
+  new URL("../src/lib/payload-document.ts", import.meta.url),
   "utf8",
 );
 const relatedFields = readFileSync(
@@ -31,13 +43,17 @@ const stylesForOverlay = readFileSync(
   new URL("../src/styles.css", import.meta.url),
   "utf8",
 );
-const railBinding = app.slice(
-  app.indexOf("const overlayAtoms"),
-  app.indexOf("const overlayEventById"),
+// The atom chain moved into the projection: its row vocabulary lives in
+// `buildPayloadAtoms` (payload-document.ts); the LOG entries it folds still
+// come from `buildLogEntries` in app.tsx.
+const railBinding = documentLib.slice(
+  documentLib.indexOf("export function buildPayloadAtoms"),
 );
+// The dialog mount now hands the surface the shared document, one view state
+// and an explicit scope; the old per-row resolvers are gone.
 const overlayBinding = app.slice(
   app.indexOf("<PayloadOverlay"),
-  app.indexOf("</section>", app.indexOf("<PayloadOverlay")),
+  app.indexOf("/>", app.indexOf("<PayloadOverlay")),
 );
 
 /**
@@ -46,30 +62,30 @@ const overlayBinding = app.slice(
  * reads as Markdown. Both must keep using one preview definition each.
  */
 test("the overlay switches preview by atom type", () => {
-  assert.match(overlay, /variant === "question"/);
+  assert.match(surface, /variant === "question"/);
   // The rail can hand the whole event over; both previews unwrap it to the
   // payload first (`payloadBodyOf`), so the envelope's source / cwd / toolName
   // never read as the step's content.
   assert.match(
-    overlay,
+    surface,
     /<QuestionPreview\s+payload=\{payloadBodyOf\(activePayload\) as TracePayload\}\s*\/>/,
   );
-  assert.match(overlay, /USER QUESTION/);
+  assert.match(surface, /USER QUESTION/);
   // The `{ __html }` wrapper is memoized on the string: React compares the
   // wrapper object by identity, and an inline literal re-set identical
   // markup on every app tick — recreating the children and resetting any
   // horizontal scroll inside a wide code block about once a second.
-  assert.match(overlay, /dangerouslySetInnerHTML=\{previewHtml\}/);
-  assert.match(overlay, /\(\) => \(\{ __html: preview\.contentHtml \}\)/);
+  assert.match(surface, /dangerouslySetInnerHTML=\{previewHtml\}/);
+  assert.match(surface, /\(\) => \(\{ __html: preview\.contentHtml \}\)/);
 });
 
 test("the preview splits the atom's content from its related data", () => {
-  assert.match(overlay, /splitPayloadPreview/);
-  assert.match(overlay, /contentToMarkdown/);
-  assert.match(overlay, /payload-overlay__pane--content/);
-  assert.match(overlay, /payload-overlay__pane--related/);
+  assert.match(surface, /splitPayloadPreview/);
+  assert.match(surface, /contentToMarkdown/);
+  assert.match(surface, /payload-overlay__pane--content/);
+  assert.match(surface, /payload-overlay__pane--related/);
   assert.match(
-    overlay,
+    surface,
     /<RelatedFields fields=\{preview\.related\} resetToken=\{selectedEventId\} \/>/,
   );
   assert.match(relatedFields, /payload-overlay__fields/);
@@ -120,52 +136,57 @@ test("the markdown reading surface carries its own code language and token map",
   );
 });
 
-test("prepared previews are cached per row and scoped by the inspector tab", () => {
-  assert.match(overlay, /useRef<Map<string, PreparedPreview>>/);
-  assert.match(overlay, /cache\.get\(rowKey\)/);
-  assert.match(overlay, /cache\.set\(rowKey, prepared\)/);
-  // One row's payload depends on which tab the layer was opened from, so the
-  // cache key carries that scope and a tab switch re-resolves.
-  assert.match(overlay, /cacheScope/);
-  assert.match(overlay, /payloadForAtom/);
-  assert.match(overlay, /variantForAtom/);
-  assert.match(overlayBinding, /cacheScope=\{activeTab\}/);
+test("prepared previews are cached per row and scoped by the document", () => {
+  assert.match(surface, /useRef<Map<string, PreparedPreview>>/);
+  assert.match(surface, /cache\.get\(rowKey\)/);
+  assert.match(surface, /cache\.set\(rowKey, prepared\)/);
+  // One row's payload depends on which reading the surface was opened with,
+  // so the cache is scoped by the document key (the run being read) and a run
+  // switch resets it; the explicit `scope` (dialog tab / docked output) picks
+  // which payload the one resolver hands back.
+  assert.match(surface, /documentKey/);
+  assert.match(surface, /resolvePayload/);
+  assert.match(surface, /variantForAtom/);
+  assert.match(overlayBinding, /scope=\{resolvePayloadScope\(activeTab\)\}/);
 });
 
 test("the global overlay offers Agent, Preview and the raw JSON Code view", () => {
-  assert.match(overlay, /<JsonViewer value=\{activePayload\} \/>/);
-  assert.match(overlay, /Code2/);
-  assert.match(overlay, /ToggleGroup/);
-  assert.match(overlay, /viewMode/);
-  assert.match(overlay, /value="agent"/);
-  assert.match(overlay, /value="preview"/);
-  assert.match(overlay, /value="code"/);
+  assert.match(surface, /<JsonViewer value=\{activePayload\} \/>/);
+  assert.match(surface, /Code2/);
+  assert.match(surface, /ToggleGroup/);
+  assert.match(surface, /viewMode/);
+  assert.match(surface, /value="agent"/);
+  assert.match(surface, /value="preview"/);
+  assert.match(surface, /value="code"/);
   // Agent is the default and shares the rail's selection; Preview and Code
-  // remain one click away.
-  assert.match(overlay, /useState<PayloadViewMode>\("agent"\)/);
-  assert.match(overlay, /<AgentTranscript/);
-  assert.match(overlay, /onSelectEvent=\{handleAgentSelectEvent\}/);
-  const agentBranch = overlay.indexOf("viewMode === \"agent\"");
-  const previewBranch = overlay.indexOf("viewMode === \"preview\"");
-  const codeBranch = overlay.indexOf("payload-overlay__body--code");
+  // remain one click away. The view state is controlled by the app — the single
+  // source the docked panel and the dialog share — never a second
+  // component-local one.
+  assert.doesNotMatch(surface, /useState<PayloadViewMode>/);
+  assert.match(app, /const \[payloadViewMode, setPayloadViewMode\] = useState/);
+  assert.match(surface, /<AgentTranscript/);
+  assert.match(surface, /onSelectEvent=\{handleAgentSelectEvent\}/);
+  const agentBranch = surface.indexOf("viewMode === \"agent\"");
+  const previewBranch = surface.indexOf("viewMode === \"preview\"");
+  const codeBranch = surface.indexOf("payload-overlay__body--code");
   assert.ok(agentBranch >= 0 && agentBranch < previewBranch);
   assert.ok(previewBranch < codeBranch);
-  assert.match(overlay, /切到 Code 查看原始载荷/);
+  assert.match(surface, /切到 Code 查看原始载荷/);
 });
 
 test("the Agent view keeps a reader's scroll and offers a jump to the newest step", () => {
   // Only an explicit pick bumps the locate token; live follow changes the
   // selection without stealing a reader who scrolled back through the chain.
-  assert.match(overlay, /useState<PayloadViewMode>\("agent"\)/);
-  assert.match(overlay, /const \[agentLocateRequest, setAgentLocateRequest\]/);
-  assert.match(overlay, /locateRequest=\{agentLocateRequest\}/);
+  assert.doesNotMatch(surface, /useState<PayloadViewMode>/);
+  assert.match(surface, /const \[agentLocateRequest, setAgentLocateRequest\]/);
+  assert.match(surface, /locateRequest=\{agentLocateRequest\}/);
   // The Agent view's loading / scroll control is driven by the selected
   // message's execution state, not the session-level follow capability.
-  assert.match(overlay, /live=\{agentRunExecuting\}/);
-  assert.match(overlay, /agentRunExecuting\?: boolean/);
+  assert.match(surface, /live=\{agentRunExecuting\}/);
+  assert.match(surface, /agentRunExecuting\?: boolean/);
   assert.match(app, /overlayAgentRunExecuting=\{executingLive\}/);
   assert.match(app, /agentRunExecuting=\{overlayAgentRunExecuting\}/);
-  assert.match(overlay, /setAgentLocateRequest\(\(current\) => current \+ 1\)/);
+  assert.match(surface, /setAgentLocateRequest\(\(current\) => current \+ 1\)/);
   // The follow decision is one generous rule read live from the DOM at the
   // moment a batch lands — a batch arriving between a wheel gesture and its
   // rAF must not undo the reader with a stale cached flag, and no second
@@ -251,7 +272,7 @@ test("the Agent view's header reads its execution time from the root display sta
   assert.match(app, /overlayAgentRunDurationMs = activeDisplayState\?\.duration \?\? null/);
   assert.match(app, /overlayAgentRunDurationMs=\{overlayAgentRunDurationMs\}/);
   assert.match(app, /agentRunDurationMs=\{overlayAgentRunDurationMs\}/);
-  assert.match(overlay, /runDurationMs=\{agentRunDurationMs\}/);
+  assert.match(surface, /runDurationMs=\{agentRunDurationMs\}/);
   assert.match(agentTranscript, /agent-transcript__duration/);
   assert.match(agentTranscript, /runDurationMs !== null/);
   // The header's execution clock reads a fixed two-digit `HH:MM:SS` from the
@@ -337,13 +358,13 @@ test("agent steps show a captured command and real thinking on first render", ()
 });
 
 test("an answers-only question falls back to the markdown answer preview", () => {
-  assert.match(overlay, /parseUserQuestionContent/);
-  assert.match(overlay, /showQuestion \?/);
+  assert.match(surface, /parseUserQuestionContent/);
+  assert.match(surface, /showQuestion \?/);
   // Structured questions win over the flattened Markdown for every row;
   // free-form message / plan text stays gated to question-keyed rows so a
   // prompt or command payload is never swallowed by the Question heading.
   assert.match(
-    overlay,
+    surface,
     /question\.prompts\.length \|\|\s*\n\s*\(variant === "question" &&\s*\n\s*\(question\.message\.trim\(\) \|\| question\.plan\.trim\(\)\)\)/,
   );
 });
@@ -374,7 +395,9 @@ test("the inspector passes the raw prompt payload so the overlay previews its co
  * result the LOG list prints, one row per event with LOG row numbers.
  */
 test("the overlay rail is the run's message chain built from the LOG's own entries", () => {
-  assert.match(railBinding, /buildLogEntries\(activeEvents, platformId\)/);
+  // The LOG entries come from the app's single projection; the row vocabulary
+  // is folded onto the rail by the one `buildPayloadAtoms` in the document.
+  assert.match(app, /buildLogEntries\(activeEvents, platformId\)/);
   // One data standard with the LOG list: the same builder yields the row
   // number, turn, pair duration and pair link the LOG row prints.
   assert.match(railBinding, /sequence: formatLogSequence\(index \+ 1\)/);
@@ -384,74 +407,74 @@ test("the overlay rail is the run's message chain built from the LOG's own entri
   assert.match(railBinding, /atomType\?\.label \?\? ""/);
   assert.match(railBinding, /eventMeta\[event\.eventName\]\?\.tone/);
   // The chain must reach the harness atom the event commits to.
-  assert.match(railBinding, /atomId: getAtomIdForEvent\(event, platformId\)/);
+  assert.match(railBinding, /atomId: getAtomIdForEvent\(event, platform\)/);
 });
 
 test("the rail splits the chain by turn with position-keyed separators", () => {
-  assert.match(overlay, /atom\.turn !== previousTurn/);
-  assert.match(overlay, /kind: "turn", turn: atom\.turn/);
-  assert.match(overlay, /className="atomic-log__turn payload-overlay__turn"/);
+  assert.match(surface, /atom\.turn !== previousTurn/);
+  assert.match(surface, /kind: "turn", turn: atom\.turn/);
+  assert.match(surface, /className="atomic-log__turn payload-overlay__turn"/);
   // Key by position, never by the turn value: two groups can legitimately
   // repeat a number, and duplicate keys leave orphaned chips behind.
-  assert.match(overlay, /key=\{`rail-turn-\$\{railIndex\}`\}/);
-  assert.doesNotMatch(overlay, /key=\{`rail-turn-\$\{item\.turn\}`\}/);
+  assert.match(surface, /key=\{`rail-turn-\$\{railIndex\}`\}/);
+  assert.doesNotMatch(surface, /key=\{`rail-turn-\$\{item\.turn\}`\}/);
 });
 
 test("the rail renders newest first with each row keeping its LOG number", () => {
   // The newest-first reversal runs over the (optionally search-filtered)
   // source list, so a filtered chain keeps its order.
-  assert.match(overlay, /\[\.\.\.source\]\.reverse\(\)/);
-  assert.match(overlay, /<span className="log-sequence">\{atom\.sequence\}<\/span>/);
+  assert.match(surface, /\[\.\.\.source\]\.reverse\(\)/);
+  assert.match(surface, /<span className="log-sequence">\{atom\.sequence\}<\/span>/);
 });
 
 test("the rail row is the LOG row, not a second row imitation", () => {
-  assert.match(overlay, /"atomic-log__row payload-overlay__atom"/);
-  assert.match(overlay, /className="log-sequence"/);
-  assert.match(overlay, /className="atomic-log__name"/);
-  assert.match(overlay, /className="atomic-log__key"/);
-  assert.match(overlay, /<time dateTime=\{atom\.timestamp\}/);
-  assert.match(overlay, /className="atomic-log__summary"/);
+  assert.match(surface, /"atomic-log__row payload-overlay__atom"/);
+  assert.match(surface, /className="log-sequence"/);
+  assert.match(surface, /className="atomic-log__name"/);
+  assert.match(surface, /className="atomic-log__key"/);
+  assert.match(surface, /<time dateTime=\{atom\.timestamp\}/);
+  assert.match(surface, /className="atomic-log__summary"/);
   // Off-screen rail rows skip layout / paint; `auto <size>` keeps their real
   // height once measured so scrolling a long run stays stable.
   assert.match(stylesForOverlay, /\.atomic-log__row \{[\s\S]*?content-visibility: auto[\s\S]*?contain-intrinsic-size: auto 46px/);
   // Execution duration: the closed-pair badge the LOG row prints, with heat.
   // No native `title` tooltips: the row itself carries the data (the old
   // "Turn N · #NNN / event / TYPE / STATUS" hover title is gone).
-  assert.match(overlay, /atomic-log__duration heat-\$\{atom\.durationHeat\}/);
-  assert.doesNotMatch(overlay, /title=\{details\}/);
+  assert.match(surface, /atomic-log__duration heat-\$\{atom\.durationHeat\}/);
+  assert.doesNotMatch(surface, /title=\{details\}/);
   // The native tooltip is replaced by one controlled hover card for the whole
   // rail: the pointer follows a row's atom, shows its own data, and the click
   // still commits through the same rail selection.
-  assert.match(overlay, /const AtomHoverCardLayer = memo\(/);
-  assert.match(overlay, /onPointerEnter=\{\(pointerEvent\) =>/);
-  assert.match(overlay, /openAtomHover\(atom, pointerEvent\.currentTarget\)/);
-  assert.match(overlay, /<AtomHoverCardLayer/);
-  assert.match(overlay, /payload-overlay__atom-hover-fields/);
+  assert.match(surface, /const AtomHoverCardLayer = memo\(/);
+  assert.match(surface, /onPointerEnter=\{\(pointerEvent\) =>/);
+  assert.match(surface, /openAtomHover\(atom, pointerEvent\.currentTarget\)/);
+  assert.match(surface, /<AtomHoverCardLayer/);
+  assert.match(surface, /payload-overlay__atom-hover-fields/);
   assert.match(stylesForOverlay, /\.payload-overlay__atom-hover \{[\s\S]*?position: fixed[\s\S]*?pointer-events: auto/);
-  assert.match(overlay, /setTimeout\(\(\) => \{[\s\S]{0,140}\}, 180\)/);
+  assert.match(surface, /setTimeout\(\(\) => \{[\s\S]{0,140}\}, 180\)/);
   assert.match(agentTranscript, /agent-transcript__stat-card/);
   // The card is capped, folds long summaries behind one toggle, and can be
   // clicked after the pointer reaches it to commit the same rail selection.
   assert.match(stylesForOverlay, /\.payload-overlay__atom-hover-card \{[\s\S]*?max-height: min\(360px, calc\(100vh - 24px\)\)/);
-  assert.match(overlay, /HOVER_SUMMARY_CHARS = 220/);
-  assert.match(overlay, /"payload-overlay__atom-hover-summary"[\s\S]{0,240}"is-clamped"/);
-  assert.match(overlay, /payload-overlay__atom-hover-toggle/);
-  assert.match(overlay, /event\.stopPropagation\(\);\s*\n\s*setSummaryExpanded/);
-  assert.match(overlay, /onClick=\{\(\) => onSelectAtom\(card\.atomId, card\.id\)\}/);
-  assert.match(overlay, /点击卡片跳转到此原子/);
+  assert.match(surface, /HOVER_SUMMARY_CHARS = 220/);
+  assert.match(surface, /"payload-overlay__atom-hover-summary"[\s\S]{0,240}"is-clamped"/);
+  assert.match(surface, /payload-overlay__atom-hover-toggle/);
+  assert.match(surface, /event\.stopPropagation\(\);\s*\n\s*setSummaryExpanded/);
+  assert.match(surface, /onClick=\{\(\) => onSelectAtom\(card\.atomId, card\.id\)\}/);
+  assert.match(surface, /点击卡片跳转到此原子/);
   // Expanding makes the summary itself scrollable so the fold and jump
   // controls stay visible; the scrollbar is widened enough to be noticed.
-  assert.match(overlay, /summaryExpanded \? "is-expanded" : "is-clamped"/);
-  assert.match(overlay, /展开内容可在卡片内滚动/);
+  assert.match(surface, /summaryExpanded \? "is-expanded" : "is-clamped"/);
+  assert.match(surface, /展开内容可在卡片内滚动/);
   assert.match(stylesForOverlay, /\.payload-overlay__atom-hover-summary\.is-expanded \{[\s\S]*?max-height: 150px[\s\S]*?overflow-y: auto/);
   assert.match(stylesForOverlay, /\.payload-overlay__atom-hover-card \{[\s\S]*?scrollbar-width: thin/);
   assert.match(stylesForOverlay, /\.payload-overlay__atom-hover-toggle:hover/);
   // Pair cross-reference marker, shared with the LOG and trajectory.
-  assert.match(overlay, /<PairLinkMarker/);
+  assert.match(surface, /<PairLinkMarker/);
   assert.match(stylesForOverlay, /\.payload-overlay__rail \.atomic-log__row \{/);
-  assert.match(overlay, /payload-overlay__atom-type/);
-  assert.match(overlay, /`tone-\$\{atom\.tone \|\| "unknown"\}`/);
-  assert.match(overlay, /handleAtomKeyDown/);
+  assert.match(surface, /payload-overlay__atom-type/);
+  assert.match(surface, /`tone-\$\{atom\.tone \|\| "unknown"\}`/);
+  assert.match(surface, /handleAtomKeyDown/);
   assert.match(stylesForOverlay, /\.payload-overlay__atom\.tone-tool \{[\s\S]*?--log-tone: var\(--amber\)/);
 });
 
@@ -496,14 +519,19 @@ test("the LOG and the rail share one row-gap token, with a wider rail value", ()
   );
 });
 
-test("the inspector threads the chain, selection and follow into the overlay", () => {
-  assert.match(overlayBinding, /atoms=\{overlayAtoms\}/);
+test("the inspector threads the shared document, view state and follow into the overlay", () => {
+  // The dialog reads the single projection the docked panel also consumes; the
+  // per-row resolvers and the run-atom chain no longer cross as loose props.
+  assert.match(overlayBinding, /document=\{payloadDocument\}/);
   assert.match(overlayBinding, /selectedEventId=\{overlaySelectedEventId\}/);
   assert.match(overlayBinding, /onSelectAtom=\{onOverlaySelectEvent\}/);
-  assert.match(overlayBinding, /runningEventId=\{overlayRunningEventId\}/);
   assert.match(overlayBinding, /following=\{overlayFollowing\}/);
   assert.match(overlayBinding, /followAvailable=\{overlayFollowAvailable\}/);
   assert.match(overlayBinding, /onFollowingChange=\{onOverlayFollowingChange\}/);
+  // One view state, shared by both surfaces and persisted at the app level.
+  assert.match(overlayBinding, /viewMode=\{payloadViewMode\}/);
+  assert.match(overlayBinding, /onViewModeChange=\{onPayloadViewModeChange\}/);
+  assert.match(overlayBinding, /scope=\{resolvePayloadScope\(activeTab\)\}/);
 });
 
 /**
@@ -521,10 +549,11 @@ test("the rail and the LOG share one event-selection commit", () => {
     /handleOverlaySelectEvent[\s\S]*?setSelectedAtomId\(atomId \|\| null\);\s*\n\s*setSelectedEventId\(eventId\);/,
   );
   // The payload of a picked row resolves the row's own event, not just the
-  // atom's newest one.
+  // atom's newest one — that row-first rule now lives in the single
+  // projection, not a loose resolver in the app.
   assert.match(
-    app,
-    /const rowEvent = eventId \? overlayEventById\.get\(eventId\) \?\? null : null;/,
+    documentLib,
+    /const rowEvent = eventId \? eventById\.get\(eventId\) \?\? null : null;/,
   );
 });
 
@@ -534,24 +563,24 @@ test("the rail and the LOG share one event-selection commit", () => {
  * is only armable while the open run executes.
  */
 test("the rail's follow toggle mirrors the console's live following", () => {
-  assert.match(overlay, /aria-pressed=\{following\}/);
-  assert.match(overlay, /onFollowingChange\(!following\)/);
+  assert.match(surface, /aria-pressed=\{following\}/);
+  assert.match(surface, /onFollowingChange\(!following\)/);
   // The recorded status decides availability, so the toggle is never dead on
   // a run whose capsule still reads RUNNING.
-  assert.match(overlay, /disabled=\{!followAvailable\}/);
+  assert.match(surface, /disabled=\{!followAvailable\}/);
   // Armed, the rail keeps the selected row in view as new events land —
   // scroll only the rail list's own scrollTop, never a selection change and
   // never a walk up the scrollable ancestors (which would yank the content
   // pane's horizontal scroll back to the start).
-  assert.match(overlay, /const row = selectedRowRef\.current;/);
-  assert.match(overlay, /closest<HTMLElement>\("\.payload-overlay__atom-list"\)/);
+  assert.match(surface, /const row = selectedRowRef\.current;/);
+  assert.match(surface, /closest<HTMLElement>\("\.payload-overlay__atom-list"\)/);
   // The reveal is shared: a locate (定位) animates the rail into view, while
   // live follow and Agent-panel scroll jump instantly so they never lag.
-  assert.match(overlay, /const revealTarget = \(/);
-  assert.match(overlay, /const animateRailTo = \(list: HTMLElement, target: number\)/);
-  assert.match(overlay, /lastLocateRequestRef\.current = railLocateRequest/);
-  assert.match(overlay, /if \(animate\) \{\s*\n\s*animateRailTo\(list, target\);/);
-  assert.doesNotMatch(overlay, /scrollIntoView/);
+  assert.match(surface, /const revealTarget = \(/);
+  assert.match(surface, /const animateRailTo = \(list: HTMLElement, target: number\)/);
+  assert.match(surface, /lastLocateRequestRef\.current = railLocateRequest/);
+  assert.match(surface, /if \(animate\) \{\s*\n\s*animateRailTo\(list, target\);/);
+  assert.doesNotMatch(surface, /scrollIntoView/);
   assert.match(
     app,
     /const handleOverlayFollowingChange = useCallback\(/,
@@ -597,7 +626,7 @@ test("the rail's follow toggle mirrors the console's live following", () => {
 });
 
 test("the follow toggle reads as the console's Live mark with a breathing halo", () => {
-  assert.match(overlay, />\s*Live\s*<\/button>/);
+  assert.match(surface, />\s*Live\s*<\/button>/);
   assert.match(stylesForOverlay, /\.payload-overlay__follow\.is-armed \{[\s\S]*?animation: payload-follow-breathe/);
   assert.match(stylesForOverlay, /@keyframes payload-follow-breathe/);
 });
@@ -632,12 +661,12 @@ test("rail rows highlight on hover but the selected row reads strongly", () => {
  * content the reader sees.
  */
 test("a payload without prose falls back to highlighted JSON", () => {
-  assert.match(overlay, /split\.content\.trim\(\)/);
-  assert.match(overlay, /fallbackPayloadMarkdown\(payload\)/);
+  assert.match(surface, /split\.content\.trim\(\)/);
+  assert.match(surface, /fallbackPayloadMarkdown\(payload\)/);
   // The fallback lives in the one preview-definition module the overlay
   // imports from; no second dump heuristic grows in the component.
   assert.match(
-    overlay,
+    surface,
     /import \{\s*\n\s*contentToMarkdown,\s*\n\s*fallbackPayloadMarkdown,/,
   );
 });
@@ -675,43 +704,44 @@ test("the overlay's duration badge shares the LOG unit ladder", () => {
  * rather than floating over the chain.
  */
 test("the rail filters its chain through a local search box", () => {
-  assert.match(overlay, /const \[query, setQuery\] = useState\(""\)/);
-  assert.match(overlay, /useDeferredValue\(query\)/);
-  assert.match(overlay, /placeholder="搜索事件或内容"/);
-  assert.match(overlay, /没有匹配的事件/);
-  // Deep content match rides the caller's callback.
-  assert.match(overlay, /searchEvent\?\.\(atom\.id, needle\)/);
+  assert.match(surface, /const \[query, setQuery\] = useState\(""\)/);
+  assert.match(surface, /useDeferredValue\(query\)/);
+  assert.match(surface, /placeholder="搜索事件或内容"/);
+  assert.match(surface, /没有匹配的事件/);
+  // Deep content match rides the projection's `searchEvent`, resolved through
+  // the shared per-event haystacks the LOG warms.
+  assert.match(surface, /searchEvent\?\.\(atom\.id, needle\)/);
   assert.match(
     app,
-    /const overlaySearchEvent = useCallback\(\s*\n\s*\(eventId: string, needle: string\) => \{\s*\n\s*const event = overlayEventById\.get\(eventId\);\s*\n\s*return event \? matchesEventQuery\(event, needle\) : false;/,
+    /searchEvent: \(eventId, needle\) => \{\s*\n\s*const event = eventById\.get\(eventId\);\s*\n\s*return event \? matchesEventQuery\(event, needle\) : false;/,
   );
-  assert.match(overlayBinding, /searchEvent=\{overlaySearchEvent\}/);
+  assert.match(overlayBinding, /document=\{payloadDocument\}/);
   // One row: the search box lives inside the head, with a clear button.
-  assert.match(overlay, /className="payload-overlay__rail-head">/);
+  assert.match(surface, /className="payload-overlay__rail-head">/);
   assert.ok(
-    overlay.indexOf('className="payload-overlay__rail-search"') <
-      overlay.indexOf("payload-overlay__follow"),
+    surface.indexOf('className="payload-overlay__rail-search"') <
+      surface.indexOf("payload-overlay__follow"),
     "the search box sits before the jump buttons and the Live toggle",
   );
-  assert.match(overlay, /aria-label="清空搜索"/);
+  assert.match(surface, /aria-label="清空搜索"/);
   assert.match(stylesForOverlay, /\.payload-overlay__rail-search \{\s*\n\s*flex: 1;\s*\n\s*min-width: 0;/);
   // Quick jump to either end lives in the head beside the search box, never as
   // a floating overlay over the chain, and the width is reserved so the input
   // beside it never shifts as the list scrolls.
-  const searchAt = overlay.indexOf('className="payload-overlay__rail-search"');
-  const controlsAt = overlay.indexOf("payload-overlay__rail-scroll-controls");
-  const followAt = overlay.indexOf("payload-overlay__follow");
+  const searchAt = surface.indexOf('className="payload-overlay__rail-search"');
+  const controlsAt = surface.indexOf("payload-overlay__rail-scroll-controls");
+  const followAt = surface.indexOf("payload-overlay__follow");
   assert.ok(
     searchAt < controlsAt && controlsAt < followAt,
     "the jump buttons sit between the search box and the Live toggle",
   );
-  assert.match(overlay, /aria-label="滚动到顶部"/);
-  assert.match(overlay, /aria-label="滚动到底部"/);
-  assert.match(overlay, /disabled=\{!railEdges\.canScrollUp\}/);
-  assert.match(overlay, /disabled=\{!railEdges\.canScrollDown\}/);
-  assert.match(overlay, /scrollRailToEdge\("top"\)/);
-  assert.match(overlay, /scrollRailToEdge\("bottom"\)/);
-  assert.match(overlay, /onScroll=\{syncRailEdges\}/);
+  assert.match(surface, /aria-label="滚动到顶部"/);
+  assert.match(surface, /aria-label="滚动到底部"/);
+  assert.match(surface, /disabled=\{!railEdges\.canScrollUp\}/);
+  assert.match(surface, /disabled=\{!railEdges\.canScrollDown\}/);
+  assert.match(surface, /scrollRailToEdge\("top"\)/);
+  assert.match(surface, /scrollRailToEdge\("bottom"\)/);
+  assert.match(surface, /onScroll=\{syncRailEdges\}/);
   assert.match(
     stylesForOverlay,
     /\.payload-overlay__rail-scroll-controls \{\s*\n\s*display: flex;\s*\n\s*flex: 0 0 48px;/,
@@ -746,11 +776,11 @@ test("the pane titles stay pinned while their bodies scroll", () => {
     /\.payload-overlay__pane \.payload-overlay__body \{[\s\S]*?overflow: auto/,
   );
   assert.match(
-    overlay,
+    surface,
     /payload-overlay__pane-head">\s*\n\s*<h4 className="payload-overlay__pane-title">相关数据<\/h4>/,
   );
   assert.match(
-    overlay,
+    surface,
     /payload-overlay__pane-title">相关数据<\/h4>[\s\S]*?<div\s*\n?\s*className="payload-overlay__body payload-overlay__related-body"/,
   );
 });
@@ -775,8 +805,8 @@ test("related values fold individually, never the whole pane", () => {
   assert.match(relatedFields, /<RelatedValue value=\{field\.value\} \/>/);
   assert.match(relatedFields, /className="payload-overlay__field-more"/);
   // The old section-wide fold is gone.
-  assert.doesNotMatch(overlay, /relatedExpanded/);
-  assert.doesNotMatch(overlay, /related-toggle/);
+  assert.doesNotMatch(surface, /relatedExpanded/);
+  assert.doesNotMatch(surface, /related-toggle/);
   assert.doesNotMatch(stylesForOverlay, /\.payload-overlay__related-body\.is-folded/);
   assert.doesNotMatch(stylesForOverlay, /\.payload-overlay__related-toggle \{/);
 });
@@ -791,24 +821,24 @@ test("related values fold individually, never the whole pane", () => {
 test("a follow advance keeps the reader's scroll; picking a row re-anchors", () => {
   // The panes' scroll is memoised by their onScroll handlers (ref writes
   // only — a streamed batch must not re-render to record a position).
-  assert.match(overlay, /const readerScrollRef = useRef\(\{/);
-  assert.match(overlay, /onScroll=\{handleContentScroll\}/);
-  assert.match(overlay, /onScroll=\{handleRelatedScroll\}/);
+  assert.match(surface, /const readerScrollRef = useRef\(\{/);
+  assert.match(surface, /onScroll=\{handleContentScroll\}/);
+  assert.match(surface, /onScroll=\{handleRelatedScroll\}/);
   // Restore after the commit: the layout effect runs on every preview change
   // and puts the memo back, so the line the reader was on stays put.
-  assert.match(overlay, /content\.scrollTop = memo\.contentTop;/);
-  assert.match(overlay, /content\.scrollLeft = memo\.contentLeft;/);
+  assert.match(surface, /content\.scrollTop = memo\.contentTop;/);
+  assert.match(surface, /content\.scrollLeft = memo\.contentLeft;/);
   assert.match(
-    overlay,
+    surface,
     /\}, \[preview\.contentHtml, selectedEventId, viewMode\]\);/,
   );
   // A rail pick is the one re-anchor: the click marks the row, the effect
   // consumes the mark and zeroes both panes.
-  assert.match(overlay, /railPickedEventRef\.current = atom\.id;/);
-  assert.match(overlay, /if \(picked && picked === selectedEventId\) \{/);
-  assert.match(overlay, /content\.scrollTop = 0;/);
+  assert.match(surface, /railPickedEventRef\.current = atom\.id;/);
+  assert.match(surface, /if \(picked && picked === selectedEventId\) \{/);
+  assert.match(surface, /content\.scrollTop = 0;/);
   // The Code view unmounts the panes and starts the memo over.
-  assert.match(overlay, /if \(!content\) \{/);
+  assert.match(surface, /if \(!content\) \{/);
   // Wide Markdown tables scroll inside their own block, like fenced code —
   // the pane wraps prose and never widens for one wide element.
   assert.match(
@@ -826,7 +856,7 @@ test("a follow advance keeps the reader's scroll; picking a row re-anchors", () 
  * as a highlighted diff.
  */
 test("the related pane lists every captured field, not just metadata", () => {
-  assert.match(overlay, /collectPayloadFields\(payload\)/);
+  assert.match(surface, /collectPayloadFields\(payload\)/);
   const previewLib = readFileSync(
     new URL("../src/lib/payload-preview.ts", import.meta.url),
     "utf8",
@@ -838,7 +868,7 @@ test("the related pane lists every captured field, not just metadata", () => {
 });
 
 test("the content pane extracts the payload's core information", () => {
-  assert.match(overlay, /payloadToMarkdown\(payload\) \|\| fallbackPayloadMarkdown\(payload\)/);
+  assert.match(surface, /payloadToMarkdown\(payload\) \|\| fallbackPayloadMarkdown\(payload\)/);
   const markdown = readFileSync(
     new URL("../src/lib/payload-markdown.ts", import.meta.url),
     "utf8",
@@ -898,11 +928,11 @@ test("an empty tool_input placeholder never shadows the real spelling", () => {
  */
 test("scroll, padding and control polish keep the reading surface stable", () => {
   // Scroll confined to the rail, never a walk up the scrollable ancestors.
-  assert.doesNotMatch(overlay, /scrollIntoView/);
+  assert.doesNotMatch(surface, /scrollIntoView/);
   // The reveal target is computed from the row's own top/bottom against the
   // list's viewport band; a locate animates into it, the rest assign directly.
-  assert.match(overlay, /const revealTarget = \(/);
-  assert.match(overlay, /list\.scrollTop = target/);
+  assert.match(surface, /const revealTarget = \(/);
+  assert.match(surface, /list\.scrollTop = target/);
 
   // Padding moved off the pane onto head + body so the scroll region has an
   // inset on all sides while the bar still hugs the pane edge.
@@ -927,7 +957,7 @@ test("scroll, padding and control polish keep the reading surface stable", () =>
   );
 
   // The rail head no longer prints a "LOG · N" counter beside the search box.
-  assert.doesNotMatch(overlay, /payload-overlay__rail-title/);
+  assert.doesNotMatch(surface, /payload-overlay__rail-title/);
   assert.doesNotMatch(stylesForOverlay, /\.payload-overlay__rail-title/);
 
   // Jump buttons: a tinted resting surface and a pointer cursor, with a dimmer
@@ -958,13 +988,13 @@ test("the rail hover card clears when the dialog closes or the row disappears", 
   // `open` and the hover state cleared, or a fixed card stays over the console
   // anchored to a row that has just unmounted. Filtering can unmount that row
   // with the pointer still resting on it, so a vanished atom clears it too.
-  assert.match(overlay, /card=\{open \? hoveredAtom : null\}/);
+  assert.match(surface, /card=\{open \? hoveredAtom : null\}/);
   assert.match(
-    overlay,
+    surface,
     /if \(!open\) \{[\s\S]*?setHoveredAtom\(null\);[\s\S]*?\}, \[open, atoms, hoveredAtom\]\)/,
   );
   assert.match(
-    overlay,
+    surface,
     /hoveredAtom && !atoms\.some\(\(atom\) => atom\.id === hoveredAtom\.id\)/,
   );
 });
@@ -985,10 +1015,10 @@ test("a shrinking step chain clears the pending new-message count", () => {
  * Agent head no longer carries a brand or a version chip.
  */
 test("the agent identity lives in the header as an icon and a name only", () => {
-  assert.match(overlay, /payload-overlay__agent-name/);
-  assert.match(overlay, /<PlatformIcon platform=\{platform\} width=\{20\}/);
-  assert.match(overlay, /getAtomPlatformConfig\(platform\)\.label/);
-  assert.doesNotMatch(overlay, /agentVersion/);
+  assert.match(surface, /payload-overlay__agent-name/);
+  assert.match(surface, /<PlatformIcon platform=\{platform\} width=\{20\}/);
+  assert.match(surface, /getAtomPlatformConfig\(platform\)\.label/);
+  assert.doesNotMatch(surface, /agentVersion/);
   assert.doesNotMatch(agentTranscript, /agentVersion|agent-transcript__version|agent-transcript__brand/);
   assert.doesNotMatch(app, /overlayAgentVersion/);
   assert.match(stylesForOverlay, /\.payload-overlay__agent \{/);
@@ -1002,8 +1032,8 @@ test("the agent identity lives in the header as an icon and a name only", () => 
 test("Pre and Post hooks carry distinct phase colours", () => {
   assert.match(agentTranscript, /hookPhaseOf\(/);
   assert.match(agentTranscript, /hookPhase && `hook-\$\{hookPhase\}`/);
-  assert.match(overlay, /hookPhaseOf\(atom\.eventName\)/);
-  assert.match(overlay, /hookPhase && `hook-\$\{hookPhase\}`/);
+  assert.match(surface, /hookPhaseOf\(atom\.eventName\)/);
+  assert.match(surface, /hookPhase && `hook-\$\{hookPhase\}`/);
   assert.match(stylesForOverlay, /\.agent-step\.hook-pre \{[\s\S]*?--log-tone: var\(--cyan\)/);
   assert.match(stylesForOverlay, /\.agent-step\.hook-post \{[\s\S]*?--log-tone: var\(--teal\)/);
   assert.match(stylesForOverlay, /\.payload-overlay__atom\.hook-pre \{[\s\S]*?--log-tone: var\(--cyan\)/);
@@ -1019,8 +1049,8 @@ test("Agent content scroll marks its source atom in the rail", () => {
   assert.match(agentTranscript, /onActiveEventChange\?:\s*\(eventId: string \| null\) => void/);
   assert.match(agentTranscript, /readingLine = container\.getBoundingClientRect\(\)\.top \+ 28/);
   assert.match(agentTranscript, /onActiveEventChange\?\.\(activeEventId\)/);
-  assert.match(overlay, /onActiveEventChange=\{setContentActiveEventId\}/);
-  assert.match(overlay, /!selected && contentActive && "is-content-active"/);
+  assert.match(surface, /onActiveEventChange=\{setContentActiveEventId\}/);
+  assert.match(surface, /!selected && contentActive && "is-content-active"/);
   assert.match(stylesForOverlay, /\.payload-overlay__rail \.atomic-log__row\.is-content-active \{/);
 });
 
@@ -1049,11 +1079,11 @@ test("the header carries a prominent agent badge and hook badges are phase-colou
 
 /** Preview and Code mark the inspected atom, and embedded images render as images. */
 test("Preview and Code locate the inspected atom and embedded images are previews", () => {
-  assert.match(overlay, /if \(viewMode === "agent"\) \{\s*return;/);
-  assert.match(overlay, /setContentActiveEventId\(selectedEventId \|\| null\)/);
+  assert.match(surface, /if \(viewMode === "agent"\) \{\s*return;/);
+  assert.match(surface, /setContentActiveEventId\(selectedEventId \|\| null\)/);
   // Embedded image resources are rendered through the shared helper, which
   // rewrites the display source and appends Markdown image lines.
-  assert.match(overlay, /markdownWithEmbeddedImages\(textSource, payload\)/);
+  assert.match(surface, /markdownWithEmbeddedImages\(textSource, payload\)/);
   assert.match(embeddedImage, /!\[内嵌图片 \$\{index \+ 1\}\]\(\$\{source\}\)/);
   assert.match(stylesForOverlay, /\.payload-overlay__field-image \{/);
   assert.match(stylesForOverlay, /\.preview-mac-frame \.markdown-preview img \{/);
@@ -1061,18 +1091,18 @@ test("Preview and Code locate the inspected atom and embedded images are preview
 
 /** Switching into Preview/Code commits the Agent reading-line atom. */
 test("Preview/Code switch commits the reading-line atom as the inspected one", () => {
-  assert.match(overlay, /committedViewRef/);
-  assert.match(overlay, /previous !== "agent" \|\| viewMode === "agent"/);
-  assert.match(overlay, /onSelectAtom\(atom\.atomId, atom\.id\)/);
+  assert.match(surface, /committedViewRef/);
+  assert.match(surface, /previous !== "agent" \|\| viewMode === "agent"/);
+  assert.match(surface, /onSelectAtom\(atom\.atomId, atom\.id\)/);
 });
 
 /** The header's left block is the agent identity itself (icon + name) with an
  * sr-only title; the duplicate right-side badge is gone. */
 test("the header leads with the agent identity and no longer repeats it on the right", () => {
-  assert.match(overlay, /<span className="payload-overlay__agent">/);
-  assert.match(overlay, /<DialogTitle className="sr-only">\{label\}<\/DialogTitle>/);
+  assert.match(surface, /<span className="payload-overlay__agent">/);
+  assert.match(surface, /<DialogTitle className="sr-only">\{label\}<\/DialogTitle>/);
   // Only one agent badge now, nested in the copy column.
-  const badgeCount = (overlay.match(/payload-overlay__agent">/g) ?? []).length;
+  const badgeCount = (surface.match(/payload-overlay__agent">/g) ?? []).length;
   assert.equal(badgeCount, 1);
   assert.match(stylesForOverlay, /\.payload-overlay__agent \{\s*\n\s*display: inline-flex/);
 });
@@ -1081,9 +1111,9 @@ test("the header leads with the agent identity and no longer repeats it on the r
  * on the header's far right: the view switch stays centered between the two
  * columns and the stepper sits immediately after the agent's name. */
 test("the message stepper sits beside the agent name", () => {
-  const copy = overlay.slice(
-    overlay.indexOf('<div className="payload-overlay__copy">'),
-    overlay.indexOf("</header>"),
+  const copy = surface.slice(
+    surface.indexOf('<div className="payload-overlay__copy">'),
+    surface.indexOf("</header>"),
   );
   const badge = copy.indexOf("payload-overlay__agent-name");
   const stepper = copy.indexOf("<MessageStepper {...messageStepper} />");
@@ -1100,9 +1130,9 @@ test("the message stepper sits beside the agent name", () => {
 /** The 定位 affordance animates the rail into view while the scroll-into-view
  * for live follow stays instant. */
 test("a locate request smooth-scrolls the rail; the reveal target is shared", () => {
-  assert.match(overlay, /lastLocateRequestRef\.current = railLocateRequest/);
-  assert.match(overlay, /animateRailTo\(list, target\)/);
-  assert.match(overlay, /requestAnimationFrame\(step\)/);
+  assert.match(surface, /lastLocateRequestRef\.current = railLocateRequest/);
+  assert.match(surface, /animateRailTo\(list, target\)/);
+  assert.match(surface, /requestAnimationFrame\(step\)/);
 });
 
 /** Base64 image resources in a payload are rendered as images, never left as
@@ -1119,27 +1149,27 @@ test("embedded base64 images render as images in the Agent bodies and the Previe
     /markdownWithEmbeddedImages\(/g,
   );
   assert.ok(bodyUses && bodyUses.length >= 4, "all step bodies embed images");
-  assert.match(overlay, /markdownWithEmbeddedImages\(textSource, payload\)/);
+  assert.match(surface, /markdownWithEmbeddedImages\(textSource, payload\)/);
 });
 
 /** Scrolling the Agent pane drives the rail: the reading line's atom row is
  * scrolled back into the rail's visible band — even when it is the selected
  * step — without fighting Live follow or the animated locate reveal. */
 test("the rail follows the Agent pane's reading line into the visible band", () => {
-  assert.match(overlay, /lastFollowLocateRef\.current = railLocateRequest/);
-  assert.match(overlay, /const row = contentActiveRowRef\.current;/);
+  assert.match(surface, /lastFollowLocateRef\.current = railLocateRequest/);
+  assert.match(surface, /const row = contentActiveRowRef\.current;/);
   // The reading line owns the rail while the Agent pane is showing — Live
   // follow advances the selection but must not yank the rail away from the
   // card the reader is on, so `following` is not a guard here any more.
-  assert.match(overlay, /\}, \[contentActiveEventId, open, railLocateRequest, viewMode\]\);/);
-  assert.doesNotMatch(overlay, /if \(!open \|\| following \|\| !contentActiveEventId\)/);
+  assert.match(surface, /\}, \[contentActiveEventId, open, railLocateRequest, viewMode\]\);/);
+  assert.doesNotMatch(surface, /if \(!open \|\| following \|\| !contentActiveEventId\)/);
   // …and the selection-driven reveal steps aside in the Agent view, so the
   // two effects cannot fight over the same row.
-  assert.match(overlay, /if \(viewMode === "agent"\) \{\s*\n\s*return;/);
+  assert.match(surface, /if \(viewMode === "agent"\) \{\s*\n\s*return;/);
   // Yielding to the animated locate for one pass keeps the two reveals from
   // racing over the same row.
   assert.match(
-    overlay,
+    surface,
     /if \(railLocateRequest !== lastFollowLocateRef\.current\) \{\s*\n\s*lastFollowLocateRef\.current = railLocateRequest;\s*\n\s*return;/,
   );
 });
@@ -1155,7 +1185,7 @@ test("a selected Agent step carries a breathing highlight", () => {
 /** The Mac frame's border and title bar stay pinned; only the inner region
  * scrolls, so its scrollbar hugs the frame's own edge. */
 test("the Mac frame keeps its border fixed and scrolls only its inner region", () => {
-  assert.match(overlay, /preview-mac-frame__scroll/);
+  assert.match(surface, /preview-mac-frame__scroll/);
   assert.match(stylesForOverlay, /\.preview-mac-frame \{\s*\n\s*display: flex;/);
   assert.match(stylesForOverlay, /\.preview-mac-frame__scroll \{[\s\S]*?overflow: auto;/);
 });
@@ -1407,8 +1437,8 @@ test("a return to the tail re-arms the rail Live toggle", () => {
   );
   assert.match(agentTranscript, /onReturnToBottomRef\.current\?\.\(\)/);
   assert.match(agentTranscript, /tailReturnRef\.current = absoluteBottom/);
-  assert.match(overlay, /onReturnToBottom\?: \(\) => void/);
-  assert.match(overlay, /onReturnToBottom=\{onReturnToBottom\}/);
+  assert.match(surface, /onReturnToBottom\?: \(\) => void/);
+  assert.match(surface, /onReturnToBottom=\{onReturnToBottom\}/);
   assert.match(app, /onOverlayReturnToBottom: \(\) => void/);
   assert.match(app, /onOverlayReturnToBottom=\{handleOverlayReturnToBottom\}/);
   assert.match(
@@ -1469,12 +1499,19 @@ test("a scroll gesture blocks automatic follow for one quiet window", () => {
 
 /** The inspector's Output tab reuses the wide layer's one content pipeline. */
 test("Output tab offers the shared Preview and the raw Code view", () => {
-  assert.match(app, /preparePreview,[\s\S]{0,80}PayloadOverlayAtom/);
+  // The inspector's Output tab reuses the wide layer's pipeline: the preview
+  // resolver is defined in the shared surface and re-exported through the
+  // dialog module, so both surfaces read one definition.
+  assert.match(app, /preparePreview\(capturedOutput, "default"\)/);
+  assert.match(
+    overlay,
+    /export \{[\s\S]*?preparePreview,[\s\S]*?\} from "@\/components\/payload-surface"/,
+  );
   assert.match(app, /tab === "output" \? \(/);
   assert.match(app, /<MarkdownView source=\{outputPreview\.source\} \/>/);
   assert.match(app, /<JsonViewer value=\{payloadByTab\.output\} \/>/);
-  assert.match(overlay, /export function preparePreview\(/);
-  assert.match(overlay, /source,\s*\n\s*contentHtml: rendered\.html/);
+  assert.match(surface, /export function preparePreview\(/);
+  assert.match(surface, /source,\s*\n\s*contentHtml: rendered\.html/);
 });
 
 /** Every captured image surface shares one zoom layer; the Markdown images
@@ -1525,4 +1562,46 @@ test("captured text is normalized before the single Markdown decision", () => {
   assert.match(numberedCode, /export function filePathFromNumberedDump/);
   assert.match(previewLib, /filePathFromNumberedDump\(text\)/);
   assert.match(previewLib, /languageFromFilePath\(filePath \?\? dumpPath\)/);
+});
+
+/**
+ * The enlarged dialog is a thin shell over the shared surface: it delegates
+ * the whole reading to `PayloadSurface` (dialog mode) and carries no second
+ * view-mode state. The one view state lives at the app root, shared by the
+ * docked panel and the dialog, persisted under `ASTROX_PAYLOAD_VIEW`; both
+ * read the single `buildPayloadDocument` projection gated on the left column
+ * being open.
+ */
+test("the dialog is a thin shell over the shared surface with one app-level view state", () => {
+  assert.match(overlay, /<PayloadSurface/);
+  assert.match(overlay, /mode="dialog"/);
+  assert.match(overlay, /documentKey=\{document\.key\}/);
+  // Neither surface keeps a component-local view-mode state of its own.
+  assert.doesNotMatch(overlay, /useState<PayloadViewMode>/);
+  assert.doesNotMatch(surface, /useState<PayloadViewMode>/);
+  // The docked panel and the dialog are the two shells of one projection.
+  assert.match(app, /<CapturedPayloadPanel/);
+  assert.match(app, /document=\{payloadDocument\}/);
+  assert.match(app, /buildPayloadDocument\(/);
+  assert.match(app, /buildPayloadAtoms\(/);
+  // The view state is held once, at the root, and persisted by the app.
+  assert.match(app, /const \[payloadViewMode, setPayloadViewMode\] = useState/);
+  assert.match(app, /storageKeys\.payloadViewMode/);
+});
+
+/**
+ * The CAPTURED PAYLOAD region must not fabricate content: a run with no
+ * selected payload shows its identity, and a not-yet-loaded first snapshot
+ * reads as a skeleton, never "0 runs" or a `{message: null}` stub.
+ */
+test("the docked region stays truthful in its loading and empty states", () => {
+  const panel = readFileSync(
+    new URL("../src/components/captured-payload-panel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(panel, /正在载入捕获事件…/);
+  assert.match(panel, /选择一条运行查看捕获载荷/);
+  // No run is open only when the chain is empty; a run whose newest payload is
+  // blank still shows, so the empty state keys off the chain, not the payload.
+  assert.match(panel, /document\.atoms\.length > 0/);
 });

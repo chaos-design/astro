@@ -451,6 +451,30 @@ chatgpt 的 Hook）不显示该标签，与「没有模型」不加区分。一�
 收起为 `RUNS` 轨道，为中央拓扑释放更多桌面空间。
 展开状态写入 `ASTROX_HISTORY_OPEN`，刷新后恢复。
 
+**左栏下半：CAPTURED PAYLOAD 常驻区。** 左栏不再是只有 RUN HISTORY：它上下各占 50%、
+各自独立滚动——上半是 RUN HISTORY，下半是常驻的 **CAPTURED PAYLOAD** 区（列宽
+`--left-panel-width` 保持 240 px，窄屏 220 px，不挤压中列画布）。选中一条运行后，下半区
+立即显示这条运行的 Agent 数据链，不用打开模态就能滚动阅读思考、回复与工具结果。三个
+视图 `Agent` / `Preview` / `Code` 切换（默认 `Agent`），与右上检查器弹出的**放大浮层**共用
+同一份投影（`buildPayloadDocument`）和同一份视图态（`ASTROX_PAYLOAD_VIEW`，刷新后保留），
+两个界面绝不会出现两份不同的视图或选中态：
+
+- RUN HISTORY 选运行 / 选消息 → 下半区换文档、滚动回顶、pending 清零；不改中央拓扑/轨迹、
+  不清空筛选与时间窗；
+- 拓扑 / 轨迹 / LOG 选原子 → 下半区按该事件定位、视图态保持原样，**不自动弹浮层、不切
+  `activeView`**；
+- 下半区选 Agent 步骤 / 原子 → 在**当前激活的**拓扑或轨迹中定位（只发激活的那一个），
+  不改 RUN HISTORY 的选中行与 live 筛选；
+- 点「展开」→ 打开**同一份文档**的放大浮层（rail + 双栏 Preview + Code）；关闭后焦点
+  回到下半区的展开按钮，视图态与选中原子保留；
+- 执行中的运行按 `Live` 跟随推进，读者滚离底部时面板保持阅读位置，点「回到最新」才恢复；
+  切换运行后重置滚动与 pending 计数；
+- 折叠左栏时两个 pane 一起卸载、派生归零；展开后按持久化视图态与当前文档重挂载。
+
+空/加载态保持诚实：首屏快照未到显示骨架「正在载入捕获事件…」（绝不闪「0 runs」）；
+没有选中运行显示「选择一条运行查看捕获载荷」；运行存在但选中事件无载荷则显示事件身份加
+「该事件没有可展示载荷」（不渲染 `{message: null}` 空壳）。
+
 ### 5.4 中央工作区
 
 中央区域使用当前选中的 Prompt 子运行，并提供两种视图：
@@ -1270,6 +1294,7 @@ astro-trace doctor
 | `ASTROX_PERF_HUD` | `true` / `false` | 性能面板是否开启，默认 `false` |
 | `ASTROX_TASK_COMPLETION_CHIME` | `true` / `false` | 任务完成提示音是否开启，默认 `true` |
 | `ASTROX_CHIME_STYLE` | `bright` / `soft` / `pulse` | 提示音音色（清脆/柔和/脉冲），默认 `bright` |
+| `ASTROX_PAYLOAD_VIEW` | `agent` / `preview` / `code` | CAPTURED PAYLOAD 常驻区与放大浮层共用的阅读视图，默认 `agent` |
 
 旧 `astro-theme`、`astro-platform` 与 `astro:perf-hud` 会在对应新键写入后删除：
 前两者自动迁移，`astro:perf-hud` 是早版 `?perf=1` 参数留下的开启标记（值为 `1`），
