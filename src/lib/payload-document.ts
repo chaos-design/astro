@@ -38,18 +38,11 @@ import type {
 } from "@/types/trace";
 
 /**
- * Which payload a reading looks at. The dialog inherits the inspector tab and
- * the docked panel defaults to `output`; both go through the same resolver, so
- * Input / Output / Raw is an explicit argument, never a side effect of which
- * component happens to be mounted.
+ * Which half of an atom's capture a reading looks at. The payload view reads
+ * `output` only (the raw JSON is its Code toggle); the parameter stays explicit
+ * so the resolver never has to guess from whichever component is mounted.
  */
 export type PayloadScope = "input" | "output" | "raw";
-
-export function resolvePayloadScope(
-  tab: string | null | undefined,
-): PayloadScope {
-  return tab === "input" || tab === "raw" ? tab : "output";
-}
 
 /**
  * One row of the payload rail: a LOG-standard view of one trace event of the

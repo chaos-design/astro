@@ -1,11 +1,18 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import type { PlatformId } from "@/types/trace";
 
-export type ActiveView = "topology" | "trajectory";
 /**
- * The reading surface of CAPTURED PAYLOAD. It is a presentation choice shared
- * by the docked panel and the enlarged dialog, never a third `ActiveView`: the
- * payload region is permanent and parallel to the topology/trajectory canvas.
+ * What fills the canvas. The three views are peers: the execution topology, the
+ * run trajectory, and the captured payload of the run being read. The payload
+ * used to be a permanent left-column pane plus a global dialog; it is a canvas
+ * view now, so the 240px RUN HISTORY track keeps its full height and the
+ * payload gets the width a tool result needs.
+ */
+export type ActiveView = "topology" | "trajectory" | "payload";
+/**
+ * The reading surface of CAPTURED PAYLOAD: agent steps, a Markdown preview, or
+ * the raw JSON. One presentation choice, held once in App and persisted; the
+ * payload view is the only surface that renders it.
  */
 export type PayloadViewMode = "agent" | "preview" | "code";
 export type HistoryRangeId =
@@ -233,6 +240,34 @@ export const chimeStyleOptions: ReadonlyArray<{
 
 /** Mode used until the reader picks another one in the payload panel. */
 export const defaultPayloadViewMode: PayloadViewMode = appDefaults.payloadViewMode;
+
+/**
+ * The canvas views, in switch order. The first two read the run as a graph and
+ * as a transcript; the third reads the captured payload of the atom the reader
+ * selected. One list feeds the toolbar switch and the Settings default, so a
+ * fourth view cannot appear in one place and be missing from the other.
+ */
+export const activeViewOptions: ReadonlyArray<{
+  id: ActiveView;
+  label: string;
+}> = [
+  { id: "topology", label: "执行拓扑" },
+  { id: "trajectory", label: "运行轨迹" },
+  { id: "payload", label: "捕获载荷" },
+];
+
+export function isActiveView(
+  value: string | null | undefined,
+): value is ActiveView {
+  return activeViewOptions.some((option) => option.id === value);
+}
+
+/** Toolbar eyebrow per view — the canvas always says what it is showing. */
+export const activeViewEyebrows: Readonly<Record<ActiveView, string>> = {
+  topology: "EXECUTION TOPOLOGY",
+  trajectory: "RUN TRAJECTORY",
+  payload: "CAPTURED PAYLOAD",
+};
 
 export const payloadViewModeOptions: ReadonlyArray<{
   id: PayloadViewMode;

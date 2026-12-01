@@ -142,24 +142,25 @@
     underline), inline code is 0.92em so the chip never inflates the line
     height, tables collapse borders with a tinted header row and zebra rows,
     and blockquotes carry the violet border and tint. The inspector's
-    Input/Output/Raw tabs and the
-    global overlay share these two single sources. CAPTURED PAYLOAD is a permanent
-    left-column region (50/50 with RUN HISTORY, each independently scrolling);
-    its single projection is the pure `buildPayloadDocument`
+    Input/Output/Raw tabs and the payload view share these two single sources.
+    CAPTURED PAYLOAD is the **canvas's third view** (`ActiveView`, selected by
+    the third item of `.canvas-view-switch`) — no longer a left-column pane and
+    no longer a global dialog: while it is on screen the workspace drops the
+    EVENTS column (`.studio-workspace.is-payload-view`) and the canvas drops the
+    playback row (`.canvas-column.is-payload-view`), leaving RUN HISTORY the
+    whole left track. Its single projection is the pure `buildPayloadDocument`
     (`src/lib/payload-document.ts`), which yields a `PayloadDocument` (atoms /
-    agentView / event index / row-first payload resolution / question binding).
-    The docked panel and the enlarged dialog share one renderer,
-    `src/components/payload-surface.tsx` (`PayloadSurface`, `docked` / `dialog`
-    shells) and one view state, `payloadViewMode` (single app-level source,
-    persisted as `ASTROX_PAYLOAD_VIEW`, default `agent`, synced both ways —
-    never a second `viewMode`); `src/components/payload-overlay.tsx` is a thin
-    Radix Dialog wrapper (the accessible title and dialog only, rendering
-    `PayloadSurface mode="dialog"`; it keeps no view-mode state of its own). One
-    toggle offers `Agent` (the default: the same event sequence projected as
-    thinking blocks, merged replies, tool results and questions), `Preview`
-    (rendered Markdown — headings, GFM task lists, highlighted code — and
-    question/option/answer lists) and `Code` (the untouched structured JSON),
-    never a second conversion or sanitizer.
+    agentView / event index / row-first payload resolution / question binding),
+    gated on `activeView === "payload"`. `PayloadSurface`
+    (`src/components/payload-surface.tsx`) is the whole reading and the only
+    mount; `payloadViewMode` stays a single app-level source (persisted as
+    `ASTROX_PAYLOAD_VIEW`, default `agent`). The inspector's expand button and
+    the playback footer's braces button now switch that view instead of opening
+    a modal. One toggle offers `Agent` (the default: the same event sequence
+    projected as thinking blocks, merged replies, tool results and questions),
+    `Preview` (rendered Markdown — headings, GFM task lists, highlighted code —
+    and question/option/answer lists) and `Code` (the untouched structured
+    JSON), never a second conversion or sanitizer.
     Clients that only publish hook events (WorkBuddy / CodeBuddy / Claude /
     ZCode) carry no thinking or intermediate reply in their payloads; the one
     recovery path is `plugin/transcript-enrich.cjs`: it reads the host's
@@ -309,7 +310,7 @@
     identity lives in the header rather than a native title tooltip. No native
     `title` hover tooltips remain in the Agent view or the overlay rail. The
     global popup's rail instead has one controlled `AtomHoverCardLayer`
-    (`payload-overlay.tsx`): hovering a log atom anchors a single fixed card
+    (`payload-surface.tsx`): hovering a log atom anchors a single fixed card
     showing that row's own turn / sequence / event / key / type / status / time /
     duration / pair / summary, the card stays open as the pointer moves onto
     it, and the row still jumps on click. A tool step's header row carries its
@@ -435,7 +436,7 @@
     never ellipsize again, and the override selectors carry the
     `.atomic-log__row` scope so they out-rank the base row rules that follow
     later in the file. Arrow / Home / End move focus, and
-    `payload-overlay.tsx` must not grow a second row implementation, taxonomy
+    `payload-surface.tsx` must not grow a second row implementation, taxonomy
     or tone map. The rail header carries a **Live toggle** mirroring the
     console's live following: availability keys off the *recorded* status
     (`getRunHistoryDisplayStatus` — the RUNNING capsule the RUN HISTORY card

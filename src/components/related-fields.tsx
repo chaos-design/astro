@@ -27,22 +27,22 @@ export function RelatedValue({ value }: { value: string }) {
   const images = findDataImages(value);
   if (images.length) {
     return (
-      <span className="payload-overlay__field-images">
+      <span className="payload-surface__field-images">
         {images.map((src, index) => (
           <ZoomableImage
             alt={`内嵌图片 ${index + 1}`}
-            className="payload-overlay__field-image"
+            className="payload-surface__field-image"
             key={src}
             loading="lazy"
             src={src}
           />
         ))}
-        <span className="payload-overlay__field-image-note">
+        <span className="payload-surface__field-image-note">
           {images.length} 张内嵌图片
         </span>
         <button
           aria-expanded={expanded}
-          className="payload-overlay__field-more"
+          className="payload-surface__field-more"
           onClick={() => setExpanded((current) => !current)}
           title={expanded ? "收起原始字段" : "查看原始字段"}
           type="button"
@@ -61,7 +61,7 @@ export function RelatedValue({ value }: { value: string }) {
     <>
       <span
         className={cn(
-          "payload-overlay__field-text",
+          "payload-surface__field-text",
           !expanded && "is-folded",
         )}
       >
@@ -69,7 +69,7 @@ export function RelatedValue({ value }: { value: string }) {
       </span>
       <button
         aria-expanded={expanded}
-        className="payload-overlay__field-more"
+        className="payload-surface__field-more"
         onClick={() => setExpanded((current) => !current)}
         title={expanded ? "收起该值" : "展开该值全文"}
         type="button"
@@ -98,10 +98,10 @@ export function RelatedFields({
   resetToken?: string;
 }) {
   if (!fields.length) {
-    return <p className="payload-overlay__empty">没有关联数据。</p>;
+    return <p className="payload-surface__empty">没有关联数据。</p>;
   }
   return (
-    <dl className="payload-overlay__fields">
+    <dl className="payload-surface__fields">
       {fields.map((field) => {
         // Array elements open with their own indexed row (`questions[0]`,
         // `options[1]`) and their members indent beneath it, so a repeated
@@ -115,8 +115,8 @@ export function RelatedFields({
         return (
           <div
             className={cn(
-              "payload-overlay__field",
-              field.groupHeader && "payload-overlay__field--group",
+              "payload-surface__field",
+              field.groupHeader && "payload-surface__field--group",
               field.annotation && "is-annotation",
             )}
             key={`${resetToken}\u0000${field.key}`}
@@ -128,7 +128,7 @@ export function RelatedFields({
           >
             <dt title={field.key}>
               {field.groupHeader ? (
-                <span className="payload-overlay__field--group-index">
+                <span className="payload-surface__field--group-index">
                   {field.label}
                 </span>
               ) : (
@@ -136,7 +136,7 @@ export function RelatedFields({
               )}
             </dt>
             {field.groupHeader ? null : field.items ? (
-              <dd className="payload-overlay__field-list">
+              <dd className="payload-surface__field-list">
                 <ul>
                   {field.items.map((item, index) => (
                     <li key={index} title={item}>

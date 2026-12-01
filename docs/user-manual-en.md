@@ -556,54 +556,53 @@ parent row *is* that message). The left panel can collapse to a `RUNS` rail to
 give the topology more desktop workspace.
 The expanded state is stored in `ASTROX_HISTORY_OPEN` and restored after refresh.
 
-**Lower half of the left column: the CAPTURED PAYLOAD region.** The left column is no
-longer just RUN HISTORY: it splits into two equal, independently scrolling regions —
-RUN HISTORY on top and a permanent **CAPTURED PAYLOAD** region below (the
-`--left-panel-width` track stays 240 px, 220 px on narrow screens, so the canvas is
-untouched). Once you pick a run, the lower region immediately shows that run's Agent
-data chain, so you can read the thinking, replies and tool results without opening a
-modal. The `Agent` / `Preview` / `Code` switch (default `Agent`) is shared with the
-**enlarged dialog** the inspector opens: both read one projection
-(`buildPayloadDocument`) and one view state (`ASTROX_PAYLOAD_VIEW`, persisted across
-reloads), so the two surfaces can never show different views or selections:
+**The canvas's third view: CAPTURED PAYLOAD.** The canvas view switch now has three
+items — topology, trajectory and **captured payload** (the braces icon). The third one
+fills the centre column with the payload: no longer the lower half of the left column,
+no longer a global dialog. RUN HISTORY gets the whole left track back (240 px, 220 px
+on narrow screens), and while this view is on screen the EVENTS column and the
+playback bar step aside, handing both their width and height to one tool result. Picking
+a run is enough to read its Agent data chain; the `Agent` / `Preview` / `Code` reading
+(default `Agent`) and its `ASTROX_PAYLOAD_VIEW` state (persisted across reloads) still
+exist exactly once:
 
 - Picking a run / message in RUN HISTORY swaps the document, scrolls to the top and
   clears the pending count; it does not change the central topology/trajectory, and it
   does not clear the filter or time window;
-- Picking an atom in topology / trajectory / LOG locates that event in the lower
-  region, keeping the current view — it does **not** auto-open the dialog or switch
-  `activeView`;
-- Picking an Agent step / atom in the lower region locates it in the *currently
-  active* topology or trajectory (only the active one), and never changes RUN
-  HISTORY's selected row or the live filter;
-- "Expand" opens the enlarged dialog over the **same document** (rail + two-column
-  Preview + Code); closing it returns focus to the region's expand control and keeps
-  the view state and the selected atom;
-- An executing run advances with the `Live` toggle; the region holds your reading
-  position when you scroll away and only resumes when you jump back to the newest
-  message; switching runs resets scroll and the pending count;
-- Collapsing the left column unmounts both panes and zeroes the derivation; expanding
-  re-mounts them with the persisted view state and the current document.
+- Picking an atom in topology / trajectory / LOG leaves the payload view's selection on
+  that event, keeping the current reading for when you switch to it;
+- Picking an Agent step / atom in the payload view locates it in the *currently active*
+  topology or trajectory when you switch back (only the active one), and never changes
+  RUN HISTORY's selected row or the live filter;
+- The inspector's expand button and the playback footer's braces button both switch to
+  this view instead of opening a modal, keeping the view state and the selected atom;
+- An executing run advances with the `Live` toggle in the payload head; the reading
+  holds your position when you scroll away and only resumes when you jump back to the
+  newest message; switching runs resets scroll and the pending count;
+- Collapsing the left column only affects RUN HISTORY; the payload view stays in the
+  canvas and its derivation stays gated on the view.
 
-The empty / loading states stay truthful: before the first snapshot a skeleton reads
-"loading captured events…" (never a "0 runs" flash); with no run open it reads "pick a
-run to view its captured payload"; with a run but a blank selected payload it shows the
-event identity plus "no payload to show for this event" (never a `{message: null}` stub).
+The empty / loading states stay truthful: before the first snapshot it reads "loading
+captured events…" (never a "0 runs" flash); with no run open it reads "pick a run to
+view its captured payload"; with a run but a blank selected payload it shows the event
+identity plus "no payload to show for this event" (never a `{message: null}` stub).
 
 ### 5.4 Main Workspace
 
 The workspace renders the selected prompt run. It provides:
 
 - **Execution Topology**: semantic atoms grouped into domains;
-- **Run Trajectory**: observed steps grouped by turn and Input / Model / Tools lanes.
+- **Run Trajectory**: observed steps grouped by turn and Input / Model / Tools lanes;
+- **Captured Payload**: the run's per-event captured payload (previous section); its
+  view hides the EVENTS column and the playback bar.
 
 Toolbar controls:
 
 - platform context: ChatGPT, Claude Code, Trae, and other configured agents,
   plus an **Others** catch-all;
-- topology/trajectory switch;
+- topology / trajectory / captured-payload switch;
 - atom and edge guide;
-- all atoms/runtime atoms switch;
+- all atoms/runtime atoms switch (topology only);
 - open event panel.
 
 Platform switching does not change raw events. All supported platform contexts
@@ -689,8 +688,10 @@ The inspector provides:
 - `Raw`: full normalized event;
 - copy control for structured JSON;
 - an expand control in the inspector header, available on `Input` / `Output` /
-  `Raw`, opens a **global overlay** that shows the same payload in a much larger
-  area. The overlay has an `Agent` / `Preview` / `Code` switch, defaulting to
+  `Raw` (and the braces button in the playback footer), switches the canvas to
+  the **captured payload view**, which gives the same payload the whole centre
+  column — the EVENTS column and the playback bar step aside while it is open.
+  The view has an `Agent` / `Preview` / `Code` switch, defaulting to
   `Agent`: `Preview` splits into two
   panes — "Atom content" (the text the atom actually carried; a payload that
   carries a structured `questions` list shows the question / option / answer
@@ -734,8 +735,8 @@ The inspector provides:
   single text shows as readable field lines rather than field labels plus fenced
   JSON. The inspector's `{ contract, captured }` wrapper previews only
   `captured`, keeping topology metadata out of the layer. `Code` is the raw,
-  token-coloured JSON of the same payload, so both readings stay in one dialog;
-  with nothing previewable the overlay says so and `Code` still shows it.
+  token-coloured JSON of the same payload, so both readings stay in one view;
+  with nothing previewable the view says so and `Code` still shows it.
   Images and files are typed by one classifier (`src/lib/captured-image.ts`
   owns the MIME whitelist): whitelisted data URLs, remote image URLs and local
   image paths render as images (raw base64 becomes a short 内嵌图片 label with
@@ -810,15 +811,16 @@ The inspector provides:
   scroll test is throttled to one layout read per frame, so the console's
   once-a-second refresh never re-lays out the transcript. `Preview` and `Code`
   remain one click away.
-  Escape or the scrim closes the layer. A left rail shows the current run's
+  Picking the topology or trajectory item closes the view. A left rail shows
+  the current run's
   **message chain in the LOG's own data standard**: every event of the run,
   newest first, split by the same turn separators the LOG prints, with the row
   number the LOG prints for that event. Picking a row jumps to that step's
   payload and moves the whole console with it. The rail shares the single
   console selection
-  with the canvas, LOG and inspector — selecting a row in the overlay also moves
-  the main console to that event, so the overlay can never highlight A while the
-  canvas stays on B. The selected row is highlighted (a larger type and a
+  with the canvas, LOG and inspector — selecting a row in the payload view also
+  moves the main console to that event, so the view can never highlight A while
+  the canvas stays on B. The selected row is highlighted (a larger type and a
   brighter selection treatment) and marked `aria-current`.
   Each row is the same LOG row: sequence number, TYPE badge, display key,
   timestamp (date + clock), the action / summary line, the closed tool call's
@@ -828,7 +830,7 @@ The inspector provides:
   beyond, zero components dropping) and the pair marker that
   names the other half's row — so the
   chain of what happened when, and how long it took, is reproducible without
-  leaving the dialog. Arrow /
+  leaving the view. Arrow /
   Home / End move focus between rows. The head is one row: a search box with a
   clear button, two jump-to-edge buttons (both mounted with reserved width, the
   unreachable edge greyed out), and the Live toggle. The title is a formal
@@ -1728,7 +1730,7 @@ only effective display state.
 | `ASTROX_PERF_HUD` | `true` / `false` | Performance panel on, `false` unless changed |
 | `ASTROX_TASK_COMPLETION_CHIME` | `true` / `false` | Task-completion chime on, `true` unless changed |
 | `ASTROX_CHIME_STYLE` | `bright` / `soft` / `pulse` | Chime timbre (bright/soft/pulse), `bright` unless changed |
-| `ASTROX_PAYLOAD_VIEW` | `agent` / `preview` / `code` | CAPTURED PAYLOAD reading shared by the docked panel and the dialog, `agent` unless changed |
+| `ASTROX_PAYLOAD_VIEW` | `agent` / `preview` / `code` | CAPTURED PAYLOAD canvas view's reading, `agent` unless changed |
 
 Legacy `astro-theme`, `astro-platform`, and `astro:perf-hud` values are removed
 after the corresponding new key is written: the first two migrate automatically;

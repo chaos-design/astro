@@ -1773,7 +1773,7 @@ export function AgentTranscript({
           {view.steps.length ? (
             stepCards
           ) : (
-            <p className="payload-overlay__empty">这次运行还没有可呈现的事件。</p>
+            <p className="payload-surface__empty">这次运行还没有可呈现的事件。</p>
           )}
         </div>
         {live && !showJump ? (

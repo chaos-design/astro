@@ -7,7 +7,6 @@ import {
   Code2,
   Crosshair,
   Eye,
-  Maximize2,
   Radio,
   Search,
   X,
@@ -33,11 +32,6 @@ import { PlatformIcon } from "@/components/platform-icon";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
 import { cn } from "@/lib/utils";
 import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@/components/ui/toggle-group";
@@ -47,23 +41,15 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import {
-  QuestionPreview,
-  type QuestionAnswerBinding,
-} from "@/components/question-content";
+import { QuestionPreview } from "@/components/question-content";
 import { RelatedFields } from "@/components/related-fields";
 import type { PayloadViewMode } from "@/config/app-config";
 import type {
   PayloadDocument,
   PayloadScope,
 } from "@/lib/payload-document";
-import type { AgentView } from "@/lib/agent-view";
 import { getAtomPlatformConfig } from "@/config/atom-platforms";
-import type {
-  PlatformId,
-  RunTerminalReason,
-  TraceRunStatus,
-} from "@/types/trace";
+import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
 import { renderMarkdownPreview } from "@/lib/markdown-preview";
 import {
   contentToMarkdown,
@@ -78,11 +64,19 @@ import { findPayloadFilePath } from "@/lib/numbered-code";
 import { markdownWithEmbeddedImages } from "@/lib/embedded-image";
 import { payloadToMarkdown } from "@/lib/payload-markdown";
 import { parseUserQuestionContent } from "@/lib/user-question-content";
-import { getEventSummary, type TracePairLink } from "@/lib/trace-model";
+import { getEventSummary } from "@/lib/trace-model";
 import type { TracePromptRun } from "@/types/trace";
 import type { TracePayload } from "@/types/trace";
 
 import type { PayloadOverlayAtom } from "@/lib/payload-document";
+
+/**
+ * Which half of an atom's capture this view reads. The canvas shows one thing
+ * at a time, so the Input / Output / Raw dial the inspector's tabs used to
+ * turn has no home here: the payload view always reads the atom's output, and
+ * the raw JSON is one Code toggle away.
+ */
+const PAYLOAD_VIEW_SCOPE: PayloadScope = "output";
 
 /** Past this length the card clamps its summary and offers an explicit fold. */
 const HOVER_SUMMARY_CHARS = 220;
@@ -132,7 +126,7 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
       }
       // Hide once the anchored row scrolls out of the rail's own viewport.
       const listBounds = anchor
-        .closest(".payload-overlay__atom-list")
+        .closest(".payload-surface__atom-list")
         ?.getBoundingClientRect();
       const anchorBounds = anchor.getBoundingClientRect();
       if (
@@ -181,20 +175,20 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
   }
   return (
     <div
-      className="payload-overlay__atom-hover"
+      className="payload-surface__atom-hover"
       onClick={() => onSelectAtom(card.atomId, card.id)}
       onPointerEnter={onCardPointerEnter}
       onPointerLeave={onCardPointerLeave}
       ref={cardRef}
       role="tooltip"
     >
-      <div className="payload-overlay__atom-hover-card">
-        <div className="payload-overlay__atom-hover-head">
-          <span className="payload-overlay__atom-hover-sequence">{card.sequence}</span>
-          <span className="payload-overlay__atom-hover-turn">Turn {card.turn}</span>
-          <span className="payload-overlay__atom-hover-event">{card.eventName}</span>
+      <div className="payload-surface__atom-hover-card">
+        <div className="payload-surface__atom-hover-head">
+          <span className="payload-surface__atom-hover-sequence">{card.sequence}</span>
+          <span className="payload-surface__atom-hover-turn">Turn {card.turn}</span>
+          <span className="payload-surface__atom-hover-event">{card.eventName}</span>
         </div>
-        <dl className="payload-overlay__atom-hover-fields">
+        <dl className="payload-surface__atom-hover-fields">
           {card.type?.trim() ? (
             <div>
               <dt>TYPE</dt>
@@ -236,7 +230,7 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
           <>
             <p
               className={cn(
-                "payload-overlay__atom-hover-summary",
+                "payload-surface__atom-hover-summary",
                 card.summary.length > HOVER_SUMMARY_CHARS &&
                   (summaryExpanded ? "is-expanded" : "is-clamped"),
               )}
@@ -246,7 +240,7 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
             {card.summary.length > HOVER_SUMMARY_CHARS ? (
               <button
                 aria-expanded={summaryExpanded}
-                className="payload-overlay__atom-hover-toggle"
+                className="payload-surface__atom-hover-toggle"
                 onClick={(event) => {
                   // Folding the text is not a jump: keep the pointer on the
                   // card and let the layout effect re-place the grown card.
@@ -262,7 +256,7 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
             ) : null}
           </>
         ) : null}
-        <p className="payload-overlay__atom-hover-hint">
+        <p className="payload-surface__atom-hover-hint">
           {summaryExpanded
             ? "展开内容可在卡片内滚动 · 点击卡片跳转到此原子"
             : "点击卡片跳转到此原子"}
@@ -290,8 +284,8 @@ export type PreparedPreview = {
 
 /**
  * Prepare one row's preview exactly once. Markdown rendering (parsing plus a
- * DOM sanitizer pass) is the expensive part of switching rows in the global
- * layer; the cache lives in the dialog instance so going back to a row is a
+ * DOM sanitizer pass) is the expensive part of switching rows in the payload
+ * view; the cache lives in the surface instance so going back to a row is a
  * lookup, not a re-render of the same Markdown. The pane shows the payload's
  * *core* information, not its envelope: a split with prose renders as Markdown
  * (lists, fenced code — highlighted by data type), one without falls to the
@@ -352,10 +346,10 @@ export function preparePreview(
 }
 
 /**
- * The inspector's wide surface for one Input / Output / Raw payload. It is a
- * Dialog, so Radix portals it to the document body: the layer is global no
- * matter which panel mounted it, and Escape / outside-click close it like the
- * other console dialogs. The toggle keeps both readings available: `Preview`
+ * CAPTURED PAYLOAD: the canvas's third view for one run's captured payload. It
+ * is not a dialog and not a panel — it fills the cell the topology and the
+ * trajectory fill, and the view switch above it is the only way in and out.
+ * The toggle keeps both readings available: `Preview`
  * splits the atom into what it carried (rendered as Markdown with highlighted
  * code) and the related data around it (time, path, annotations) while `Code`
  * keeps the untouched structured payload.
@@ -375,10 +369,10 @@ export function preparePreview(
  * stops advancing.
  */
 /**
- * ‹ n/N › message stepping, mounted in the overlay's header beside the agent
- * name: the dialog is the "global popup" the reader switches messages from,
- * so the stepper lives with the view it drives. The parent owns the
- * navigation; the LOG lands on the target's anchor event.
+ * ‹ n/N › message stepping, mounted in the payload head beside the agent name:
+ * the view is where the reader switches messages from, so the stepper lives
+ * with the view it drives. The parent owns the navigation; the LOG lands on
+ * the target's anchor event.
  */
 function MessageStepper({
   activeKey,
@@ -440,13 +434,11 @@ function MessageStepper({
 }
 
 export type PayloadSurfaceProps = {
-  /** Docked in the left column, or enlarged in the dialog. */
-  mode: "docked" | "dialog";
-  /** The one projection both surfaces read — never a second derivation. */
+  /** What the canvas is showing, for the region's accessible name. */
+  label: string;
+  /** The one projection this view reads — never a second derivation. */
   document: PayloadDocument;
-  /** A change of run resets the rail's local query / hover / reading position. */
-  documentKey: string;
-  /** Controlled from the app so the two surfaces can never show different views. */
+  /** Controlled from the app: the Agent / Preview / Code reading. */
   viewMode: PayloadViewMode;
   onViewModeChange: (mode: PayloadViewMode) => void;
   /**
@@ -462,34 +454,26 @@ export type PayloadSurfaceProps = {
   } | null;
   /** The service base, for the image preview window's file endpoint. */
   apiBase: string;
+  /** ‹ n/N › message stepping for the run being read, beside its agent badge. */
   messageStepper?: {
     activeKey: string;
     onStep: (delta: 1 | -1) => void;
     runs: readonly TracePromptRun[];
   } | null;
   agentRunExecuting?: boolean;
-  /** Dialog inherits the inspector tab; the docked panel defaults to output. */
-  scope: PayloadScope;
   followAvailable?: boolean;
   following?: boolean;
-  label: string;
   onFollowingChange?: (following: boolean) => void;
-  onOpenChange: (open: boolean) => void;
   onReturnToBottom?: () => void;
   onSelectAtom: (atomId: string, eventId: string) => void;
-  open: boolean;
-  /** Fallback when no rail row is selected (the dialog's tab payload). */
-  payload?: unknown;
-  variant?: "default" | "question";
   selectedEventId: string;
-  /** Docked surface expands into the same dialog with the same document. */
-  onExpand?: () => void;
+  /** First snapshot still in flight: a placeholder, never "0 runs". */
+  loading?: boolean;
 };
 
 export function PayloadSurface({
-  mode,
+  label,
   document,
-  documentKey,
   viewMode,
   onViewModeChange,
   agentRunDurationMs = null,
@@ -497,19 +481,13 @@ export function PayloadSurface({
   agentRunState = null,
   apiBase,
   messageStepper = null,
-  scope,
   followAvailable = false,
   following = false,
-  label,
   onFollowingChange,
-  onOpenChange,
   onReturnToBottom,
   onSelectAtom,
-  open,
-  payload,
-  variant = "default",
   selectedEventId,
-  onExpand,
+  loading = false,
 }: PayloadSurfaceProps) {
   const {
     platform,
@@ -622,12 +600,12 @@ export function PayloadSurface({
     },
     [],
   );
-  // Escape (or any close that happens while the pointer is over a rail row)
-  // does not fire pointerleave, so the 120ms close timer never runs. Clear the
-  // hover on close: otherwise the fixed card stays over the console, still
-  // anchored to a row that has just unmounted.
+  // Switching views unmounts the surface while the pointer is over a rail row,
+  // so no pointerleave fires and the 120ms close timer never runs. Clear the
+  // hover on unmount: otherwise the fixed card stays over the console, still
+  // anchored to a row that no longer exists.
   useEffect(() => {
-    if (!open) {
+    if (!atoms.length) {
       if (atomHoverTimerRef.current !== null) {
         window.clearTimeout(atomHoverTimerRef.current);
         atomHoverTimerRef.current = null;
@@ -641,7 +619,7 @@ export function PayloadSurface({
     if (hoveredAtom && !atoms.some((atom) => atom.id === hoveredAtom.id)) {
       setHoveredAtom(null);
     }
-  }, [open, atoms, hoveredAtom]);
+  }, [atoms, hoveredAtom]);
   const syncRailEdges = useCallback(() => {
     const list = railListRef.current;
     if (!list) {
@@ -678,10 +656,10 @@ export function PayloadSurface({
       top: edge === "top" ? 0 : list.scrollHeight,
     });
   };
-  // Preview cache keyed by the selected event id. Switching rows in the rail —
-  // the action that used to stall the dialog — now reuses an already-prepared
-  // preview. The cache is scoped to the dialog instance; payloads are
-  // immutable, so a captured row's preview never goes stale within an open run.
+  // Preview cache keyed by the selected event id. Switching rows in the rail
+  // reuses an already-prepared preview. The cache is scoped to this view's
+  // instance; payloads are immutable, so a captured row's preview never goes
+  // stale within an open run.
   const cacheRef = useRef<Map<string, PreparedPreview>>(new Map());
   // A new run is a new document: the rail search, the hover card, the reading
   // line and the per-row preview cache all belong to the old run and must not
@@ -695,14 +673,16 @@ export function PayloadSurface({
     setRailRevealRequest((value) => value + 1);
     setAgentLocateRequest((value) => value + 1);
     setRailLocateRequest((value) => value + 1);
-  }, [documentKey]);
+  }, [document.key]);
   const activeRow = atoms.find((atom) => atom.id === selectedEventId) || null;
+  // The canvas view always reads the atom's output payload: the inspector's
+  // Input / Raw tabs were the other reading's dial, and they went with it.
   const activePayload = activeRow
-    ? resolvePayload(activeRow.atomId, activeRow.id, scope)
-    : payload;
+    ? resolvePayload(activeRow.atomId, activeRow.id, PAYLOAD_VIEW_SCOPE)
+    : null;
   const activeVariant = activeRow
-    ? variantForAtom(activeRow.atomId, activeRow.id, scope)
-    : variant;
+    ? variantForAtom(activeRow.atomId, activeRow.id, PAYLOAD_VIEW_SCOPE)
+    : "default";
   const getPreview = (rowKey: string, rowPayload: unknown, rowVariant: "default" | "question"): PreparedPreview => {
     const cache = cacheRef.current;
     const cached = cache.get(rowKey);
@@ -718,14 +698,14 @@ export function PayloadSurface({
   // selection that is not in the rail (nothing selected yet) falls back to the
   // caller-provided payload.
   const preview = getPreview(
-    `${scope}:${activeRow?.id || "current"}`,
+    `${PAYLOAD_VIEW_SCOPE}:${activeRow?.id || "current"}`,
     activePayload,
     activeVariant,
   );
   // The wrapper object must be as stable as the html string: React compares
   // `dangerouslySetInnerHTML` by object identity, not by the string inside,
   // so an inline literal re-set the same markup on every app tick (the
-  // console re-renders each second while the dialog is open) and every
+  // console re-renders each second while the view is open) and every
   // rewrite recreated the children — a reader's horizontal scroll inside a
   // wide code block, or a fenced block's badge row, snapped back to 0 about
   // once a second. Memoizing on the string lets React skip identical markup.
@@ -766,7 +746,7 @@ export function PayloadSurface({
     return null;
   };
   // A rail row is `position: relative`, so its `offsetTop` is measured from the
-  // nearest positioned ancestor (the fixed dialog), not from the list that
+  // nearest positioned ancestor (the canvas layer), not from the list that
   // actually scrolls — the rail itself establishes no containing block. Using
   // it directly here scrolled the list by roughly the header height. Convert
   // through viewport rects so the value shares `list.scrollTop`'s origin.
@@ -812,9 +792,6 @@ export function PayloadSurface({
     railTweenRef.current = requestAnimationFrame(step);
   };
   useEffect(() => {
-    if (!open) {
-      return;
-    }
     // In the Agent pane the rail follows the *reading line* instead (the
     // effect below): the reader scrolls the transcript, not the rail, so the
     // newest-event selection is not where their eyes are. Preview / Code keep
@@ -823,7 +800,7 @@ export function PayloadSurface({
       return;
     }
     const row = selectedRowRef.current;
-    const list = row?.closest<HTMLElement>(".payload-overlay__atom-list");
+    const list = row?.closest<HTMLElement>(".payload-surface__atom-list");
     if (!row || !list) {
       return;
     }
@@ -841,7 +818,7 @@ export function PayloadSurface({
     } else {
       list.scrollTop = target;
     }
-  }, [atoms.length, following, open, railRevealRequest, selectedEventId, railLocateRequest, viewMode]);
+  }, [atoms.length, following, railRevealRequest, selectedEventId, railLocateRequest, viewMode]);
   // The Agent pane's reading line moves through the chain as the reader
   // scrolls; the rail follows it: when the reading line lands on an atom that
   // drifted out of the rail's visible band, that row is scrolled back in —
@@ -853,7 +830,7 @@ export function PayloadSurface({
   // locate just fired is animated by the reveal above, so it is yielded to
   // here instead of raced.
   useEffect(() => {
-    if (!open || !contentActiveEventId) {
+    if (!contentActiveEventId) {
       return;
     }
     if (railLocateRequest !== lastFollowLocateRef.current) {
@@ -861,7 +838,7 @@ export function PayloadSurface({
       return;
     }
     const row = contentActiveRowRef.current;
-    const list = row?.closest<HTMLElement>(".payload-overlay__atom-list");
+    const list = row?.closest<HTMLElement>(".payload-surface__atom-list");
     if (!row || !list) {
       return;
     }
@@ -871,7 +848,7 @@ export function PayloadSurface({
       return;
     }
     list.scrollTop = target;
-  }, [contentActiveEventId, open, railLocateRequest, viewMode]);
+  }, [contentActiveEventId, railLocateRequest, viewMode]);
   const atomRefs = useRef<Array<HTMLButtonElement | null>>([]);
   // The reader's scroll position in the two preview panes, written by their
   // onScroll handlers (ref writes only — a streamed batch must not re-render).
@@ -1047,7 +1024,7 @@ export function PayloadSurface({
           return (
             <div
               aria-label={`Turn ${item.turn}`}
-              className="atomic-log__turn payload-overlay__turn"
+              className="atomic-log__turn payload-surface__turn"
               key={`rail-turn-${railIndex}`}
             >
               <span>{String(item.turn).padStart(2, "0")}</span>
@@ -1068,7 +1045,7 @@ export function PayloadSurface({
               aria-current={selected ? "true" : undefined}
               aria-label={`${atom.sequence} 第 ${atom.turn} 轮 ${atom.key} ${atom.action} ${atom.summary}`}
               className={cn(
-                "atomic-log__row payload-overlay__atom",
+                "atomic-log__row payload-surface__atom",
                 `tone-${atom.tone || "unknown"}`,
                 hookPhase && `hook-${hookPhase}`,
                 running && "is-running",
@@ -1110,7 +1087,7 @@ export function PayloadSurface({
                   <span
                     className={cn(
                       "atomic-log__type",
-                      "payload-overlay__atom-type",
+                      "payload-surface__atom-type",
                       `tone-${atom.typeTone}`,
                     )}
                   >
@@ -1159,318 +1136,290 @@ export function PayloadSurface({
     ],
   );
 
-  // One content tree, two shells: docked lives in the left column, dialog is
-  // portaled by Radix. The reading, its view mode and its document are shared.
-  const surfaceContent = (
-    <>
-      <header className="payload-overlay__head">
-          <div className="payload-overlay__copy">
-            <span className="eyebrow">
-              {variant === "question" ? "USER QUESTION" : "CAPTURED PAYLOAD"}
-            </span>
-            {/* The stepper belongs with the run it steps through: it sits in
-                the same row as the producing agent's name, not at the far edge
-                of the header next to the close button. */}
-            <span className="payload-overlay__identity">
-              <span className="payload-overlay__agent">
-                <PlatformIcon platform={platform} width={20} height={20} />
-                <span className="payload-overlay__agent-name">
-                  {getAtomPlatformConfig(platform).label}
-                </span>
-              </span>
-              {messageStepper ? <MessageStepper {...messageStepper} /> : null}
-            </span>
-
-            {mode === "dialog" ? (
-              <DialogTitle className="sr-only">{label}</DialogTitle>
-            ) : (
-              <span className="sr-only">{label}</span>
-            )}
-            {mode === "docked" && onExpand ? (
-              <button
-                aria-label="展开捕获载荷到独立视图"
-                className="captured-payload__expand"
-                onClick={onExpand}
-                title="展开捕获载荷"
-                type="button"
-              >
-                <Maximize2 aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-          <ToggleGroup
-            aria-label="Payload view"
-            className="prompt-input__mode"
-            onValueChange={(value) => {
-              if (value) {
-                setViewMode(value as PayloadViewMode);
-              }
-            }}
-            spacing={0}
-            type="single"
-            value={viewMode}
-            variant="outline"
-          >
-            <ToggleGroupItem aria-label="Agent data view" value="agent">
-              <Bot data-icon="inline-start" />
-              Agent
-            </ToggleGroupItem>
-            <ToggleGroupItem aria-label="Preview as markdown" value="preview">
-              <Eye data-icon="inline-start" />
-              Preview
-            </ToggleGroupItem>
-            <ToggleGroupItem aria-label="View raw code" value="code">
-              <Code2 data-icon="inline-start" />
-              Code
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </header>
-        <div className="payload-overlay__main">
-          {mode === "dialog" && atoms.length > 0 ? (
-            <nav aria-label="运行的消息链路" className="payload-overlay__rail">
-              <header className="payload-overlay__rail-head">
-                <InputGroup
-                  className="payload-overlay__rail-search"
-                  aria-label="搜索消息链路"
-                >
-                  <InputGroupInput
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="搜索事件或内容"
-                    value={query}
-                  />
-                  <InputGroupAddon align="inline-start">
-                    <Search aria-hidden="true" />
-                  </InputGroupAddon>
-                  {query ? (
-                    <InputGroupAddon align="inline-end">
-                      <InputGroupButton
-                        aria-label="清空搜索"
-                        onClick={() => setQuery("")}
-                      >
-                        <X aria-hidden="true" />
-                      </InputGroupButton>
-                    </InputGroupAddon>
-                  ) : null}
-                </InputGroup>
-                {/* Jump to either end of the chain without arming Live. These
-                    live in the header, never over the list where a chevron
-                    would cover a row; both stay mounted with their width
-                    reserved so the search box beside them never shifts. */}
-                <div className="payload-overlay__rail-scroll-controls">
-                  <button
-                    aria-label="滚动到顶部"
-                    className="payload-overlay__rail-scroll-button"
-                    disabled={!railEdges.canScrollUp}
-                    onClick={() => scrollRailToEdge("top")}
-                    title="滚动到顶部"
-                    type="button"
-                  >
-                    <ChevronUp aria-hidden="true" />
-                  </button>
-                  <button
-                    aria-label="滚动到底部"
-                    className="payload-overlay__rail-scroll-button"
-                    disabled={!railEdges.canScrollDown}
-                    onClick={() => scrollRailToEdge("bottom")}
-                    title="滚动到底部"
-                    type="button"
-                  >
-                    <ChevronDown aria-hidden="true" />
-                  </button>
-                </div>
-                {onFollowingChange ? (
-                  <button
-                    aria-pressed={following}
-                    className={cn(
-                      "payload-overlay__follow",
-                      following && "is-armed",
-                    )}
-                    disabled={!followAvailable}
-                    onClick={() => onFollowingChange(!following)}
-                    title={
-                      following
-                        ? "正在实时跟随执行中的消息，点击暂停跟随"
-                        : followAvailable
-                          ? "跳到最新事件并跟随执行中的消息"
-                          : "运行结束后无可跟随的实时消息"
-                    }
-                    type="button"
-                  >
-                    <Radio aria-hidden="true" />
-                    Live
-                  </button>
-                ) : null}
-              </header>
-              <ul
-                className="payload-overlay__atom-list"
-                onScroll={syncRailEdges}
-                ref={railListRef}
-              >
-                {railItems.length === 0 ? (
-                  <output className="payload-overlay__rail-empty">
-                    没有匹配的事件
-                  </output>
-                ) : null}
-                {railRows}
-              </ul>
-            </nav>
-          ) : null}
-          <div className="payload-overlay__content">
-            {viewMode === "agent" ? (
-              <AgentTranscript
-                view={agentView}
-                selectedEventId={selectedEventId || null}
-                onSelectEvent={handleAgentSelectEvent}
-                questionBinding={questionBinding}
-                questionEventId={questionEventId}
-                live={agentRunExecuting}
-                apiBase={apiBase}
-                locateRequest={agentLocateRequest}
-                runDurationMs={agentRunDurationMs}
-                runState={agentRunState}
-                onActiveEventChange={setContentActiveEventId}
-                onReturnToBottom={onReturnToBottom}
-              />
-            ) : viewMode === "preview" ? (
-              <div className="payload-overlay__preview-grid">
-                {preview.showQuestion ? (
-                  <section className="payload-overlay__pane payload-overlay__pane--content">
-                    <h4 className="payload-overlay__pane-title">原子内容</h4>
-                    <div className="preview-mac-frame">
-                      <div className="preview-mac-frame__bar">
-                        <span className="preview-mac-frame__dots" aria-hidden="true">
-                          <i />
-                          <i />
-                          <i />
-                        </span>
-                        <span className="preview-mac-frame__label">
-                          {activeRow?.eventName || activeRow?.key || "Preview"}
-                        </span>
-                        <button
-                          className="preview-mac-frame__locate"
-                          onClick={handleLocateAtom}
-                          type="button"
-                        >
-                          <Crosshair data-icon="inline-start" />
-                          定位
-                        </button>
-                      </div>
-                      <div
-                        className="preview-mac-frame__scroll"
-                        onScroll={handleContentScroll}
-                        ref={contentBodyRef}
-                      >
-                        <QuestionPreview
-                          payload={payloadBodyOf(activePayload) as TracePayload}
-                        />
-                      </div>
-                    </div>
-                  </section>
-                ) : (
-                  <section className="payload-overlay__pane payload-overlay__pane--content">
-                    <h4 className="payload-overlay__pane-title">原子内容</h4>
-                    <div className="preview-mac-frame">
-                      <div className="preview-mac-frame__bar">
-                        <span className="preview-mac-frame__dots" aria-hidden="true">
-                          <i />
-                          <i />
-                          <i />
-                        </span>
-                        <span className="preview-mac-frame__label">
-                          {activeRow?.eventName || activeRow?.key || "Preview"}
-                        </span>
-                        <button
-                          className="preview-mac-frame__locate"
-                          onClick={handleLocateAtom}
-                          type="button"
-                        >
-                          <Crosshair data-icon="inline-start" />
-                          定位
-                        </button>
-                      </div>
-                      <div
-                        className="preview-mac-frame__scroll"
-                        onScroll={handleContentScroll}
-                        ref={contentBodyRef}
-                      >
-                        {preview.hasContent ? (
-                          <div
-                            className="markdown-preview"
-                            dangerouslySetInnerHTML={previewHtml}
-                          />
-                        ) : (
-                          <p className="payload-overlay__empty">
-                            没有可预览的文本。切到 Code 查看原始载荷。
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </section>
-                )}
-                <section className="payload-overlay__pane payload-overlay__pane--related">
-                  <div className="payload-overlay__pane-head">
-                    <h4 className="payload-overlay__pane-title">相关数据</h4>
-                  </div>
-                  <div
-                    className="payload-overlay__body payload-overlay__related-body"
-                    onScroll={handleRelatedScroll}
-                    ref={relatedBodyRef}
-                  >
-                    <RelatedFields fields={preview.related} resetToken={selectedEventId} />
-                  </div>
-                </section>
-              </div>
-            ) : (
-              <div className="payload-overlay__body payload-overlay__body--code">
-                <div className="preview-mac-frame preview-mac-frame--code">
-                  <div className="preview-mac-frame__bar">
-                    <span className="preview-mac-frame__dots" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    <span className="preview-mac-frame__label">
-                      {activeRow?.eventName || activeRow?.key || "原始载荷"}
-                    </span>
-                    <button
-                      className="preview-mac-frame__locate"
-                      onClick={handleLocateAtom}
-                      type="button"
-                    >
-                      <Crosshair data-icon="inline-start" />
-                      定位
-                    </button>
-                  </div>
-                  <div className="preview-mac-frame__scroll">
-                    <JsonViewer value={activePayload} />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-    </>
-  );
-
-  if (mode === "docked") {
+  // No run open (or no snapshot yet): the canvas view says so in place instead
+  // of drawing an empty rail beside an empty reading.
+  if (!atoms.length) {
     return (
-      <section aria-label={label} className="captured-payload">
-        {surfaceContent}
+      <section aria-label={label} className="payload-surface">
+        <div className="payload-surface__empty" role="status">
+          <span className="eyebrow">CAPTURED PAYLOAD</span>
+          <p>{loading ? "正在载入捕获事件…" : "选择一条运行查看捕获载荷"}</p>
+        </div>
       </section>
     );
   }
 
+  // One content tree, one shell: the canvas view. The shared reading keeps its
+  // own head (which run, which message, which of Agent / Preview / Code) while
+  // the canvas toolbar keeps the app chrome around it.
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="payload-overlay">{surfaceContent}</DialogContent>
+    <section aria-label={label} className="payload-surface">
+      <header className="payload-surface__head">
+        <span className="payload-surface__identity">
+          <span className="payload-surface__agent">
+            <PlatformIcon platform={platform} width={20} height={20} />
+            <span className="payload-surface__agent-name">
+              {getAtomPlatformConfig(platform).label}
+            </span>
+          </span>
+          {messageStepper ? <MessageStepper {...messageStepper} /> : null}
+        </span>
+        <ToggleGroup
+          aria-label="Payload view"
+          className="prompt-input__mode"
+          onValueChange={(value) => {
+            if (value) {
+              setViewMode(value as PayloadViewMode);
+            }
+          }}
+          spacing={0}
+          type="single"
+          value={viewMode}
+          variant="outline"
+        >
+          <ToggleGroupItem aria-label="Agent data view" value="agent">
+            <Bot data-icon="inline-start" />
+            Agent
+          </ToggleGroupItem>
+          <ToggleGroupItem aria-label="Preview as markdown" value="preview">
+            <Eye data-icon="inline-start" />
+            Preview
+          </ToggleGroupItem>
+          <ToggleGroupItem aria-label="View raw code" value="code">
+            <Code2 data-icon="inline-start" />
+            Code
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <span className="payload-surface__head-actions">
+          {onFollowingChange ? (
+            <button
+              aria-pressed={following}
+              className={cn("payload-surface__follow", following && "is-armed")}
+              disabled={!followAvailable}
+              onClick={() => onFollowingChange(!following)}
+              title={
+                following
+                  ? "正在实时跟随执行中的消息，点击暂停跟随"
+                  : followAvailable
+                    ? "跳到最新事件并跟随执行中的消息"
+                    : "运行结束后无可跟随的实时消息"
+              }
+              type="button"
+            >
+              <Radio aria-hidden="true" />
+              Live
+            </button>
+          ) : null}
+        </span>
+      </header>
+      <div className="payload-surface__main">
+        <nav aria-label="运行的消息链路" className="payload-surface__rail">
+            <header className="payload-surface__rail-head">
+              <InputGroup
+                className="payload-surface__rail-search"
+                aria-label="搜索消息链路"
+              >
+                <InputGroupInput
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="搜索事件或内容"
+                  value={query}
+                />
+                <InputGroupAddon align="inline-start">
+                  <Search aria-hidden="true" />
+                </InputGroupAddon>
+                {query ? (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      aria-label="清空搜索"
+                      onClick={() => setQuery("")}
+                    >
+                      <X aria-hidden="true" />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                ) : null}
+              </InputGroup>
+              {/* Jump to either end of the chain without arming Live. These
+                  live in the header, never over the list where a chevron
+                  would cover a row; both stay mounted with their width
+                  reserved so the search box beside them never shifts. */}
+              <div className="payload-surface__rail-scroll-controls">
+                <button
+                  aria-label="滚动到顶部"
+                  className="payload-surface__rail-scroll-button"
+                  disabled={!railEdges.canScrollUp}
+                  onClick={() => scrollRailToEdge("top")}
+                  title="滚动到顶部"
+                  type="button"
+                >
+                  <ChevronUp aria-hidden="true" />
+                </button>
+                <button
+                  aria-label="滚动到底部"
+                  className="payload-surface__rail-scroll-button"
+                  disabled={!railEdges.canScrollDown}
+                  onClick={() => scrollRailToEdge("bottom")}
+                  title="滚动到底部"
+                  type="button"
+                >
+                  <ChevronDown aria-hidden="true" />
+                </button>
+              </div>
+            </header>
+            <ul
+              className="payload-surface__atom-list"
+              onScroll={syncRailEdges}
+              ref={railListRef}
+            >
+              {railItems.length === 0 ? (
+                <output className="payload-surface__rail-empty">
+                  没有匹配的事件
+                </output>
+              ) : null}
+              {railRows}
+            </ul>
+        </nav>
+        <div className="payload-surface__content">
+          {viewMode === "agent" ? (
+            <AgentTranscript
+              view={agentView}
+              selectedEventId={selectedEventId || null}
+              onSelectEvent={handleAgentSelectEvent}
+              questionBinding={questionBinding}
+              questionEventId={questionEventId}
+              live={agentRunExecuting}
+              apiBase={apiBase}
+              locateRequest={agentLocateRequest}
+              runDurationMs={agentRunDurationMs}
+              runState={agentRunState}
+              onActiveEventChange={setContentActiveEventId}
+              onReturnToBottom={onReturnToBottom}
+            />
+          ) : viewMode === "preview" ? (
+            <div className="payload-surface__preview-grid">
+              {preview.showQuestion ? (
+                <section className="payload-surface__pane payload-surface__pane--content">
+                  <h4 className="payload-surface__pane-title">原子内容</h4>
+                  <div className="preview-mac-frame">
+                    <div className="preview-mac-frame__bar">
+                      <span className="preview-mac-frame__dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span className="preview-mac-frame__label">
+                        {activeRow?.eventName || activeRow?.key || "Preview"}
+                      </span>
+                      <button
+                        className="preview-mac-frame__locate"
+                        onClick={handleLocateAtom}
+                        type="button"
+                      >
+                        <Crosshair data-icon="inline-start" />
+                        定位
+                      </button>
+                    </div>
+                    <div
+                      className="preview-mac-frame__scroll"
+                      onScroll={handleContentScroll}
+                      ref={contentBodyRef}
+                    >
+                      <QuestionPreview
+                        payload={payloadBodyOf(activePayload) as TracePayload}
+                      />
+                    </div>
+                  </div>
+                </section>
+              ) : (
+                <section className="payload-surface__pane payload-surface__pane--content">
+                  <h4 className="payload-surface__pane-title">原子内容</h4>
+                  <div className="preview-mac-frame">
+                    <div className="preview-mac-frame__bar">
+                      <span className="preview-mac-frame__dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span className="preview-mac-frame__label">
+                        {activeRow?.eventName || activeRow?.key || "Preview"}
+                      </span>
+                      <button
+                        className="preview-mac-frame__locate"
+                        onClick={handleLocateAtom}
+                        type="button"
+                      >
+                        <Crosshair data-icon="inline-start" />
+                        定位
+                      </button>
+                    </div>
+                    <div
+                      className="preview-mac-frame__scroll"
+                      onScroll={handleContentScroll}
+                      ref={contentBodyRef}
+                    >
+                      {preview.hasContent ? (
+                        <div
+                          className="markdown-preview"
+                          dangerouslySetInnerHTML={previewHtml}
+                        />
+                      ) : (
+                        <p className="payload-surface__empty">
+                          没有可预览的文本。切到 Code 查看原始载荷。
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              )}
+              <section className="payload-surface__pane payload-surface__pane--related">
+                <div className="payload-surface__pane-head">
+                  <h4 className="payload-surface__pane-title">相关数据</h4>
+                </div>
+                <div
+                  className="payload-surface__body payload-surface__related-body"
+                  onScroll={handleRelatedScroll}
+                  ref={relatedBodyRef}
+                >
+                  <RelatedFields fields={preview.related} resetToken={selectedEventId} />
+                </div>
+              </section>
+            </div>
+          ) : (
+            <div className="payload-surface__body payload-surface__body--code">
+              <div className="preview-mac-frame preview-mac-frame--code">
+                <div className="preview-mac-frame__bar">
+                  <span className="preview-mac-frame__dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span className="preview-mac-frame__label">
+                    {activeRow?.eventName || activeRow?.key || "原始载荷"}
+                  </span>
+                  <button
+                    className="preview-mac-frame__locate"
+                    onClick={handleLocateAtom}
+                    type="button"
+                  >
+                    <Crosshair data-icon="inline-start" />
+                    定位
+                  </button>
+                </div>
+                <div className="preview-mac-frame__scroll">
+                  <JsonViewer value={activePayload} />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
       <AtomHoverCardLayer
         anchorRef={atomAnchorRef}
-        card={open ? hoveredAtom : null}
+        card={hoveredAtom}
         cardRef={atomCardRef}
         onCardPointerEnter={cancelAtomHoverClose}
         onCardPointerLeave={closeAtomHover}
         onSelectAtom={onSelectAtom}
       />
-    </Dialog>
+    </section>
   );
 }

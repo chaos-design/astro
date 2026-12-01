@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+
+const styles = readFileSync(
+  path.resolve(import.meta.dirname, "../src/styles.css"),
+  "utf8",
+);
+const app = readFileSync(
+  path.resolve(import.meta.dirname, "../src/app.tsx"),
+  "utf8",
+);
+const surface = readFileSync(
+  path.resolve(import.meta.dirname, "../src/components/payload-surface.tsx"),
+  "utf8",
+);
+
+function mediaBlock(maxWidth: number): string {
+  const block = new RegExp(
+    `@media \\(max-width: ${maxWidth}px\\) \\{([\\s\\S]*?)\\n\\}`,
+  ).exec(styles);
+  assert.ok(block, `src/styles.css must declare @media (max-width: ${maxWidth}px)`);
+  return block[1];
+}
+
+/**
+ * CAPTURED PAYLOAD is the canvas's third view, not a pane and not a dialog.
+ * These rules are what makes that true visually: RUN HISTORY keeps the whole
+ * left track, the payload owns the canvas cell the topology/trajectory use, and
+ * the EVENTS column plus the playback bar step aside while it is on screen.
+ */
+test("RUN HISTORY owns the whole left track again", () => {
+  // One row: the payload pane that used to share the column is gone, so the
+  // run list keeps its full height at the same 240px width.
+  assert.match(
+    styles,
+    /\.history-column \{\s*\n\s*grid-column: 1;\s*\n\s*display: grid;[\s\S]*?grid-template-rows: minmax\(0, 1fr\);/,
+  );
+  assert.doesNotMatch(
+    styles,
+    /\.history-column > \.history-pane \+ \.history-pane/,
+  );
+  assert.doesNotMatch(styles, /\.captured-payload \{/);
+});
+
+test("keeps the 240px left track (220px on narrow viewports)", () => {
+  assert.match(styles, /--left-panel-width: 240px;/);
+  assert.match(mediaBlock(1180), /--left-panel-width: 220px;/);
+});
+
+test("the payload view fills the canvas cell it replaces", () => {
+  // It is a view, not a floating layer: no fixed size, no border, no shadow —
+  // the same cell the topology and the trajectory fill.
+  assert.match(
+    styles,
+    /\.payload-surface \{\s*\n\s*display: flex;\s*\n\s*width: 100%;\s*\n\s*height: 100%;/,
+  );
+  assert.doesNotMatch(styles, /\.payload-surface \{\s*\n\s*display: flex;\s*\n\s*width: min\(1440px/);
+  // Header and mode switch stay put; only the body scrolls.
+  assert.match(
+    styles,
+    /\.payload-surface \{[\s\S]*?flex-direction: column;[\s\S]*?overflow: hidden;/,
+  );
+  assert.match(styles, /\.payload-surface__main \{\s*\n\s*display: flex;\s*\n\s*flex: 1;/);
+});
+
+test("the payload view hides the EVENTS column and the playback bar", () => {
+  // Two classes beat the single-class rules the layout uses elsewhere, so the
+  // workspace drops to two tracks and the log column leaves the flow.
+  assert.match(
+    styles,
+    /\.studio-workspace\.is-payload-view \{\s*\n\s*grid-template-columns: var\(--left-panel-width\) minmax\(0, 1fr\);/,
+  );
+  assert.match(
+    styles,
+    /\.studio-workspace\.is-payload-view \.log-column \{\s*\n\s*display: none;/,
+  );
+  // The canvas keeps the toolbar row and gives the footer's row to the payload.
+  assert.match(
+    styles,
+    /\.canvas-column\.is-payload-view \{\s*\n\s*grid-template-rows: 48px minmax\(0, 1fr\);/,
+  );
+  // The app applies it, and stops rendering the footer at all.
+  assert.match(app, /payloadView && "is-payload-view"/);
+  assert.match(app, /const payloadView = activeView === "payload";/);
+  assert.match(app, /\{!payloadView \? \(\s*\n\s*<ReplayFooter/);
+});
+
+test("the payload head keeps one balanced row", () => {
+  // identity · view switch · follow: the switch stays dead-centre because the
+  // grid's two outer columns are equal.
+  assert.match(
+    styles,
+    /\.payload-surface__head \{\s*\n\s*display: grid;\s*\n\s*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);/,
+  );
+  assert.match(styles, /\.payload-surface__head > \.prompt-input__mode \{\s*\n\s*justify-self: center;/);
+  assert.match(surface, /className="payload-surface__identity"/);
+  assert.match(surface, /className="payload-surface__head-actions"/);
+});
+
+test("the empty state speaks from the canvas, never a second panel", () => {
+  // One shell draws both states; the copy lives with the surface that shows it.
+  assert.match(styles, /\.payload-surface__empty \{/);
+  assert.match(surface, /payload-surface__empty/);
+  assert.match(surface, /选择一条运行查看捕获载荷/);
+  assert.match(surface, /正在载入捕获事件…/);
+});
+
+test("the canvas switch names all three views", () => {
+  // Topology · trajectory · payload, in one group, each with an aria label.
+  assert.match(app, /label="拓扑视图"/);
+  assert.match(app, /label="轨迹视图"/);
+  assert.match(app, /label="捕获载荷视图"/);
+  const group = app.slice(
+    app.indexOf('className="canvas-view-switch"'),
+    app.indexOf("捕获载荷视图"),
+  );
+  assert.ok(group.includes("<Network />"), "topology icon");
+  assert.ok(group.includes("<ListTree />"), "trajectory icon");
+  assert.match(app, /捕获载荷视图"[\s\S]{0,320}?<Braces \/>/);
+});

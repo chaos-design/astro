@@ -1,5 +1,6 @@
 import {
   Activity,
+  Braces,
   Boxes,
   CheckCircle2,
   ChevronDown,
@@ -74,11 +75,7 @@ import {
 } from "./components/question-content";
 import { InteractionPanel } from "./components/interaction-panel";
 import { PairLinkMarker } from "./components/pair-link-marker";
-import {
-  PayloadOverlay,
-  preparePreview,
-} from "./components/payload-overlay";
-import { CapturedPayloadPanel } from "./components/captured-payload-panel";
+import { PayloadSurface, preparePreview } from "./components/payload-surface";
 import { MarkdownView } from "./components/markdown-view";
 import { RepositoryLink } from "./components/repo-link";
 import { RuntimeCanvas } from "./components/runtime-canvas";
@@ -157,6 +154,8 @@ import {
   resolvePerfHudInitial,
   resolveRetentionPreference,
   resolvePayloadViewMode,
+  activeViewEyebrows,
+  isActiveView,
   isDemoGateOpen,
   shouldShowDemo,
   storageKeys,
@@ -238,7 +237,6 @@ import { buildAgentView, type AgentView } from "./lib/agent-view";
 import {
   buildPayloadAtoms,
   buildPayloadDocument,
-  resolvePayloadScope,
   type PayloadDocument,
 } from "./lib/payload-document";
 import {
@@ -3446,22 +3444,7 @@ function TraceInspector({
   index,
   node,
   onActiveTabChange,
-  payloadDocument,
-  payloadViewMode,
-  onPayloadViewModeChange,
-  overlaySelectedEventId,
-  overlayRunningEventId,
-  overlayFollowing,
-  overlayFollowAvailable,
-  overlayAgentRunDurationMs,
-  overlayAgentRunExecuting,
-  overlayAgentRunState,
   apiBase,
-  messageStepper,
-  onOverlayFollowingChange,
-  onOverlayReturnToBottom,
-  onOverlaySelectEvent,
-  overlayQuestionEventId,
   matchedQuestion,
   answerDrafts,
   onAnswerDraftChange,
@@ -3472,61 +3455,18 @@ function TraceInspector({
   onQuestionPanelModeChange,
   questionDocked,
   settledQuestion,
-  overlayOpen,
-  onOverlayOpenChange,
+  onOpenPayloadView,
 }: {
   activeTab: string;
-  /**
-   * The single CAPTURED PAYLOAD projection the enlarged dialog reads — the
-   * same document the docked panel consumes, so the two never disagree.
-   */
-  payloadDocument: PayloadDocument;
-  /** The Agent / Preview / Code reading, shared by both surfaces (App-level). */
-  payloadViewMode: PayloadViewMode;
-  onPayloadViewModeChange: (mode: PayloadViewMode) => void;
+  /** Switch the canvas to CAPTURED PAYLOAD — the payload's only home. */
+  onOpenPayloadView: () => void;
   atom: HarnessNodeData | null;
   event: TraceEvent | null;
   index: number;
   node: TraceNodeType | null;
   onActiveTabChange: (tab: string) => void;
-  /** The console's selected event — the rail highlights and previews it. */
-  overlaySelectedEventId: string;
-  /** The event the LOG marks as executing (its START row), for the rail marker. */
-  overlayRunningEventId: string;
-  /** Whether the console is live-following the executing run. */
-  overlayFollowing: boolean;
-  /** Whether the open run is executing at all (the follow toggle's gate). */
-  overlayFollowAvailable: boolean;
-  /**
-   * The displayed message's execution time for the Agent view's header:
-   * the root display state's duration (prompt-anchored, timeout-capped),
-   * `null` when the message has no clock of its own.
-   */
-  overlayAgentRunDurationMs?: number | null;
-  /**
-   * The displayed message's status and cause, for the Agent header's hover
-   * card: `timeout` is derived, every other reason is recorded.
-   */
-  overlayAgentRunState?: {
-    status: TraceRunStatus;
-    reason: RunTerminalReason | null;
-    detail: string | null;
-  } | null;
   /** The service base, for the image preview window's file endpoint. */
   apiBase: string;
-  /** ‹ n/N › message stepping, rendered in the overlay's header. */
-  messageStepper?: {
-    activeKey: string;
-    onStep: (delta: 1 | -1) => void;
-    runs: import("./types/trace").TracePromptRun[];
-  } | null;
-  /** Whether the selected message is executing — drives the Agent view's loading / scroll control. */
-  overlayAgentRunExecuting: boolean;
-  onOverlayFollowingChange: (following: boolean) => void;
-  onOverlayReturnToBottom: () => void;
-  onOverlaySelectEvent: (atomId: string, eventId: string) => void;
-  /** The question that matches the current view, for the Agent view's form. */
-  overlayQuestionEventId: string | null;
   matchedQuestion: MatchedQuestionInteraction | null;
   answerDrafts: Readonly<Record<string, string>>;
   onAnswerDraftChange: (question: string, text: string) => void;
@@ -3547,9 +3487,6 @@ function TraceInspector({
   questionDocked: boolean;
   /** The request that just closed, kept for the settle window. */
   settledQuestion: InteractionDraft | null;
-  /** Whether the wide payload layer is open — hoisted so the footer can open it too. */
-  overlayOpen: boolean;
-  onOverlayOpenChange: (open: boolean) => void;
 }) {
   // The Output tab shows the same prepared content the wide layer previews:
   // one extraction pipeline for both surfaces, with the raw JSON still one
@@ -3707,9 +3644,9 @@ function TraceInspector({
         </Badge>
         {activeTab !== "overview" ? (
           <Button
-            aria-label="放大查看完整内容"
+            aria-label="在画布中查看捕获载荷"
             className="inspector-header__expand"
-            onClick={() => onOverlayOpenChange(true)}
+            onClick={onOpenPayloadView}
             size="console-icon"
             type="button"
             variant="console"
@@ -3816,36 +3753,6 @@ function TraceInspector({
           ) : null}
         </div>
       </Tabs>
-      <PayloadOverlay
-        agentRunDurationMs={overlayAgentRunDurationMs}
-        agentRunExecuting={overlayAgentRunExecuting}
-        agentRunState={overlayAgentRunState}
-        apiBase={apiBase}
-        document={payloadDocument}
-        followAvailable={overlayFollowAvailable}
-        following={overlayFollowing}
-        label={`事件载荷检视 · ${activeTab === "input" ? "输入载荷" : activeTab === "output" ? "输出载荷" : "原始数据"}`}
-        messageStepper={messageStepper}
-        onFollowingChange={onOverlayFollowingChange}
-        onOpenChange={onOverlayOpenChange}
-        onReturnToBottom={onOverlayReturnToBottom}
-        onSelectAtom={onOverlaySelectEvent}
-        open={overlayOpen}
-        onViewModeChange={onPayloadViewModeChange}
-        payload={
-          activeTab === "input" && questionEvent
-            ? questionEvent.payload
-            : activeTab === "input" && promptEvent
-              ? promptEvent.payload
-              : activeTab === "input" || activeTab === "output" || activeTab === "raw"
-                ? payloadByTab[activeTab]
-                : null
-        }
-        scope={resolvePayloadScope(activeTab)}
-        selectedEventId={overlaySelectedEventId}
-        variant={activeTab === "input" && questionEvent ? "question" : "default"}
-        viewMode={payloadViewMode}
-      />
     </section>
   );
 }
@@ -4906,8 +4813,8 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay,
   onSpeedChange,
   onExit,
-  canOpenOverlay,
-  onOpenOverlay,
+  canOpenPayload,
+  onOpenPayload,
 }: {
   events: TraceEvent[];
   cursor: number;
@@ -4921,10 +4828,10 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay: () => void;
   onSpeedChange: (speed: number) => void;
   onExit: () => void;
-  /** Whether a message is selected — the expand affordance is pointless without one. */
-  canOpenOverlay: boolean;
-  /** Open the wide payload layer for the selected message. */
-  onOpenOverlay: () => void;
+  /** Whether a message is selected — the payload affordance is pointless without one. */
+  canOpenPayload: boolean;
+  /** Switch the canvas to CAPTURED PAYLOAD for the selected message. */
+  onOpenPayload: () => void;
 }) {
   const move = (nextCursor: number) => {
     onSeek(Math.max(0, Math.min(events.length - 1, nextCursor)));
@@ -5022,15 +4929,15 @@ const ReplayFooter = memo(function ReplayFooter({
           <Radio data-icon="inline-start" />
           Live
         </Button>
-        {canOpenOverlay ? (
+        {canOpenPayload ? (
           <IconAction
-            label="展开全局弹窗查看选中消息"
+            label="在画布中查看捕获载荷"
             variant="playback"
             size="playback-icon"
             side="top"
-            onClick={onOpenOverlay}
+            onClick={onOpenPayload}
           >
-            <Maximize2 />
+            <Braces />
           </IconAction>
         ) : null}
       </div>
@@ -5634,15 +5541,10 @@ export default function App() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedAtomId, setSelectedAtomId] =
     useState<AtomSelection>(undefined);
-  // The wide payload layer's open state lives here (not in the inspector) so
-  // the replay footer can open it too — an affordance shown only when a
-  // message is selected, letting a reader jump from the transport bar to the
-  // full inspector without first clicking into the inspector header.
-  const [overlayOpen, setOverlayOpen] = useState(false);
-  // CAPTURED PAYLOAD's Agent / Preview / Code reading. A browser preference
-  // shared by the docked panel and the enlarged dialog: it persists across
-  // reloads so neither surface can reopen in a different view, and an invalid
-  // stored value falls back to the default without a legacy key to migrate.
+  // CAPTURED PAYLOAD's Agent / Preview / Code reading. A browser preference:
+  // it persists across reloads so the payload view reopens the way it was left,
+  // and an invalid stored value falls back to the default without a legacy key
+  // to migrate.
   const [payloadViewMode, setPayloadViewMode] = useState<PayloadViewMode>(
     () => resolvePayloadViewMode(window.localStorage),
   );
@@ -5655,10 +5557,12 @@ export default function App() {
       storageKeys.activeView,
       appDefaults.activeView,
     );
-    return stored === "topology" || stored === "trajectory"
-      ? stored
-      : appDefaults.activeView;
+    return isActiveView(stored) ? stored : appDefaults.activeView;
   });
+  // CAPTURED PAYLOAD reads like a page, not a canvas: the EVENTS column and the
+  // playback bar are graph-view chrome, and keeping them would squeeze a tool
+  // result into 700px. Both step aside while this view is on screen.
+  const payloadView = activeView === "payload";
   // The trajectory view builds its turn model from every event and atom. That
   // is real work for a long run, so the view is mounted on first use instead
   // of on every session selection while the topology is what is on screen.
@@ -6266,20 +6170,6 @@ export default function App() {
       payloadViewMode,
     );
   }, [payloadViewMode]);
-
-  // When the enlarged dialog closes, return focus to the docked panel's expand
-  // control so the reader lands back where the reading started. Only on the
-  // open→close transition, never on first paint.
-  const wasOverlayOpenRef = useRef(false);
-  useEffect(() => {
-    const wasOpen = wasOverlayOpenRef.current;
-    wasOverlayOpenRef.current = overlayOpen;
-    if (wasOpen && !overlayOpen) {
-      document
-        .querySelector<HTMLButtonElement>(".captured-payload__expand")
-        ?.focus();
-    }
-  }, [overlayOpen]);
 
   // First committed app frame: navigation start → here, exposed through
   // window.__astroPerf as the first-screen metric.
@@ -7151,7 +7041,7 @@ export default function App() {
   // timeout-capped), so the two surfaces can never disagree. The root's
   // secondly `now` tick advances it while the run is live; an ended message
   // keeps its recorded total.
-  const overlayAgentRunDurationMs = activeDisplayState?.duration ?? null;
+  const payloadRunDurationMs = activeDisplayState?.duration ?? null;
   // Why the displayed message ended, for the header clock's hover card. The
   // recorded reason wins; a live run past its budget reports `timeout` through
   // the same helper the RUN HISTORY row uses, so the two surfaces agree.
@@ -7170,7 +7060,7 @@ export default function App() {
           appTimings.activeRunTimeoutMs,
         )
       : null;
-  const overlayAgentRunState = activeDisplayState
+  const payloadRunState = activeDisplayState
     ? {
         status: activeDisplayState.status,
         reason: overlayAgentTerminal?.reason ?? null,
@@ -7523,7 +7413,7 @@ export default function App() {
   const sessionRecordedStatus = activeSession
     ? getRunHistoryDisplayStatus(activeSession.status, activePromptRuns)
     : undefined;
-  const overlayFollowAvailable =
+  const payloadFollowAvailable =
     Boolean(activeSession) &&
     !isDemo &&
     !replayMode &&
@@ -7532,8 +7422,8 @@ export default function App() {
   // executing message keeps advancing the selection to its newest atom. A run
   // that is only recorded-running (STALE) lands on its newest event and
   // resumes following the moment it produces an event again.
-  const overlayFollowing =
-    overlayFollowAvailable && selectedAtomId === undefined;
+  const payloadFollowing =
+    payloadFollowAvailable && selectedAtomId === undefined;
   // After a refresh the SSE interaction frames are gone (the service never
   // replays them), so `interactions.requests` is empty and the waiting
   // question would read as read-only. Recover the *original* request from the
@@ -7685,12 +7575,12 @@ export default function App() {
   ]);
   // The single CAPTURED PAYLOAD projection: one atom chain (the LOG's own
   // rows), one Agent view, one event index, one payload resolver and one
-  // question binding. Gated on the left column being open — not on the
-  // enlarged dialog — so the docked panel and the dialog share it; the
+  // question binding. Gated on the payload view being the visible canvas — no
+  // other surface renders it — so switching to the topology costs nothing. The
   // per-second `now` clock is a separate surface prop, so a live run never
   // rebuilds the chain.
   const payloadDocument = useMemo<PayloadDocument>(() => {
-    if (!historyOpen) {
+    if (activeView !== "payload") {
       return EMPTY_PAYLOAD_DOCUMENT;
     }
     const eventById = new Map(activeEvents.map((event) => [event.id, event]));
@@ -7718,7 +7608,7 @@ export default function App() {
       agentView: buildAgentView(activeEvents, platformId),
     });
   }, [
-    historyOpen,
+    activeView,
     activeEvents,
     activePromptRun,
     activeSession,
@@ -8267,7 +8157,7 @@ export default function App() {
    * the picked event plus the harness atom it maps to — so the rail, the LOG,
    * the canvas and the inspector cannot disagree about what is selected.
    */
-  const handleOverlaySelectEvent = useCallback(
+  const handlePayloadSelectEvent = useCallback(
     (atomId: string, eventId: string) => {
       setPlaying(false);
       setReplayMode(false);
@@ -8287,7 +8177,7 @@ export default function App() {
    * card's status), not only the selected prompt run — drilling into an
    * older message must not freeze the follow control while the task runs.
    */
-  const handleOverlayFollowingChange = useCallback(
+  const handlePayloadFollowingChange = useCallback(
     (armed: boolean) => {
       if (armed) {
         if (latestPromptRun && latestPromptRun.key !== activePromptRunKey) {
@@ -8306,11 +8196,11 @@ export default function App() {
   // pick that disarmed the toggle. Re-arm only when the session can still be
   // followed and the toggle is currently off, so a reader who deliberately
   // armed/disarmed it keeps their choice.
-  const handleOverlayReturnToBottom = useCallback(() => {
-    if (overlayFollowAvailable && !overlayFollowing) {
-      handleOverlayFollowingChange(true);
+  const handlePayloadReturnToBottom = useCallback(() => {
+    if (payloadFollowAvailable && !payloadFollowing) {
+      handlePayloadFollowingChange(true);
     }
-  }, [overlayFollowAvailable, overlayFollowing, handleOverlayFollowingChange]);
+  }, [payloadFollowAvailable, payloadFollowing, handlePayloadFollowingChange]);
 
   const handleReplaySeek = useCallback((index: number) => {
     // Seeking truncates the displayed event prefix and rebuilds the flow;
@@ -8793,6 +8683,7 @@ export default function App() {
           "studio-workspace",
           !historyOpen && "is-left-collapsed",
           !consoleOpen && "is-right-collapsed",
+          payloadView && "is-payload-view",
         )}
         onTransitionEnd={(event) => {
           if (event.propertyName === "grid-template-columns") {
@@ -8807,68 +8698,48 @@ export default function App() {
             side="left"
           />
           {historyOpen ? (
-            <>
-              <div className="history-pane">
-                <RunHistory
-                  sessions={visibleSessions}
-                  activeKey={activeSession?.key || ""}
-                  activePromptRunKey={activePromptRun?.key || ""}
-                  demoError={demoError}
-                  gitInfo={gitInfo}
-                  isDemo={isDemo}
-                  liveFilter={liveFilter}
-                  liveKeys={liveSessionKeys}
-                  now={now}
-                  promptRunsBySession={promptRunsBySession}
-                  canLoadMore={canLoadMoreHistory}
-                  initialLoading={!eventsLoaded && !isDemo}
-                  onLoadMore={handleLoadMoreRunHistory}
-                  onReloadLatest={handleReloadLatestEvents}
-                  onToggleLiveFilter={() => setLiveFilter((current) => !current)}
-                  rangeLabel={historyRangeLabel}
-                  reloading={reloadingEvents}
-                  onSelect={selectSession}
-                />
-              </div>
-              <div className="history-pane">
-                <CapturedPayloadPanel
-                  agentRunDurationMs={overlayAgentRunDurationMs}
-                  agentRunExecuting={executingLive}
-                  agentRunState={overlayAgentRunState}
-                  apiBase={apiBase}
-                  document={payloadDocument}
-                  followAvailable={overlayFollowAvailable}
-                  following={overlayFollowing}
-                  loading={!eventsLoaded && !isDemo}
-                  messageStepper={{
-                    activeKey: activePromptRun?.key || "",
-                    onStep: stepPromptRun,
-                    runs: activePromptRuns,
-                  }}
-                  onExpand={() => setOverlayOpen(true)}
-                  onFollowingChange={handleOverlayFollowingChange}
-                  onSelectAtom={handleOverlaySelectEvent}
-                  onReturnToBottom={handleOverlayReturnToBottom}
-                  selectedEventId={selectedEventId || ""}
-                  viewMode={payloadViewMode}
-                  onViewModeChange={setPayloadViewMode}
-                />
-              </div>
-            </>
+            <div className="history-pane">
+              <RunHistory
+                sessions={visibleSessions}
+                activeKey={activeSession?.key || ""}
+                activePromptRunKey={activePromptRun?.key || ""}
+                demoError={demoError}
+                gitInfo={gitInfo}
+                isDemo={isDemo}
+                liveFilter={liveFilter}
+                liveKeys={liveSessionKeys}
+                now={now}
+                promptRunsBySession={promptRunsBySession}
+                canLoadMore={canLoadMoreHistory}
+                initialLoading={!eventsLoaded && !isDemo}
+                onLoadMore={handleLoadMoreRunHistory}
+                onReloadLatest={handleReloadLatestEvents}
+                onToggleLiveFilter={() => setLiveFilter((current) => !current)}
+                rangeLabel={historyRangeLabel}
+                reloading={reloadingEvents}
+                onSelect={selectSession}
+              />
+            </div>
           ) : (
             <span className="panel-rail-label">RUNS</span>
           )}
         </aside>
 
-        <section className="canvas-column relative grid min-h-0 min-w-0 grid-rows-[48px_minmax(0,1fr)_62px]">
+        <section
+          className={cn(
+            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[48px_minmax(0,1fr)_62px]",
+            payloadView && "is-payload-view",
+          )}
+        >
           <div className="canvas-toolbar flex min-w-0 items-center gap-2 border-b border-[var(--line)] px-2.5">
             <div className="toolbar-summary flex min-w-0 flex-1 flex-col">
-              <span className="eyebrow">
-                {activeView === "topology"
-                  ? "EXECUTION TOPOLOGY"
-                  : "RUN TRAJECTORY"}
-              </span>
-              <strong>{selectedAtom?.label || "Live execution"}</strong>
+              <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
+              <strong>
+                {selectedAtom?.label ||
+                  (activeView === "payload"
+                    ? "逐条事件的捕获载荷"
+                    : "Live execution")}
+              </strong>
             </div>
             <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
               {/* The picker shows the agent name and a chevron, so "切换智能体平台"
@@ -8947,6 +8818,14 @@ export default function App() {
                   }}
                 >
                   <ListTree />
+                </IconAction>
+                <IconAction
+                  label="捕获载荷视图"
+                  className={activeView === "payload" ? "is-active" : ""}
+                  aria-pressed={activeView === "payload"}
+                  onClick={() => setActiveView("payload")}
+                >
+                  <Braces />
                 </IconAction>
               </div>
               <IconAction
@@ -9056,10 +8935,44 @@ export default function App() {
                 />
               ) : null}
             </div>
+            <div
+              aria-hidden={activeView !== "payload"}
+              className={cn(
+                "runtime-view-layer pointer-events-none invisible absolute inset-0 min-h-0 min-w-0",
+                activeView === "payload" &&
+                  "is-active pointer-events-auto visible",
+              )}
+            >
+              {activeView === "payload" ? (
+                <PayloadSurface
+                  agentRunDurationMs={payloadRunDurationMs}
+                  agentRunExecuting={executingLive}
+                  agentRunState={payloadRunState}
+                  apiBase={apiBase}
+                  document={payloadDocument}
+                  followAvailable={payloadFollowAvailable}
+                  following={payloadFollowing}
+                  label="CAPTURED PAYLOAD"
+                  loading={!eventsLoaded && !isDemo}
+                  messageStepper={{
+                    activeKey: activePromptRun?.key || "",
+                    onStep: stepPromptRun,
+                    runs: activePromptRuns,
+                  }}
+                  onFollowingChange={handlePayloadFollowingChange}
+                  onReturnToBottom={handlePayloadReturnToBottom}
+                  onSelectAtom={handlePayloadSelectEvent}
+                  selectedEventId={selectedEventId || ""}
+                  viewMode={payloadViewMode}
+                  onViewModeChange={setPayloadViewMode}
+                />
+              ) : null}
+            </div>
           </div>
 
-          <ReplayFooter
-            events={activeEvents}
+          {!payloadView ? (
+            <ReplayFooter
+              events={activeEvents}
             cursor={replayCursor}
             live={liveActive}
             liveRun={liveSessionKeys.size > 0}
@@ -9070,9 +8983,10 @@ export default function App() {
             onTogglePlay={handleReplayTogglePlay}
             onSpeedChange={setReplaySpeed}
             onExit={handleReplayExit}
-            canOpenOverlay={Boolean(selectedEvent)}
-            onOpenOverlay={() => setOverlayOpen(true)}
-          />
+              canOpenPayload={Boolean(selectedEvent)}
+              onOpenPayload={() => setActiveView("payload")}
+            />
+          ) : null}
         </section>
 
         <aside className="log-column">
@@ -9101,31 +9015,12 @@ export default function App() {
               <TraceInspector
                 activeTab={inspectorTab}
                 apiBase={apiBase}
-                payloadDocument={payloadDocument}
-                payloadViewMode={payloadViewMode}
-                onPayloadViewModeChange={setPayloadViewMode}
+                onOpenPayloadView={() => setActiveView("payload")}
                 node={selectedNode}
                 event={selectedEvent}
                 atom={selectedAtom}
                 index={selectedEventIndex}
                 onActiveTabChange={setInspectorTab}
-                messageStepper={{
-                  activeKey: activePromptRun?.key || "",
-                  onStep: stepPromptRun,
-                  runs: activePromptRuns,
-                }}
-                overlaySelectedEventId={selectedEventId || ""}
-                overlayRunningEventId={
-                  executingLive && pendingEvent ? pendingEvent.id : ""
-                }
-                overlayFollowing={overlayFollowing}
-                overlayFollowAvailable={overlayFollowAvailable}
-                overlayAgentRunDurationMs={overlayAgentRunDurationMs}
-                overlayAgentRunExecuting={executingLive}
-                onOverlayFollowingChange={handleOverlayFollowingChange}
-                onOverlayReturnToBottom={handleOverlayReturnToBottom}
-                onOverlaySelectEvent={handleOverlaySelectEvent}
-                overlayQuestionEventId={inspectedQuestionEvent?.id ?? null}
                 matchedQuestion={matchedQuestionInteraction}
                 answerDrafts={questionAnswerDrafts}
                 onAnswerDraftChange={(question, text) =>
@@ -9143,8 +9038,6 @@ export default function App() {
                 settledQuestion={
                   settlingMatchesView ? settlingInteraction : null
                 }
-                overlayOpen={overlayOpen}
-                onOverlayOpenChange={setOverlayOpen}
               />
             </>
           ) : (

@@ -35,6 +35,7 @@ import {
   maxSyncOptions,
   retentionDayOptions,
   storageKeys,
+  activeViewOptions,
   themeOptions,
   type ActiveView,
   type ChimeStyleId,
@@ -759,17 +760,17 @@ export function SettingsDialog({
                 <div className="settings-field">
                   <div className="settings-field__copy">
                     <strong>默认视图</strong>
-                    <span>打开消息时先显示哪种；顶栏两个图标可随时切换。</span>
+                    <span>打开消息时先显示哪种；画布顶栏的三个图标可随时切换。</span>
                   </div>
                   <ChoiceGroup
                     label="默认视图"
                     value={activeView}
-                    columns={2}
+                    columns={3}
                     onChange={onActiveViewChange}
-                    options={[
-                      { id: "topology" as const, label: "执行拓扑" },
-                      { id: "trajectory" as const, label: "运行轨迹" },
-                    ]}
+                    options={activeViewOptions.map((option) => ({
+                      id: option.id,
+                      label: option.label,
+                    }))}
                   />
                 </div>
                 <SwitchField

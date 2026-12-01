@@ -94,22 +94,26 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   halves and every projected atom carry the same span. The LOG row, the
   trajectory data layer (`pairDuration` / `totalPairDuration`), the Agent
   step's own duration, and the hover block card all read from this one source.
-  CAPTURED PAYLOAD is a permanent left-column region (split 50/50 with RUN
-  HISTORY, each pane independently scrolling; the `--left-panel-width` track is
-  unchanged). Its single projection is `buildPayloadDocument` in
+  CAPTURED PAYLOAD is the canvas's third view (`ActiveView`, switched by the
+  third item of `.canvas-view-switch`), not a left-column pane and not a
+  dialog: while it is on screen the workspace drops the EVENTS column
+  (`.studio-workspace.is-payload-view`) and the canvas drops the playback row
+  (`.canvas-column.is-payload-view`), so RUN HISTORY keeps the whole left track.
+  Its single projection is `buildPayloadDocument` in
   `src/lib/payload-document.ts`, which builds one `PayloadDocument` (the LOG's
   own atom chain via `buildPayloadAtoms`, the Agent view, the event index, the
-  row-first payload resolver and the question binding); it is gated on the left
-  column being open (`historyOpen`), not on the dialog, and its memo deps
-  exclude the per-second `now` tick. The docked panel
-  (`src/components/captured-payload-panel.tsx`) and the enlarged dialog
-  (`src/components/payload-overlay.tsx`, now a thin Radix wrapper) are two
-  shells of the one `PayloadSurface` (`src/components/payload-surface.tsx`,
-  `docked` / `dialog`). The `Agent` / `Preview` / `Code` reading is held once
-  in App (`payloadViewMode`, persisted `ASTROX_PAYLOAD_VIEW`, default
-  `agent`) and shared by both surfaces — never a second view-mode state. The
-  dialog inherits the inspector tab as its payload scope; the docked panel
-  defaults to `output`; both resolve through the one `resolvePayload`.
+  row-first payload resolver and the question binding); it is gated on
+  `activeView === "payload"` (no other surface renders it) and its memo deps
+  exclude the per-second `now` tick. `PayloadSurface`
+  (`src/components/payload-surface.tsx`) is the whole reading — head, LOG
+  standard rail, Agent / Preview / Code — and the only mount is the canvas
+  layer; `label="CAPTURED PAYLOAD"` names it, `activeViewEyebrows` names the
+  canvas. The `Agent` / `Preview` / `Code` reading is held once in App
+  (`payloadViewMode`, persisted `ASTROX_PAYLOAD_VIEW`, default `agent`); the
+  view reads one scope (`PAYLOAD_VIEW_SCOPE = "output"`, the raw JSON is its
+  Code toggle) through the one `resolvePayload`. The two entry points — the
+  inspector's expand button and the playback footer's braces button — switch
+  the view instead of opening a modal.
   A step's `status` is `getExceptionOutcome` plus the host's own detail text —
   never a second failure list — and the Chinese reason sentences live only in
   `src/lib/run-history-state.ts` (`runTerminalReasonDescriptions`).
@@ -1025,7 +1029,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   nested under `toolResponse.content` is found by `findFirstListPayload`
   through the same compact-list test as `hasListPayload`. The
   Input/Output/Raw tabs and the global expand layer share these two sources;
-  `src/components/payload-overlay.tsx` only renders them — it must not grow a
+  `src/components/payload-surface.tsx` only renders them — it must not grow a
   second conversion or sanitizer. The expand control opens a Dialog (portaled
   to the document body) whose payload always follows the current event and tab,
   never a global newest request. Its left rail is the run's **message chain in
@@ -1050,7 +1054,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   tone colour, timestamp, action / summary, the closed-pair duration badge and
   the shared `PairLinkMarker` — the same `PairLinkMarker`
   component the LOG and trajectory render, extracted to
-  `src/components/pair-link-marker.tsx`; `payload-overlay.tsx` must not grow a
+  `src/components/pair-link-marker.tsx`; `payload-surface.tsx` must not grow a
   second row implementation, type taxonomy or tone map. The rail-only CSS
   overrides give the chain room to be read (wider rail, one step larger type,
   wrapping key / two-line summary) — a name must never ellipsize into
@@ -1244,7 +1248,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   events), so the run's identity sits in the header instead of a native title
   tooltip. No native `title` hover tooltips remain in the Agent view or the
   overlay rail. Instead the global popup's rail has one controlled
-  `AtomHoverCardLayer` (`payload-overlay.tsx`): hovering a log atom anchors a
+  `AtomHoverCardLayer` (`payload-surface.tsx`): hovering a log atom anchors a
   single fixed card that shows that row's own turn / sequence / event / key /
   type / status / time / duration / pair / summary, the card stays open while
   the pointer moves onto it, and the row still jumps on click. A tool step's
