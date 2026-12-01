@@ -7491,7 +7491,8 @@ pre,
 
 /* Switching Agent / Preview / Code swaps the reading; the new one fades in
    from a 4px lift so the swap reads as a change of surface rather than a
-   flicker. The class is armed per switch, never on mount. */
+   flicker. The class is armed by the mode change (and by opening the view),
+   then disarmed, so a still pane never keeps an animation attached. */
 .payload-surface__content.is-entering {
   animation: payload-surface-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
