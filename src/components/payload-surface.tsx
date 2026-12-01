@@ -78,9 +78,6 @@ import type { PayloadOverlayAtom } from "@/lib/payload-document";
  */
 const PAYLOAD_VIEW_SCOPE: PayloadScope = "output";
 
-/** Past this length the card clamps its summary and offers an explicit fold. */
-const HOVER_SUMMARY_CHARS = 220;
-
 /**
  * One controlled hover card serves the whole rail. A tooltip root per row
  * would multiply into hundreds of portals that re-render on every stream tick;
@@ -102,12 +99,6 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
   onCardPointerLeave: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onSelectAtom: (atomId: string, eventId: string) => void;
 }) {
-  // One atom at a time: a fold opened on row #095 must not stay open when the
-  // pointer moves to #096, and closing the card resets it for the next hover.
-  const [summaryExpanded, setSummaryExpanded] = useState(false);
-  useEffect(() => {
-    setSummaryExpanded(false);
-  }, [card?.id]);
   useLayoutEffect(() => {
     if (!card) {
       return undefined;
@@ -168,7 +159,7 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
       document.removeEventListener("scroll", schedule, true);
       window.removeEventListener("resize", schedule);
     };
-  }, [anchorRef, card, cardRef, summaryExpanded]);
+  }, [anchorRef, card, cardRef]);
 
   if (!card) {
     return null;
@@ -227,39 +218,13 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
           ) : null}
         </dl>
         {card.summary ? (
-          <>
-            <p
-              className={cn(
-                "payload-surface__atom-hover-summary",
-                card.summary.length > HOVER_SUMMARY_CHARS &&
-                  (summaryExpanded ? "is-expanded" : "is-clamped"),
-              )}
-            >
-              {card.summary}
-            </p>
-            {card.summary.length > HOVER_SUMMARY_CHARS ? (
-              <button
-                aria-expanded={summaryExpanded}
-                className="payload-surface__atom-hover-toggle"
-                onClick={(event) => {
-                  // Folding the text is not a jump: keep the pointer on the
-                  // card and let the layout effect re-place the grown card.
-                  event.stopPropagation();
-                  setSummaryExpanded((current) => !current);
-                }}
-                type="button"
-              >
-                {summaryExpanded
-                  ? "收起"
-                  : `展开（${card.summary.length} 字符）`}
-              </button>
-            ) : null}
-          </>
+          // The card sizes itself to the summary and stops at three lines: a
+          // hover is a glance, not a reading session, so there is no fold to
+          // open — the click lands the reader on the atom and the full text.
+          <p className="payload-surface__atom-hover-summary">{card.summary}</p>
         ) : null}
         <p className="payload-surface__atom-hover-hint">
-          {summaryExpanded
-            ? "展开内容可在卡片内滚动 · 点击卡片跳转到此原子"
-            : "点击卡片跳转到此原子"}
+          点击卡片跳转到此原子
         </p>
       </div>
     </div>
@@ -469,6 +434,12 @@ export type PayloadSurfaceProps = {
   selectedEventId: string;
   /** First snapshot still in flight: a placeholder, never "0 runs". */
   loading?: boolean;
+  /**
+   * Bumped when something outside the view picks an event (the global search,
+   * the inspector): the rail, the reading line and the Agent transcript all
+   * jump to it once, exactly like an in-view pick.
+   */
+  locateRequest?: number;
 };
 
 export function PayloadSurface({
@@ -488,6 +459,7 @@ export function PayloadSurface({
   onSelectAtom,
   selectedEventId,
   loading = false,
+  locateRequest = 0,
 }: PayloadSurfaceProps) {
   const {
     platform,
@@ -517,6 +489,29 @@ export function PayloadSurface({
   // atom the pane is showing in the rail and, like the step pick, wins over
   // Live follow for one pass so the reader always sees the source land.
   const [railLocateRequest, setRailLocateRequest] = useState(0);
+  // An external pick (global search / inspector) reaches the same three
+  // reveals through one prop bump; the first render mounts at the current
+  // value, so arriving in the view never animates.
+  const mountedLocateRef = useRef(locateRequest);
+  useEffect(() => {
+    if (mountedLocateRef.current === locateRequest) {
+      return;
+    }
+    mountedLocateRef.current = locateRequest;
+    setRailRevealRequest((value) => value + 1);
+    setAgentLocateRequest((value) => value + 1);
+    setRailLocateRequest((value) => value + 1);
+  }, [locateRequest]);
+  // A mode switch swaps the whole reading. The fade is armed by the change and
+  // disarmed once it has played, so returning to a mode animates again without
+  // any remount: the Agent transcript keeps its scroll position, which a
+  // `key={viewMode}` crossfade would throw away.
+  const [entering, setEntering] = useState(false);
+  useEffect(() => {
+    setEntering(true);
+    const timer = window.setTimeout(() => setEntering(false), 200);
+    return () => window.clearTimeout(timer);
+  }, [viewMode]);
   // The rail's search box is rail-local state (the LOG's own search pattern):
   // a keystroke re-renders only the rail, not the studio. The needle matches
   // the rows' display fields AND the row event's payload content (the caller
@@ -1142,8 +1137,8 @@ export function PayloadSurface({
     return (
       <section aria-label={label} className="payload-surface">
         <div className="payload-surface__empty" role="status">
-          <span className="eyebrow">CAPTURED PAYLOAD</span>
-          <p>{loading ? "正在载入捕获事件…" : "选择一条运行查看捕获载荷"}</p>
+          <span className="eyebrow">AGENT RECORD</span>
+          <p>{loading ? "正在载入捕获事件…" : "选择一条运行查看 Agent 记录"}</p>
         </div>
       </section>
     );
@@ -1191,57 +1186,66 @@ export function PayloadSurface({
           </ToggleGroupItem>
         </ToggleGroup>
         <span className="payload-surface__head-actions">
-          {onFollowingChange ? (
-            <button
-              aria-pressed={following}
-              className={cn("payload-surface__follow", following && "is-armed")}
-              disabled={!followAvailable}
-              onClick={() => onFollowingChange(!following)}
-              title={
-                following
-                  ? "正在实时跟随执行中的消息，点击暂停跟随"
-                  : followAvailable
-                    ? "跳到最新事件并跟随执行中的消息"
-                    : "运行结束后无可跟随的实时消息"
-              }
-              type="button"
-            >
-              <Radio aria-hidden="true" />
-              Live
-            </button>
-          ) : null}
+          {/* The chain's search sits in the head: it is a filter over the whole
+              record, and its old home at the rail's top now belongs to Live —
+              the control a reader reaches for while a run is executing. */}
+          <InputGroup
+            className="payload-surface__head-search"
+            aria-label="搜索消息链路"
+          >
+            <InputGroupInput
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索事件或内容"
+              value={query}
+            />
+            <InputGroupAddon align="inline-start">
+              <Search aria-hidden="true" />
+            </InputGroupAddon>
+            {query ? (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  aria-label="清空搜索"
+                  onClick={() => setQuery("")}
+                >
+                  <X aria-hidden="true" />
+                </InputGroupButton>
+              </InputGroupAddon>
+            ) : null}
+          </InputGroup>
         </span>
       </header>
       <div className="payload-surface__main">
         <nav aria-label="运行的消息链路" className="payload-surface__rail">
             <header className="payload-surface__rail-head">
-              <InputGroup
-                className="payload-surface__rail-search"
-                aria-label="搜索消息链路"
-              >
-                <InputGroupInput
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="搜索事件或内容"
-                  value={query}
-                />
-                <InputGroupAddon align="inline-start">
-                  <Search aria-hidden="true" />
-                </InputGroupAddon>
-                {query ? (
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton
-                      aria-label="清空搜索"
-                      onClick={() => setQuery("")}
-                    >
-                      <X aria-hidden="true" />
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                ) : null}
-              </InputGroup>
+              {/* Live owns the rail's top-left slot: following is what a
+                  reader does while the run is executing, and the toggle sits
+                  where their eyes already are — above the chain it advances. */}
+              {onFollowingChange ? (
+                <button
+                  aria-pressed={following}
+                  className={cn(
+                    "payload-surface__follow",
+                    following && "is-armed",
+                  )}
+                  disabled={!followAvailable}
+                  onClick={() => onFollowingChange(!following)}
+                  title={
+                    following
+                      ? "正在实时跟随执行中的消息，点击暂停跟随"
+                      : followAvailable
+                        ? "跳到最新事件并跟随执行中的消息"
+                        : "运行结束后无可跟随的实时消息"
+                  }
+                  type="button"
+                >
+                  <Radio aria-hidden="true" />
+                  Live
+                </button>
+              ) : null}
               {/* Jump to either end of the chain without arming Live. These
                   live in the header, never over the list where a chevron
                   would cover a row; both stay mounted with their width
-                  reserved so the search box beside them never shifts. */}
+                  reserved so the Live toggle beside them never shifts. */}
               <div className="payload-surface__rail-scroll-controls">
                 <button
                   aria-label="滚动到顶部"
@@ -1278,7 +1282,12 @@ export function PayloadSurface({
               {railRows}
             </ul>
         </nav>
-        <div className="payload-surface__content">
+        <div
+          className={cn(
+            "payload-surface__content",
+            entering && "is-entering",
+          )}
+        >
           {viewMode === "agent" ? (
             <AgentTranscript
               view={agentView}

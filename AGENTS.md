@@ -94,12 +94,12 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   halves and every projected atom carry the same span. The LOG row, the
   trajectory data layer (`pairDuration` / `totalPairDuration`), the Agent
   step's own duration, and the hover block card all read from this one source.
-  CAPTURED PAYLOAD is the canvas's third view (`ActiveView`, switched by the
-  third item of `.canvas-view-switch`), not a left-column pane and not a
-  dialog: while it is on screen the workspace drops the EVENTS column
-  (`.studio-workspace.is-payload-view`) and the canvas drops the playback row
-  (`.canvas-column.is-payload-view`), so RUN HISTORY keeps the whole left track.
-  Its single projection is `buildPayloadDocument` in
+  AGENT RECORD is the canvas's first view (`ActiveView`, the first item of
+  `.canvas-view-switch` and of `activeViewOptions`, which also drives Settings),
+  not a left-column pane and not a dialog: while it is on screen the workspace
+  drops the EVENTS column (`.studio-workspace.is-payload-view`) and the canvas
+  drops the playback row (`.canvas-column.is-payload-view`), so RUN HISTORY
+  keeps the whole left track. Its single projection is `buildPayloadDocument` in
   `src/lib/payload-document.ts`, which builds one `PayloadDocument` (the LOG's
   own atom chain via `buildPayloadAtoms`, the Agent view, the event index, the
   row-first payload resolver and the question binding); it is gated on
@@ -107,13 +107,24 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   exclude the per-second `now` tick. `PayloadSurface`
   (`src/components/payload-surface.tsx`) is the whole reading — head, LOG
   standard rail, Agent / Preview / Code — and the only mount is the canvas
-  layer; `label="CAPTURED PAYLOAD"` names it, `activeViewEyebrows` names the
-  canvas. The `Agent` / `Preview` / `Code` reading is held once in App
+  layer; `label="AGENT RECORD"` names it, `activeViewEyebrows` names the canvas.
+  The chain's search box lives in the head's right slot (it filters the whole
+  record); the rail's head is Live (left) plus the jump-to-edge buttons (right).
+  A rail hover card sizes to its content with the summary clamped to three
+  lines — no expand/collapse control — and one-line field rows stay lines
+  (`.payload-surface__field` 5px, `.payload-item__field` 3px vertical inset).
+  The `Agent` / `Preview` / `Code` reading is held once in App
   (`payloadViewMode`, persisted `ASTROX_PAYLOAD_VIEW`, default `agent`); the
   view reads one scope (`PAYLOAD_VIEW_SCOPE = "output"`, the raw JSON is its
-  Code toggle) through the one `resolvePayload`. The two entry points — the
-  inspector's expand button and the playback footer's braces button — switch
-  the view instead of opening a modal.
+  Code toggle) through the one `resolvePayload`. Switching the reading fades the
+  new pane in (`.payload-surface__content.is-entering`, compositor-only, reduced
+  motion honoured) without remounting the transcript; `AgentTranscript` and
+  `RelatedFields` are memoized so an app tick that does not change the document
+  never re-renders them. The three entry points — the inspector's expand button,
+  the playback footer's braces button and the global search — switch or stay on
+  the view instead of opening a modal: the search no longer forces the topology
+  and bumps `payloadLocateRequest` (`PayloadSurface.locateRequest`) so the rail,
+  the reading line and the Agent step all land on the picked event.
   A step's `status` is `getExceptionOutcome` plus the host's own detail text —
   never a second failure list — and the Chinese reason sentences live only in
   `src/lib/run-history-state.ts` (`runTerminalReasonDescriptions`).

@@ -433,14 +433,14 @@ const EMPTY_AGENT_VIEW: AgentView = {
   diagnostics: [],
 };
 /**
- * The CAPTURED PAYLOAD document while the left column is collapsed — the same
+ * The AGENT RECORD document while the canvas is showing another view — the same
  * frozen-empty idea as `EMPTY_AGENT_VIEW`: the chain projection is gated on
  * `historyOpen`, and the stable empty reference keeps the closed panel's props
  * unchanged without re-deriving the run.
  */
 const EMPTY_PAYLOAD_DOCUMENT: PayloadDocument = buildPayloadDocument({
   key: "",
-  label: "CAPTURED PAYLOAD",
+  label: "AGENT RECORD",
   platform: "claude",
   events: EMPTY_EVENTS,
   nodes: [],
@@ -3458,7 +3458,7 @@ function TraceInspector({
   onOpenPayloadView,
 }: {
   activeTab: string;
-  /** Switch the canvas to CAPTURED PAYLOAD — the payload's only home. */
+  /** Switch the canvas to AGENT RECORD — the record's only home. */
   onOpenPayloadView: () => void;
   atom: HarnessNodeData | null;
   event: TraceEvent | null;
@@ -3644,7 +3644,7 @@ function TraceInspector({
         </Badge>
         {activeTab !== "overview" ? (
           <Button
-            aria-label="在画布中查看捕获载荷"
+            aria-label="在画布中查看 Agent 记录"
             className="inspector-header__expand"
             onClick={onOpenPayloadView}
             size="console-icon"
@@ -4830,7 +4830,7 @@ const ReplayFooter = memo(function ReplayFooter({
   onExit: () => void;
   /** Whether a message is selected — the payload affordance is pointless without one. */
   canOpenPayload: boolean;
-  /** Switch the canvas to CAPTURED PAYLOAD for the selected message. */
+  /** Switch the canvas to AGENT RECORD for the selected message. */
   onOpenPayload: () => void;
 }) {
   const move = (nextCursor: number) => {
@@ -4931,7 +4931,7 @@ const ReplayFooter = memo(function ReplayFooter({
         </Button>
         {canOpenPayload ? (
           <IconAction
-            label="在画布中查看捕获载荷"
+            label="在画布中查看 Agent 记录"
             variant="playback"
             size="playback-icon"
             side="top"
@@ -5541,7 +5541,7 @@ export default function App() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedAtomId, setSelectedAtomId] =
     useState<AtomSelection>(undefined);
-  // CAPTURED PAYLOAD's Agent / Preview / Code reading. A browser preference:
+  // AGENT RECORD's Agent / Preview / Code reading. A browser preference:
   // it persists across reloads so the payload view reopens the way it was left,
   // and an invalid stored value falls back to the default without a legacy key
   // to migrate.
@@ -5559,7 +5559,7 @@ export default function App() {
     );
     return isActiveView(stored) ? stored : appDefaults.activeView;
   });
-  // CAPTURED PAYLOAD reads like a page, not a canvas: the EVENTS column and the
+  // AGENT RECORD reads like a page, not a canvas: the EVENTS column and the
   // playback bar are graph-view chrome, and keeping them would squeeze a tool
   // result into 700px. Both step aside while this view is on screen.
   const payloadView = activeView === "payload";
@@ -5738,6 +5738,10 @@ export default function App() {
   );
   const [locateRequest, setLocateRequest] = useState(0);
   const [trajectoryLocateRequest, setTrajectoryLocateRequest] = useState(0);
+  // AGENT RECORD's own locate token: the global search, the inspector and the
+  // record's rail all reveal an event through this one counter, exactly like
+  // the topology and the trajectory own theirs.
+  const [payloadLocateRequest, setPayloadLocateRequest] = useState(0);
   const [logLocateRequest, setLogLocateRequest] = useState(0);
   const [inspectorTab, setInspectorTab] = useState<string>(() =>
     readStorageValue(
@@ -7017,7 +7021,7 @@ export default function App() {
   const latestPromptRun = activePromptRuns.at(-1);
   const activeEvents =
     activePromptRun?.events ?? activeSession?.events ?? EMPTY_EVENTS;
-  // The Agent view is a pure projection of the same events the CAPTURED PAYLOAD
+  // The Agent view is a pure projection of the same events the AGENT RECORD
   // chain uses. It is built once inside the single `payloadDocument` projection
   // (below), gated on the left column being open — not on the enlarged dialog —
   // so the docked panel and the dialog share one chain. The per-second `now`
@@ -7299,7 +7303,7 @@ export default function App() {
     () => activeEvents.findIndex((event) => event.id === selectedEventId),
     [activeEvents, selectedEventId],
   );
-  // The stable set of question atoms: the CAPTURED PAYLOAD document scopes the
+  // The stable set of question atoms: the AGENT RECORD document scopes the
   // question variant to the atom actually being previewed — a row whose own
   // event carries the question display key (or a plan) previews as a question
   // even when its atom aggregates more. The atom chain and the Agent view are
@@ -7531,7 +7535,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [activeInteraction, interactions]);
 
-  // CAPTURED PAYLOAD's live answer binding, built once at the app level so the
+  // AGENT RECORD's live answer binding, built once at the app level so the
   // docked panel and the enlarged dialog answer through the *same* rule: it is
   // the open (or just-settled) request, only when it matches the current view
   // and is actionable. This mirrors the inspector's own question surface — the
@@ -7573,7 +7577,7 @@ export default function App() {
     handleQuestionAnswer,
     handleInteractionCancel,
   ]);
-  // The single CAPTURED PAYLOAD projection: one atom chain (the LOG's own
+  // The single AGENT RECORD projection: one atom chain (the LOG's own
   // rows), one Agent view, one event index, one payload resolver and one
   // question binding. Gated on the payload view being the visible canvas — no
   // other surface renders it — so switching to the topology costs nothing. The
@@ -7586,7 +7590,7 @@ export default function App() {
     const eventById = new Map(activeEvents.map((event) => [event.id, event]));
     return buildPayloadDocument({
       key: activePromptRun?.key || activeSession?.key || "",
-      label: "CAPTURED PAYLOAD",
+      label: "AGENT RECORD",
       platform: platformId,
       events: activeEvents,
       nodes: harnessFlow.nodes,
@@ -7734,7 +7738,9 @@ export default function App() {
     setSelectedAtomId(
       getAtomIdForEvent(entry.event, targetPlatform) || null,
     );
-    setActiveView("topology");
+    // Keep the canvas the reader is on: the record, the graph and the lanes
+    // each reveal the picked event through their own token, so a search made
+    // from AGENT RECORD does not throw the reader back to the topology.
     setHistoryOpen(true);
     setConsoleOpen(true);
     setLogQueryResetToken((current) => current + 1);
@@ -7742,6 +7748,8 @@ export default function App() {
     setPlaying(false);
     setHistorySearchOpen(false);
     setLocateRequest((current) => current + 1);
+    setTrajectoryLocateRequest((current) => current + 1);
+    setPayloadLocateRequest((current) => current + 1);
     setLogLocateRequest((current) => current + 1);
   };
 
@@ -8737,7 +8745,7 @@ export default function App() {
               <strong>
                 {selectedAtom?.label ||
                   (activeView === "payload"
-                    ? "逐条事件的捕获载荷"
+                    ? "逐条事件的 Agent 记录"
                     : "Live execution")}
               </strong>
             </div>
@@ -8801,6 +8809,14 @@ export default function App() {
               </div>
               <div className="canvas-view-switch" role="group" aria-label="画布视图">
                 <IconAction
+                  label="Agent 记录视图"
+                  className={activeView === "payload" ? "is-active" : ""}
+                  aria-pressed={activeView === "payload"}
+                  onClick={() => setActiveView("payload")}
+                >
+                  <Braces />
+                </IconAction>
+                <IconAction
                   label="拓扑视图"
                   className={activeView === "topology" ? "is-active" : ""}
                   aria-pressed={activeView === "topology"}
@@ -8818,14 +8834,6 @@ export default function App() {
                   }}
                 >
                   <ListTree />
-                </IconAction>
-                <IconAction
-                  label="捕获载荷视图"
-                  className={activeView === "payload" ? "is-active" : ""}
-                  aria-pressed={activeView === "payload"}
-                  onClick={() => setActiveView("payload")}
-                >
-                  <Braces />
                 </IconAction>
               </div>
               <IconAction
@@ -8952,8 +8960,9 @@ export default function App() {
                   document={payloadDocument}
                   followAvailable={payloadFollowAvailable}
                   following={payloadFollowing}
-                  label="CAPTURED PAYLOAD"
+                  label="AGENT RECORD"
                   loading={!eventsLoaded && !isDemo}
+                  locateRequest={payloadLocateRequest}
                   messageStepper={{
                     activeKey: activePromptRun?.key || "",
                     onStep: stepPromptRun,

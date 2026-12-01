@@ -1062,7 +1062,7 @@ function ChainProgress({
  * It is a pure consumer of `AgentView`; every payload still goes through the
  * shared markdown / question / related-field renderers.
  */
-export function AgentTranscript({
+function AgentTranscriptView({
   view,
   selectedEventId,
   onSelectEvent,
@@ -1814,6 +1814,14 @@ export function AgentTranscript({
     </div>
   );
 }
+
+/**
+ * Memoized: the transcript is the most expensive subtree in the console (one
+ * card per captured step). Its props come from the payload document, which is
+ * rebuilt per stream batch but never on the per-second clock or a hover — so a
+ * shallow compare keeps every unrelated tick out of this tree.
+ */
+export const AgentTranscript = memo(AgentTranscriptView);
 
 const StepCard = memo(function StepCard({
   step,

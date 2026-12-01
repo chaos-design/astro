@@ -6829,7 +6829,10 @@ pre,
      to a readable max and let the value own the rest of the row. */
   grid-template-columns: minmax(96px, 168px) minmax(0, 1fr);
   gap: 12px;
-  padding: 8px 8px;
+  /* One line of text should read as one line, not as a 32px band: the row's
+     height comes from its content plus a 5px inset, so a single value lands
+     at ~26px while a wrapped one still breathes. */
+  padding: 5px 8px;
   border-bottom: 1px solid var(--line);
   border-radius: 5px;
   font-size: var(--text-meta);
@@ -7046,20 +7049,28 @@ pre,
   padding: 10px 12px 10px;
 }
 
-/* The rail's own search box (rail-local state, like the LOG's): a keystroke
-   filters the chain without re-rendering the studio. It sits before the jump
-   buttons and the Live toggle and carries its own clear button. */
-.payload-surface__rail-search {
-  flex: 1;
-  min-width: 0;
+/* The chain's search lives in the head, not over the rail: it filters the
+   whole record and the rail's top row belongs to Live. */
+.payload-surface__head-search {
+  flex: 0 1 240px;
+  min-width: 132px;
   inline-size: auto;
 }
 
-/* The search box is the quiet middle control of the rail head: its text sits
-   one step below the enlarged counter and Live pill so those anchors read as
-   the controls and the search stays a background affordance. */
-.payload-surface__rail-search input {
+.payload-surface__head-search input {
   font-size: var(--text-overline);
+}
+
+/* Live opens the rail's control row: it is the control a reader reaches for
+   while a run executes, and it sits directly above the chain it advances. The
+   jump buttons keep the far edge, so the row reads left-to-right as
+   follow → navigate instead of leaving a hole between them. */
+.payload-surface__rail-head > .payload-surface__follow {
+  flex: 0 0 auto;
+}
+
+.payload-surface__rail-head > .payload-surface__rail-scroll-controls {
+  margin-inline-start: auto;
 }
 
 /* Quick jump to either end of the chain, beside the rail's search box. The
@@ -7453,54 +7464,15 @@ pre,
   white-space: pre-wrap;
 }
 
-/* A captured response can be thousands of characters: clamp the resting
-   summary to a readable slice and let the explicit toggle reveal the rest. */
-.payload-surface__atom-hover-summary.is-clamped {
+/* A captured response can be thousands of characters. The card is a glance:
+   it grows with its content and the summary stops at three lines, with no
+   fold to hunt for — the click lands the reader on the atom and the full text. */
+.payload-surface__atom-hover-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 8;
-  line-clamp: 8;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
-}
-
-/* Expanded, the summary owns the scroll: the fold toggle and the jump hint
-   stay visible at the bottom of the card while the long text scrolls above
-   them. Wheel and keyboard scrolling both stay inside the card. */
-.payload-surface__atom-hover-summary.is-expanded {
-  /* 150px leaves the head, fields, toggle and jump hint inside the 360px card
-     cap; only the long body scrolls, so the controls never fall below it. */
-  max-height: 150px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 8px;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--violet) 62%, var(--line)) transparent;
-}
-
-.payload-surface__atom-hover-summary.is-expanded::-webkit-scrollbar {
-  width: 6px;
-}
-
-.payload-surface__atom-hover-summary.is-expanded::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--violet) 62%, var(--line));
-}
-
-.payload-surface__atom-hover-toggle {
-  margin-top: 6px;
-  padding: 2px 8px;
-  border: 1px solid var(--line-bright);
-  border-radius: 5px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-family: inherit;
-  font-size: var(--text-overline);
-}
-
-.payload-surface__atom-hover-toggle:hover {
-  border-color: var(--violet);
-  color: var(--text-strong);
 }
 
 .payload-surface__atom-hover-hint {
@@ -7515,6 +7487,30 @@ pre,
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+}
+
+/* Switching Agent / Preview / Code swaps the reading; the new one fades in
+   from a 4px lift so the swap reads as a change of surface rather than a
+   flicker. The class is armed per switch, never on mount. */
+.payload-surface__content.is-entering {
+  animation: payload-surface-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes payload-surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payload-surface__content.is-entering {
+    animation: none;
+  }
 }
 
 
@@ -8190,7 +8186,9 @@ pre,
   grid-template-columns: minmax(72px, max-content) 1fr;
   gap: 10px;
   align-items: start;
-  padding: 6px 8px;
+  /* Same rule as the related-data rows: a one-line field is a line, not a
+     band — 3px inset keeps the pair tight without cropping a wrapped value. */
+  padding: 3px 8px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--panel-raised, var(--panel)) 58%, transparent);
   font-size: 0.75rem;

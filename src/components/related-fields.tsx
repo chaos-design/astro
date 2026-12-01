@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { ZoomableImage } from "@/components/image-zoom";
 import { cn } from "@/lib/utils";
@@ -89,7 +89,7 @@ export function RelatedValue({ value }: { value: string }) {
  * The complete captured-field inventory, shared by the overlay's Preview pane
  * and every Agent view step. `orderRelated` stays the one ordering source.
  */
-export function RelatedFields({
+export const RelatedFields = memo(function RelatedFields({
   fields,
   resetToken = "",
 }: {
@@ -155,4 +155,4 @@ export function RelatedFields({
       })}
     </dl>
   );
-}
+});

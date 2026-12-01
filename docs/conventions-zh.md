@@ -105,13 +105,16 @@
     标题按 em 缩放
     （h2 带下划线），行内代码 0.92em 不撑行高，表格塌陷边框 + 表头底色 +
     偶数行斑马纹，引用块紫边 + 底色。检查器的 Input/Output/Raw 与载荷视图共用这两个
-    单一来源。CAPTURED PAYLOAD 是**画布的第三种视图**（`ActiveView`，由
-    `.canvas-view-switch` 的第三项切换），不再是左栏双区、也不再是全局弹窗：它显示时
-    工作区去掉 EVENTS 列（`.studio-workspace.is-payload-view`）、画布去掉底部播放条
+    单一来源。AGENT RECORD 是**画布的第一视图**（`ActiveView`，由 `.canvas-view-switch`
+    第一项切换，`activeViewOptions` 同一顺序驱动设置里的默认视图），不再是左栏双区、
+    也不再是全局弹窗：它显示时工作区去掉 EVENTS 列
+    （`.studio-workspace.is-payload-view`）、画布去掉底部播放条
     （`.canvas-column.is-payload-view`），RUN HISTORY 独占左栏整条轨道。其单一投影是纯函数
     `buildPayloadDocument`（`src/lib/payload-document.ts`）产出的 `PayloadDocument`
     （atoms / agentView / 事件索引 / 行优先载荷解析 / 提问绑定），门控从「左栏展开」改为
-    `activeView === "payload"`；渲染只有 `src/components/payload-surface.tsx`
+    `activeView === "payload"`；链路搜索框在视图头部右侧、rail 栏头是 Live + 跳转按钮，
+    行 hover 卡按内容自适应、摘要最多三行（无展开/收起）；渲染只有
+    `src/components/payload-surface.tsx`
     （`PayloadSurface`）一处，视图态 `payloadViewMode` 仍在 App 层单点（持久化键
     `ASTROX_PAYLOAD_VIEW`，默认 `agent`）。检查器的放大按钮与播放条的花括号按钮都改为
     切到该视图，不再打开模态。同一个切换提供 `Agent`（默认：把同一事件序列投影为思考块、

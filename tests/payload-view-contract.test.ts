@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-// The CAPTURED PAYLOAD content (Agent / Preview / Code, the LOG-standard rail,
+// The AGENT RECORD content (Agent / Preview / Code, the LOG-standard rail,
 // the hover card, the image + Markdown pipeline) lives once in the payload
 // surface, which *is* the canvas view: the docked pane and the enlarged dialog
 // it used to be split across are gone, so this file pins one reading.
@@ -439,22 +439,16 @@ test("the rail row is the LOG row, not a second row imitation", () => {
   assert.match(stylesForOverlay, /\.payload-surface__atom-hover \{[\s\S]*?position: fixed[\s\S]*?pointer-events: auto/);
   assert.match(surface, /setTimeout\(\(\) => \{[\s\S]{0,140}\}, 180\)/);
   assert.match(agentTranscript, /agent-transcript__stat-card/);
-  // The card is capped, folds long summaries behind one toggle, and can be
-  // clicked after the pointer reaches it to commit the same rail selection.
+  // The card is capped, grows with one summary, and stops at three lines: a
+  // hover is a glance, so there is no fold to open and no toggle to hunt for.
   assert.match(stylesForOverlay, /\.payload-surface__atom-hover-card \{[\s\S]*?max-height: min\(360px, calc\(100vh - 24px\)\)/);
-  assert.match(surface, /HOVER_SUMMARY_CHARS = 220/);
-  assert.match(surface, /"payload-surface__atom-hover-summary"[\s\S]{0,240}"is-clamped"/);
-  assert.match(surface, /payload-surface__atom-hover-toggle/);
-  assert.match(surface, /event\.stopPropagation\(\);\s*\n\s*setSummaryExpanded/);
+  assert.match(stylesForOverlay, /\.payload-surface__atom-hover-summary \{[\s\S]*?-webkit-line-clamp: 3/);
+  assert.doesNotMatch(surface, /summaryExpanded|HOVER_SUMMARY_CHARS/);
+  assert.doesNotMatch(surface, /payload-surface__atom-hover-toggle/);
+  assert.doesNotMatch(stylesForOverlay, /payload-surface__atom-hover-toggle/);
   assert.match(surface, /onClick=\{\(\) => onSelectAtom\(card\.atomId, card\.id\)\}/);
   assert.match(surface, /点击卡片跳转到此原子/);
-  // Expanding makes the summary itself scrollable so the fold and jump
-  // controls stay visible; the scrollbar is widened enough to be noticed.
-  assert.match(surface, /summaryExpanded \? "is-expanded" : "is-clamped"/);
-  assert.match(surface, /展开内容可在卡片内滚动/);
-  assert.match(stylesForOverlay, /\.payload-surface__atom-hover-summary\.is-expanded \{[\s\S]*?max-height: 150px[\s\S]*?overflow-y: auto/);
   assert.match(stylesForOverlay, /\.payload-surface__atom-hover-card \{[\s\S]*?scrollbar-width: thin/);
-  assert.match(stylesForOverlay, /\.payload-surface__atom-hover-toggle:hover/);
   // Pair cross-reference marker, shared with the LOG and trajectory.
   assert.match(surface, /<PairLinkMarker/);
   assert.match(stylesForOverlay, /\.payload-surface__rail \.atomic-log__row \{/);
@@ -685,7 +679,7 @@ test("the overlay's duration badge shares the LOG unit ladder", () => {
  * with reserved width and disable the unreachable edge, beside the search box
  * rather than floating over the chain.
  */
-test("the rail filters its chain through a local search box", () => {
+test("the chain is filtered from the head's search box, with Live over the rail", () => {
   assert.match(surface, /const \[query, setQuery\] = useState\(""\)/);
   assert.match(surface, /useDeferredValue\(query\)/);
   assert.match(surface, /placeholder="搜索事件或内容"/);
@@ -698,30 +692,19 @@ test("the rail filters its chain through a local search box", () => {
     /searchEvent: \(eventId, needle\) => \{\s*\n\s*const event = eventById\.get\(eventId\);\s*\n\s*return event \? matchesEventQuery\(event, needle\) : false;/,
   );
   assert.match(payloadViewBinding, /document=\{payloadDocument\}/);
-  // One row: the search box lives inside the rail head, with a clear button.
-  assert.match(surface, /className="payload-surface__rail-head">/);
-  assert.ok(
-    surface.indexOf('className="payload-surface__rail-search"') <
-      surface.indexOf("payload-surface__rail-scroll-controls"),
-    "the search box sits before the jump buttons",
-  );
+  // The search box moved up into the head (it filters the whole record); the
+  // rail's top row is Live plus the two jump buttons.
+  assert.match(surface, /className="payload-surface__head-search"/);
   assert.match(surface, /aria-label="清空搜索"/);
-  assert.match(stylesForOverlay, /\.payload-surface__rail-search \{\s*\n\s*flex: 1;\s*\n\s*min-width: 0;/);
-  // Quick jump to either end lives in the head beside the search box, never as
-  // a floating overlay over the chain, and the width is reserved so the input
-  // beside it never shifts as the list scrolls.
-  const searchAt = surface.indexOf('className="payload-surface__rail-search"');
+  assert.match(stylesForOverlay, /\.payload-surface__head-search \{\s*\n\s*flex: 0 1 240px;/);
+  const headAt = surface.indexOf('className="payload-surface__head-actions"');
+  const searchAt = surface.indexOf('className="payload-surface__head-search"');
+  const railAt = surface.indexOf('className="payload-surface__rail-head"');
+  const followAt = surface.indexOf('"payload-surface__follow"');
   const controlsAt = surface.indexOf("payload-surface__rail-scroll-controls");
-  assert.ok(
-    searchAt < controlsAt,
-    "the jump buttons sit beside the search box",
-  );
-  // The follow toggle belongs to the surface head, where it mirrors the
-  // console's Live mark, not to the rail's cramped 240px control row.
-  assert.ok(
-    surface.indexOf("payload-surface__head-actions") < searchAt,
-    "the follow toggle lives in the head, above the rail",
-  );
+  assert.ok(headAt < searchAt && searchAt < railAt, "search sits in the head");
+  assert.ok(railAt < followAt && followAt < controlsAt, "Live opens the rail row, before the jump buttons");
+
   assert.match(surface, /aria-label="滚动到顶部"/);
   assert.match(surface, /aria-label="滚动到底部"/);
   assert.match(surface, /disabled=\{!railEdges\.canScrollUp\}/);
@@ -749,8 +732,8 @@ test("the canvas toolbar names the view once, in one table", () => {
     "utf8",
   );
   assert.match(config, /export const activeViewEyebrows: Readonly<Record<ActiveView, string>> = \{/);
-  assert.match(config, /payload: "CAPTURED PAYLOAD"/);
-  assert.match(payloadViewBinding, /label="CAPTURED PAYLOAD"/);
+  assert.match(config, /payload: "AGENT RECORD"/);
+  assert.match(payloadViewBinding, /label="AGENT RECORD"/);
 });
 
 /**
@@ -1201,7 +1184,7 @@ test("the replay footer switches the canvas to the payload view for a selected m
   assert.match(app, /onOpenPayload=\{\(\) => setActiveView\("payload"\)\}/);
   // The inspector's expand glyph opens the same view, not a modal.
   assert.match(app, /onOpenPayloadView=\{\(\) => setActiveView\("payload"\)\}/);
-  assert.match(app, /label="在画布中查看捕获载荷"/);
+  assert.match(app, /label="在画布中查看 Agent 记录"/);
 });
 
 const itemBlocks = readFileSync(
@@ -1554,14 +1537,14 @@ test("captured text is normalized before the single Markdown decision", () => {
 });
 
 /**
- * CAPTURED PAYLOAD is one canvas view. The dialog is gone: the third item in
+ * AGENT RECORD is one canvas view. The dialog is gone: the third item in
  * the canvas switch selects it, the same projection feeds it, and the view
  * state is still held once at the app root and persisted under
  * `ASTROX_PAYLOAD_VIEW`.
  */
-test("CAPTURED PAYLOAD is a canvas view with one app-level view state", () => {
+test("AGENT RECORD is a canvas view with one app-level view state", () => {
   // The third switch item, next to the topology and the trajectory.
-  assert.match(app, /label="捕获载荷视图"/);
+  assert.match(app, /label="Agent 记录视图"/);
   assert.match(app, /onClick=\{\(\) => setActiveView\("payload"\)\}/);
   assert.match(app, /activeView === "payload" &&/);
   // One surface, no dialog shell and no second mount.
@@ -1577,13 +1560,34 @@ test("CAPTURED PAYLOAD is a canvas view with one app-level view state", () => {
 });
 
 /**
+ * The global search used to force the topology open; with three views it must
+ * land on whichever one the reader is already reading, and the record reveals
+ * the picked event through its own token.
+ */
+test("the global search lands in whichever view the reader is on", () => {
+  const handler = app.slice(
+    app.indexOf("const selectHistorySearchResult"),
+    app.indexOf("const importTrace"),
+  );
+  assert.doesNotMatch(handler, /setActiveView\("topology"\)/);
+  assert.match(handler, /setLocateRequest\(\(current\) => current \+ 1\)/);
+  assert.match(handler, /setTrajectoryLocateRequest\(\(current\) => current \+ 1\)/);
+  assert.match(handler, /setPayloadLocateRequest\(\(current\) => current \+ 1\)/);
+  assert.match(payloadViewBinding, /locateRequest=\{payloadLocateRequest\}/);
+  // One bump reveals the rail row, the reading line and the Agent step; the
+  // mount value never animates, so arriving in the view is still.
+  assert.match(surface, /mountedLocateRef/);
+  assert.match(surface, /setAgentLocateRequest\(\(value\) => value \+ 1\)/);
+});
+
+/**
  * The payload view must not fabricate content: a run that is not open reads as
  * one sentence on the canvas, and a not-yet-loaded first snapshot says it is
  * loading rather than showing an empty rail beside an empty reading.
  */
 test("the payload view stays truthful in its loading and empty states", () => {
   assert.match(surface, /正在载入捕获事件…/);
-  assert.match(surface, /选择一条运行查看捕获载荷/);
+  assert.match(surface, /选择一条运行查看 Agent 记录/);
   // The empty state keys off the chain, not the payload: a run whose newest
   // payload is blank still renders its rail and reading.
   assert.match(surface, /if \(!atoms\.length\) \{/);

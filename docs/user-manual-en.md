@@ -556,10 +556,11 @@ parent row *is* that message). The left panel can collapse to a `RUNS` rail to
 give the topology more desktop workspace.
 The expanded state is stored in `ASTROX_HISTORY_OPEN` and restored after refresh.
 
-**The canvas's third view: CAPTURED PAYLOAD.** The canvas view switch now has three
-items — topology, trajectory and **captured payload** (the braces icon). The third one
-fills the centre column with the payload: no longer the lower half of the left column,
-no longer a global dialog. RUN HISTORY gets the whole left track back (240 px, 220 px
+**The canvas's first view: AGENT RECORD.** The canvas view switch has three items —
+**agent record** (the braces icon), topology and trajectory — with the record first,
+because reading what the agent actually said and did is the first question a trace
+answers. It fills the centre column: no longer the lower half of the left column, no
+longer a global dialog. RUN HISTORY gets the whole left track back (240 px, 220 px
 on narrow screens), and while this view is on screen the EVENTS column and the
 playback bar step aside, handing both their width and height to one tool result. Picking
 a run is enough to read its Agent data chain; the `Agent` / `Preview` / `Code` reading
@@ -593,14 +594,14 @@ The workspace renders the selected prompt run. It provides:
 
 - **Execution Topology**: semantic atoms grouped into domains;
 - **Run Trajectory**: observed steps grouped by turn and Input / Model / Tools lanes;
-- **Captured Payload**: the run's per-event captured payload (previous section); its
-  view hides the EVENTS column and the playback bar.
+- **Agent Record**: the run's per-event captured record (previous section); its view
+  hides the EVENTS column and the playback bar.
 
 Toolbar controls:
 
 - platform context: ChatGPT, Claude Code, Trae, and other configured agents,
   plus an **Others** catch-all;
-- topology / trajectory / captured-payload switch;
+- agent record / topology / trajectory switch (the record leads);
 - atom and edge guide;
 - all atoms/runtime atoms switch (topology only);
 - open event panel.
@@ -689,7 +690,7 @@ The inspector provides:
 - copy control for structured JSON;
 - an expand control in the inspector header, available on `Input` / `Output` /
   `Raw` (and the braces button in the playback footer), switches the canvas to
-  the **captured payload view**, which gives the same payload the whole centre
+  the **agent record view**, which gives the same payload the whole centre
   column — the EVENTS column and the playback bar step aside while it is open.
   The view has an `Agent` / `Preview` / `Code` switch, defaulting to
   `Agent`: `Preview` splits into two
@@ -818,7 +819,7 @@ The inspector provides:
   number the LOG prints for that event. Picking a row jumps to that step's
   payload and moves the whole console with it. The rail shares the single
   console selection
-  with the canvas, LOG and inspector — selecting a row in the payload view also
+  with the canvas, LOG and inspector — selecting a row in the record view also
   moves the main console to that event, so the view can never highlight A while
   the canvas stays on B. The selected row is highlighted (a larger type and a
   brighter selection treatment) and marked `aria-current`.
@@ -831,15 +832,15 @@ The inspector provides:
   names the other half's row — so the
   chain of what happened when, and how long it took, is reproducible without
   leaving the view. Arrow /
-  Home / End move focus between rows. The head is one row: a search box with a
-  clear button, two jump-to-edge buttons (both mounted with reserved width, the
-  unreachable edge greyed out), and the Live toggle. The title is a formal
-  "Event Payload Inspection · Input / Output / Raw" rather than a raw atom
-  label. The
-  rail carries its
-  own search box (rail-local state): a keyword filters the chain over the
+  Home / End move focus between rows. The rail's head is one row: the Live
+  toggle on the left (greyed out with a reason once the run has ended) and the
+  two jump-to-edge buttons on the right (both mounted with reserved width, the
+  unreachable edge greyed out). The chain's search box moved up into the view
+  head's right slot (view-local state): a keyword filters the chain over the
   rows' display fields AND the payload content, and a turn whose rows all miss
-  disappears with its separator.
+  disappears with its separator. Hovering a row opens a preview card whose
+  height follows its content with the summary clamped to three lines — no
+  expand / collapse control; clicking the card lands the reader on that atom.
   While the run's status still reads RUNNING (the STALE marker included), the
   header's **Live** toggle stays clickable: clicking lands on the message's
   newest event and enters the follow posture — a genuinely executing message
@@ -1730,7 +1731,7 @@ only effective display state.
 | `ASTROX_PERF_HUD` | `true` / `false` | Performance panel on, `false` unless changed |
 | `ASTROX_TASK_COMPLETION_CHIME` | `true` / `false` | Task-completion chime on, `true` unless changed |
 | `ASTROX_CHIME_STYLE` | `bright` / `soft` / `pulse` | Chime timbre (bright/soft/pulse), `bright` unless changed |
-| `ASTROX_PAYLOAD_VIEW` | `agent` / `preview` / `code` | CAPTURED PAYLOAD canvas view's reading, `agent` unless changed |
+| `ASTROX_PAYLOAD_VIEW` | `agent` / `preview` / `code` | AGENT RECORD canvas view's reading, `agent` unless changed |
 
 Legacy `astro-theme`, `astro-platform`, and `astro:perf-hud` values are removed
 after the corresponding new key is written: the first two migrate automatically;

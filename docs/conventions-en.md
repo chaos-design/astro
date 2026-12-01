@@ -143,15 +143,18 @@
     height, tables collapse borders with a tinted header row and zebra rows,
     and blockquotes carry the violet border and tint. The inspector's
     Input/Output/Raw tabs and the payload view share these two single sources.
-    CAPTURED PAYLOAD is the **canvas's third view** (`ActiveView`, selected by
-    the third item of `.canvas-view-switch`) — no longer a left-column pane and
-    no longer a global dialog: while it is on screen the workspace drops the
+    AGENT RECORD is the **canvas's first view** (`ActiveView`, the first item of
+    `.canvas-view-switch`; `activeViewOptions` drives Settings in the same order)
+    — no longer a left-column pane and no longer a global dialog: while it is on screen the workspace drops the
     EVENTS column (`.studio-workspace.is-payload-view`) and the canvas drops the
     playback row (`.canvas-column.is-payload-view`), leaving RUN HISTORY the
     whole left track. Its single projection is the pure `buildPayloadDocument`
     (`src/lib/payload-document.ts`), which yields a `PayloadDocument` (atoms /
     agentView / event index / row-first payload resolution / question binding),
-    gated on `activeView === "payload"`. `PayloadSurface`
+    gated on `activeView === "payload"`. The chain's search sits in the view
+    head's right slot and the rail head is Live plus the jump buttons; a rail
+    hover card sizes to its content with a three-line summary clamp and no
+    expand/collapse control. `PayloadSurface`
     (`src/components/payload-surface.tsx`) is the whole reading and the only
     mount; `payloadViewMode` stays a single app-level source (persisted as
     `ASTROX_PAYLOAD_VIEW`, default `agent`). The inspector's expand button and

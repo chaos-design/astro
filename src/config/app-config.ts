@@ -10,9 +10,9 @@ import type { PlatformId } from "@/types/trace";
  */
 export type ActiveView = "topology" | "trajectory" | "payload";
 /**
- * The reading surface of CAPTURED PAYLOAD: agent steps, a Markdown preview, or
- * the raw JSON. One presentation choice, held once in App and persisted; the
- * payload view is the only surface that renders it.
+ * The reading surface of AGENT RECORD: agent steps, a Markdown preview, or the
+ * raw JSON. One presentation choice, held once in App and persisted; the
+ * record view is the only surface that renders it.
  */
 export type PayloadViewMode = "agent" | "preview" | "code";
 export type HistoryRangeId =
@@ -242,18 +242,19 @@ export const chimeStyleOptions: ReadonlyArray<{
 export const defaultPayloadViewMode: PayloadViewMode = appDefaults.payloadViewMode;
 
 /**
- * The canvas views, in switch order. The first two read the run as a graph and
- * as a transcript; the third reads the captured payload of the atom the reader
- * selected. One list feeds the toolbar switch and the Settings default, so a
- * fourth view cannot appear in one place and be missing from the other.
+ * The canvas views, in switch order. AGENT RECORD leads: reading what the agent
+ * actually said and did is the first question a trace answers, so its switch
+ * sits first, ahead of the graph and the trajectory lanes. One list feeds the
+ * toolbar switch and the Settings default, so a fourth view cannot appear in
+ * one place and be missing from the other.
  */
 export const activeViewOptions: ReadonlyArray<{
   id: ActiveView;
   label: string;
 }> = [
+  { id: "payload", label: "Agent 记录" },
   { id: "topology", label: "执行拓扑" },
   { id: "trajectory", label: "运行轨迹" },
-  { id: "payload", label: "捕获载荷" },
 ];
 
 export function isActiveView(
@@ -266,7 +267,7 @@ export function isActiveView(
 export const activeViewEyebrows: Readonly<Record<ActiveView, string>> = {
   topology: "EXECUTION TOPOLOGY",
   trajectory: "RUN TRAJECTORY",
-  payload: "CAPTURED PAYLOAD",
+  payload: "AGENT RECORD",
 };
 
 export const payloadViewModeOptions: ReadonlyArray<{
@@ -444,7 +445,7 @@ export const storageKeys = {
   questionPanelMode: "ASTROX_QUESTION_PANEL_MODE",
   /** The performance HUD toggle (Settings → 性能). */
   perfHud: "ASTROX_PERF_HUD",
-  /** CAPTURED PAYLOAD's shared Agent / Preview / Code reading. */
+  /** AGENT RECORD's Agent / Preview / Code reading. */
   payloadViewMode: "ASTROX_PAYLOAD_VIEW",
   /**
    * Retention for captured runs (Settings → 运行历史): `{ enabled, days }`.
