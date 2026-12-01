@@ -51,6 +51,35 @@ export const runTerminalReasonLabels: Readonly<
   timeout: "timeout",
 };
 
+/**
+ * The same reasons stated as a sentence, for the Agent view's hover cards.
+ * A code alone ("timeout") tells the reader nothing about *what* timed out;
+ * `timeout` in particular is derived at render time (a live run past its
+ * budget), so the sentence has to say so. One table, so a step card and the
+ * run header can never describe the same ending differently.
+ */
+export const runTerminalReasonDescriptions: Readonly<
+  Record<RunTerminalReason, string>
+> = {
+  aborted: "主动中止：宿主或读者取消了这次执行",
+  completed: "正常完成：宿主提交了最终回复",
+  error: "执行失败：宿主报告了错误，详情见下方记录",
+  interrupted: "被中断：执行被打断（Esc、Ctrl-C 或宿主取消）",
+  "session-end": "会话结束：宿主关闭了会话，执行随之停止",
+  timeout: "超时：超过活动运行时限仍未收到新事件，按终止处理",
+};
+
+/** Status wording for the Agent view's hover cards. */
+export const runStatusLabels: Readonly<
+  Record<"active" | "complete" | "failed" | "terminated" | "waiting", string>
+> = {
+  active: "执行中",
+  complete: "完成",
+  failed: "失败",
+  terminated: "终止",
+  waiting: "等待",
+};
+
 export type RunFreshness = {
   /** True when an executing run has gone silent past the stale threshold. */
   stale: boolean;
@@ -125,18 +154,48 @@ export function getRunHistoryDisplayStatus(
   return promptRuns.at(-1)?.status ?? sessionStatus;
 }
 
+/**
+ * The parent row reports the accumulated execution span: from the first
+ * Prompt's send time to the last Prompt's end. It is intentionally not capped
+ * — accumulated time may exceed a day. Each Prompt child keeps its own live
+ * execution duration (send → end of that one message); status and liveness
+ * still come from `getRunHistoryDisplayState`, driven by the newest message.
+ */
+export function getRunHistoryParentDuration(
+  session: RunDurationSource & { end?: number },
+  _promptRuns: readonly (RunDurationSource & { end?: number })[],
+  _now: number,
+  activeRunTimeoutMs = Number.POSITIVE_INFINITY,
+): number {
+  // A session with no Prompt runs is its own live run: its last message is
+  // still arriving, so the span advances with the clock.
+  if (!_promptRuns.length) {
+    return getRunHistoryDisplayState(
+      session,
+      _promptRuns,
+      _now,
+      activeRunTimeoutMs,
+    ).duration;
+  }
+  const first = _promptRuns[0];
+  const last = _promptRuns.at(-1)!;
+  const start = first.start;
+  const end = last.end ?? last.start + last.duration;
+  return Math.max(0, end - start);
+}
+
 export function getRunHistoryDuration(
   session: RunDurationSource,
   promptRuns: readonly RunDurationSource[],
   now: number,
   activeRunTimeoutMs = Number.POSITIVE_INFINITY,
 ): number {
-  return getRunHistoryDisplayState(
+  return getRunHistoryParentDuration(
     session,
     promptRuns,
     now,
     activeRunTimeoutMs,
-  ).duration;
+  );
 }
 
 export function getRunHistoryDisplayState(

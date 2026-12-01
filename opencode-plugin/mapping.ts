@@ -26,17 +26,13 @@ type AnyEvent = {
   data?: Record<string, any>;
 };
 
-const terminalFinish = new Set(["stop", "end_turn", "eog", "stop_sequence"]);
-const failedFinish = new Set(["error", "failed", "length", "content_filter"]);
-const abortedErrorTypes = new Set([
-  "aborted",
-  "abort",
-  "cancelled",
-  "canceled",
-  "interrupted",
-  "declined",
+// `length` / `content_filter` are finish *reasons*, not failures: the model
+// stopped because of a limit or a filter, and the turn ended normally. Treating
+// them as StopFailure put a red terminal row under an agent that was done.
+const terminalFinish = new Set([
+  "stop", "end_turn", "eog", "stop_sequence", "length", "content_filter",
 ]);
-
+const failedFinish = new Set(["error", "failed"]);
 // Verified against OpenCode 2.0.22 event streams and the shipped event names:
 // session.step.failed / session.tool.failed / permission.asked /
 // permission.replied / session.execution.interrupted.
@@ -54,19 +50,29 @@ export function isTerminalEventName(eventName: string): boolean {
   return terminalEventNames.has(eventName);
 }
 
-function isAborted(error: unknown): boolean {
-  const type = String(
-    (error as any)?.type || (error as any)?.name || "",
-  ).toLowerCase();
-  const message = String((error as any)?.message || "").toLowerCase();
-  return (
-    abortedErrorTypes.has(type) ||
-    type.includes("abort") ||
-    type.includes("cancel") ||
-    message.includes("declined") ||
-    message.includes("aborted") ||
-    message.includes("interrupted")
-  );
+/**
+ * Reply identity for a `session.text.delta` / `session.text.ended` event.
+ *
+ * OpenCode publishes `assistantMessageID` plus a per-text-part identity —
+ * `ordinal` on the durable event wire, `textID` on the newer `session.next`
+ * wire. A single assistant message may contain several text parts (text →
+ * tool → text), so the part identity is part of the key: folding on the bare
+ * message id would concatenate part 1's delta onto part 0 and break the
+ * prefix check on replay. `messageID` / `partID` are internal processor
+ * fields, not event payload fields, but are read as a compatibility fallback
+ * for producers that did surface them.
+ */
+export function openCodeTextMessageId(data: unknown): string {
+  const record = (data ?? {}) as Record<string, unknown>;
+  const message = record.assistantMessageID ?? record.messageID;
+  if (message === undefined || message === null || message === "") {
+    return "";
+  }
+  const part = record.ordinal ?? record.textID ?? record.partID;
+  const base = String(message);
+  return part === undefined || part === null || part === ""
+    ? base
+    : `${base}:${part}`;
 }
 
 function describeError(error: unknown): Record<string, unknown> {
@@ -144,7 +150,14 @@ export function mapOpenCodeEvent(
         toolUseId: data?.id,
         toolName: context.toolName ?? data?.name,
         tool_response: data?.content,
-        status: data?.metadata?.exit === 0 ? undefined : "failed",
+        // Only an explicit non-zero exit is a failure. Most tools (read,
+        // write, grep, …) never report an exit code at all; treating a
+        // missing field as failure painted every successful non-shell call
+        // red and briefly flipped the run to a failed state.
+        status:
+          typeof data?.metadata?.exit === "number" && data.metadata.exit !== 0
+            ? "failed"
+            : undefined,
       },
     ];
   }
@@ -195,7 +208,14 @@ export function mapOpenCodeEvent(
   }
 
   if (type === "session.text.ended") {
-    return [{ eventName: "AgentMessage", message: data?.text }];
+    const messageId = openCodeTextMessageId(data);
+    return [
+      {
+        eventName: "AgentMessage",
+        message: data?.text,
+        ...(messageId ? { messageId } : {}),
+      },
+    ];
   }
 
   if (type === "session.step.ended") {
@@ -210,26 +230,27 @@ export function mapOpenCodeEvent(
     return [];
   }
 
-  if (type === "session.step.failed") {
-    return isAborted(data?.error)
-      ? [{ eventName: "Interrupt", status: "failed" }]
-      : [
-          {
-            eventName: "StopFailure",
-            status: "failed",
-            error: describeError(data?.error),
-          },
-        ];
-  }
-
-  if (interruptedTypes.has(type)) {
-    return [{ eventName: "Interrupt", reason: data?.reason }];
+  // A failed/interrupted *step* is recoverable: OpenCode keeps the agent loop
+  // running (a declined tool even emits both step.failed and
+  // execution.interrupted). Encoding either as `Interrupt`/`StopFailure` made
+  // the frontend freeze the prompt window at that event — error capsule, no
+  // Live — while text kept arriving. `PostToolUseFailure` is the canonical
+  // tool-scoped, non-terminal failure; the real end still comes from
+  // `session.step.ended` or `session.deleted`.
+  if (type === "session.step.failed" || interruptedTypes.has(type)) {
+    return [
+      {
+        eventName: "PostToolUseFailure",
+        status: "failed",
+        error: describeError(data?.error ?? data?.reason ?? data),
+      },
+    ];
   }
 
   if (type === "session.execution.failed" || type === "session.error") {
     return [
       {
-        eventName: "StopFailure",
+        eventName: "PostToolUseFailure",
         status: "failed",
         error: describeError(data?.error ?? data),
       },

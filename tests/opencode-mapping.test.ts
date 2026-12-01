@@ -125,6 +125,24 @@ test("a tool result with a non-zero exit code is marked failed", () => {
   assert.equal(ok[0]?.status, undefined);
 });
 
+test("a successful tool without an exit code is not marked failed", () => {
+  // read / write / grep and friends never carry metadata.exit. Their success
+  // event must stay a clean PostToolUse, not a red failed step.
+  for (const data of [
+    { sessionID: session, id: "read_1", name: "read" },
+    { sessionID: session, id: "grep_1", name: "grep", metadata: {} },
+  ]) {
+    const result = mapOpenCodeEvent({ type: "session.tool.success", data });
+    assert.equal(result[0]?.eventName, "PostToolUse");
+    assert.equal(result[0]?.status, undefined, JSON.stringify(data));
+  }
+  const exitZero = mapOpenCodeEvent({
+    type: "session.tool.success",
+    data: { sessionID: session, id: "shell_1", metadata: { exit: 0 } },
+  });
+  assert.equal(exitZero[0]?.status, undefined);
+});
+
 test("a finished step ends the run, a tool-call step does not", () => {
   assert.deepEqual(
     mapOpenCodeEvent({
@@ -145,7 +163,8 @@ test("a finished step ends the run, a tool-call step does not", () => {
       type: "session.step.ended",
       data: { sessionID: session, finish: "length" },
     }),
-    [{ eventName: "StopFailure", status: "failed" }],
+    [{ eventName: "Stop" }],
+    "length is a finish reason, not a failed turn",
   );
 });
 
@@ -211,20 +230,24 @@ test("permission requests and rejections map to canonical names", () => {
   );
 });
 
-test("a failed step distinguishes interruption from failure", () => {
-  assert.deepEqual(
-    mapOpenCodeEvent({
+test("a failed step is recoverable, not a terminal turn failure", () => {
+  // OpenCode keeps the loop running after a failed / declined step (a declined
+  // tool even emits both step.failed and execution.interrupted). Mapping either
+  // to Interrupt/StopFailure froze the prompt at that event in the console:
+  // error capsule, no Live, while text kept arriving. The tool-scoped failure
+  // is non-terminal; the real end comes from step.ended / session.deleted.
+  for (const error of [
+    { type: "aborted", message: "Step interrupted" },
+    { type: "provider", message: "500" },
+  ]) {
+    const failure = mapOpenCodeEvent({
       type: "session.step.failed",
-      data: { sessionID: session, error: { type: "aborted", message: "Step interrupted" } },
-    }),
-    [{ eventName: "Interrupt", status: "failed" }],
-  );
-  const failure = mapOpenCodeEvent({
-    type: "session.step.failed",
-    data: { sessionID: session, error: { type: "provider", message: "500" } },
-  });
-  assert.equal(failure[0]?.eventName, "StopFailure");
-  assert.equal(failure[0]?.status, "failed");
+      data: { sessionID: session, error },
+    });
+    assert.equal(failure[0]?.eventName, "PostToolUseFailure");
+    assert.equal(failure[0]?.status, "failed");
+    assert.equal(isTerminalEventName(failure[0]?.eventName ?? ""), false);
+  }
 });
 
 test("terminal event names are recognizable for deduplication", () => {
@@ -306,15 +329,53 @@ test("terminal lifecycle events map to canonical names", () => {
     mapOpenCodeEvent({ type: "session.text.ended", data: { sessionID: session, text: "done" } }),
     [{ eventName: "AgentMessage", message: "done" }],
   );
+  // Real OpenCode text events carry assistantMessageID + ordinal (a text
+  // part identity), not the internal messageID/partID processor fields.
+  assert.deepEqual(
+    mapOpenCodeEvent({
+      type: "session.text.ended",
+      data: {
+        sessionID: session,
+        assistantMessageID: "m1",
+        ordinal: 0,
+        text: "done",
+      },
+    }),
+    [{ eventName: "AgentMessage", message: "done", messageId: "m1:0" }],
+  );
   assert.deepEqual(
     mapOpenCodeEvent({
       type: "session.execution.interrupted",
       data: { sessionID: session, reason: "user" },
     }),
-    [{ eventName: "Interrupt", reason: "user" }],
+    [
+      {
+        eventName: "PostToolUseFailure",
+        status: "failed",
+        error: { message: "user" },
+      },
+    ],
+    "an interrupted execution is still recoverable while the loop continues",
   );
   assert.deepEqual(
     mapOpenCodeEvent({ type: "session.deleted", data: { sessionID: session } }),
     [{ eventName: "SessionEnd" }],
   );
+});
+test("a recoverable step failure cannot terminate a still-running prompt", () => {
+  // The exact sequence OpenCode emits when a tool is declined: step.failed,
+  // execution.interrupted, then the loop keeps going and ends with a normal
+  // step.ended. The console must never show a terminal error capsule for it.
+  const events = [
+    { type: "session.step.failed", data: { sessionID: session, error: { type: "declined", message: "user declined" } } },
+    { type: "session.execution.interrupted", data: { sessionID: session, reason: "user" } },
+    { type: "session.text.ended", data: { sessionID: session, text: "继续", assistantMessageID: "m1", ordinal: 0 } },
+    { type: "session.step.ended", data: { sessionID: session, finish: "stop" } },
+  ];
+  const mapped = events.flatMap((event) => mapOpenCodeEvent(event));
+  assert.deepEqual(mapped.at(-1)?.eventName, "Stop");
+  for (const event of mapped.slice(0, -1)) {
+    assert.notEqual(event.eventName, "Interrupt");
+    assert.notEqual(event.eventName, "StopFailure");
+  }
 });

@@ -1,37 +1,91 @@
 import hljs from "highlight.js/lib/core";
-import bash from "highlight.js/lib/languages/bash";
+import c from "highlight.js/lib/languages/c";
+import cpp from "highlight.js/lib/languages/cpp";
+import csharp from "highlight.js/lib/languages/csharp";
+import css from "highlight.js/lib/languages/css";
 import diff from "highlight.js/lib/languages/diff";
+import go from "highlight.js/lib/languages/go";
+import graphql from "highlight.js/lib/languages/graphql";
+import ini from "highlight.js/lib/languages/ini";
+import java from "highlight.js/lib/languages/java";
 import javascript from "highlight.js/lib/languages/javascript";
 import json from "highlight.js/lib/languages/json";
+import kotlin from "highlight.js/lib/languages/kotlin";
+import lua from "highlight.js/lib/languages/lua";
 import markdown from "highlight.js/lib/languages/markdown";
+import php from "highlight.js/lib/languages/php";
+import properties from "highlight.js/lib/languages/properties";
+import protobuf from "highlight.js/lib/languages/protobuf";
 import python from "highlight.js/lib/languages/python";
+import ruby from "highlight.js/lib/languages/ruby";
+import rust from "highlight.js/lib/languages/rust";
+import scala from "highlight.js/lib/languages/scala";
+import sql from "highlight.js/lib/languages/sql";
+import swift from "highlight.js/lib/languages/swift";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { Marked } from "marked";
+import { CAPTURED_IMAGE_MIME_TYPES } from "./captured-image.ts";
+import { parseNumberedCode } from "./numbered-code.ts";
 
-// Only the languages a captured payload realistically carries. The docs site
-// can afford `highlight.js/lib/common`; the console ships in the main bundle,
-// so registering a focused set keeps its code out of the first paint.
+// The captured payloads the console realistically carries — the docs site can
+// afford `highlight.js/lib/common`, but this ships in the main bundle, so the
+// set is the focused-but-broad list a trace of code edits and shell work
+// produces. Every language below emits `hljs-*` tokens the shared theme
+// already colours, so registering more widens coverage with no CSS changes.
+// Shell is deliberately absent: every shell spelling is handled by the one
+// tokenizer below (`SHELL_LANGUAGES`), which colours real captured commands
+// far better than the stock bash grammar. Registering bash as well gave two
+// competing definitions and a second bundle copy of a grammar that was never
+// reached — a new command verb had to be taught twice.
 const highlightedLanguages: Record<string, Parameters<typeof hljs.registerLanguage>[1]> = {
-  bash,
   diff,
+  c,
+  cpp,
+  "c++": cpp,
+  "cc": cpp,
+  csharp,
+  cs: csharp,
+  go,
+  golang: go,
+  graphql,
+  gql: graphql,
+  ini,
+  conf: ini,
+  cfg: ini,
+  java,
   javascript,
   js: javascript,
   jsx: javascript,
   json,
+  jsonc: json,
+  kotlin,
+  kt: kotlin,
+  lua,
   markdown,
   md: markdown,
+  php,
+  protobuf,
+  proto: protobuf,
   python,
   py: python,
+  ruby,
+  rb: ruby,
+  rust,
+  rs: rust,
+  scala,
+  sql,
+  swift,
   typescript,
   ts: typescript,
   tsx: typescript,
   xml,
   html: xml,
+  svg: xml,
+  css,
   yaml,
   yml: yaml,
-  shell: bash,
 };
 for (const [name, grammar] of Object.entries(highlightedLanguages)) {
   hljs.registerLanguage(name, grammar);
@@ -66,10 +120,16 @@ markdownParser.use({
   renderer: {
     code(token: unknown) {
       const fence = token as { text?: string; lang?: string };
-      const code = fence.text ?? "";
+      const raw = fence.text ?? "";
       // A language is a class name, never raw source: strip anything that is
       // not a language identifier before it reaches the HTML string.
       const language = (fence.lang ?? "").trim().split(/\s+/)[0].replace(/[^a-zA-Z0-9_+-]/g, "");
+      // A Read tool returns its file as `   1→line`. Render the numbers in
+      // their own gutter instead of leaving the prefixes glued to the source:
+      // the code keeps its syntax highlighting and the reader keeps the line
+      // numbers the tool captured (including a non-1 start offset).
+      const numbered = parseNumberedCode(raw);
+      const code = numbered ? numbered.lines.join("\n") : raw;
       const body =
         language && SHELL_LANGUAGES.has(language)
           ? highlightShell(code)
@@ -77,6 +137,19 @@ markdownParser.use({
             ? hljs.highlight(code, { language, ignoreIllegals: true }).value
             : escapeHtml(code);
       const classes = language ? `hljs language-${language}` : "hljs";
+      if (numbered) {
+        const gutter = numbered.numbers.map((number) => escapeHtml(number)).join("\n");
+        return (
+          `<div class="md-code md-code--numbered" data-lang="${language}">` +
+          (language
+            ? `<span class="md-code__lang" aria-hidden="true">${language}</span>`
+            : "") +
+          `<div class="md-code__numbered-body">` +
+          `<pre class="md-code__gutter" aria-hidden="true"><code>${gutter}</code></pre>` +
+          `<pre class="md-code__code"><code class="${classes}">${body}</code></pre>` +
+          `</div></div>`
+        );
+      }
       if (!language) {
         return `<pre><code class="${classes}">${body}</code></pre>`;
       }
@@ -86,6 +159,28 @@ markdownParser.use({
         `<pre><code class="${classes}">${body}</code></pre>` +
         `</div>`
       );
+    },
+    list(token: unknown) {
+      // GFM task lists (a captured `todos` payload) read as a checklist, not a
+      // bulleted list: render the rows as plain divs so the checkbox is the
+      // only marker instead of a `<li>` bullet doubling it. Non-task lists
+      // return `false` and fall through to the default `<ul>` / `<ol>`.
+      const list = token as {
+        items?: { tokens?: unknown[]; task?: boolean }[];
+      };
+      const items = list.items ?? [];
+      if (!items.some((item) => item.task)) {
+        return false;
+      }
+      const rows = items
+        .map((item) => {
+          const tokens = (item.tokens ?? []) as Parameters<
+            typeof this.parser.parseInline
+          >[0];
+          return `<div class="md-taskrow">${this.parser.parseInline(tokens)}</div>`;
+        })
+        .join("");
+      return `<div class="md-tasklist">${rows}</div>`;
     },
   },
 });
@@ -99,17 +194,21 @@ function escapeHtml(value: string): string {
 }
 
 /**
- * The registered bash grammar only colours a handful of builtins, so a real
- * captured command (`ASTRO_PORT=4401 pnpm service:up && curl …`) came back
- * almost monochrome — the exact "highlight looks wrong" a reader sees in the
- * atom-content pane. Shell lines have a small, fixed vocabulary, so render
- * them with one explicit tokenizer: command names, flags, assignments and
- * variables each get a stable token class the shared theme already colours.
- * Every token is escaped, so a captured command can never inject markup.
+ * Shell lines have a small, fixed vocabulary, so this is the single shell
+ * highlighter — no hljs grammar is registered for them. A captured command
+ * (`ASTRO_PORT=4401 pnpm service:up && curl …`) needs command names, flags,
+ * assignments and variables each in a stable theme colour; the stock bash
+ * grammar coloured only a handful of builtins and left the rest monochrome.
+ * Every token is escaped here, so a captured command can never inject markup.
  */
-const SHELL_LANGUAGES = new Set(["bash", "sh", "shell", "zsh", "console"]);
+const SHELL_LANGUAGES = new Set([
+  "bash", "sh", "shell", "shell-session", "zsh", "console",
+]);
+// `:` and `#` belong to shell words too (`service:up`, a URL with a fragment).
+// Leaving them to the `.` fallback produced unstyled single characters in the
+// middle of an otherwise highlighted command.
 const SHELL_TOKEN =
-  /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`|\$\{[^}]*\}|\$[A-Za-z_]\w*|--?[A-Za-z0-9][\w-]*|[A-Za-z_]\w*=[^\s"'&|;]*|[A-Za-z_][\w./-]*|[;&|]+|\s+|.)/g;
+  /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`|\$\{[^}]*\}|\$[A-Za-z_]\w*|--?[A-Za-z0-9][\w-]*|[A-Za-z_]\w*=[^\s"'&|;]*|[<A-Za-z_][\w./:#-]*|[;&|]+|\s+|.)/g;
 
 function highlightShell(code: string): string {
   // A heredoc body is data, not a sequence of commands: colouring its lines
@@ -144,7 +243,7 @@ function highlightShell(code: string): string {
       if (/^\s*#/.test(line)) {
         return `<span class="hljs-comment">${escapeHtml(line)}</span>`;
       }
-      let commandStart = true;
+      let commandWord = 0;
       let html = "";
       for (const match of line.matchAll(SHELL_TOKEN)) {
         const token = match[0];
@@ -164,16 +263,20 @@ function highlightShell(code: string): string {
           break;
         }
         if (/^[;&|]+$/.test(token)) {
-          commandStart = true;
+          commandWord = 0;
           html += `<span class="hljs-punctuation">${escapeHtml(token)}</span>`;
           continue;
         }
         let tokenClass = "";
         if (/^[A-Za-z_]\w*=/.test(token)) {
           tokenClass = "hljs-property";
-        } else if (commandStart && /^[A-Za-z_./]/.test(token)) {
-          tokenClass = "hljs-keyword";
-          commandStart = false;
+        } else if (/^[A-Za-z_./]/.test(token)) {
+          // Colour the whole command phrase, not only its first word: `sudo
+          // pnpm install --frozen-lockfile` used to leave everything after
+          // `sudo` in the default text colour. The verb is the keyword, the
+          // subcommand and plain arguments are built-ins, both themed.
+          tokenClass = commandWord === 0 ? "hljs-keyword" : "hljs-built_in";
+          commandWord += 1;
         } else if (/^--?[A-Za-z0-9]/.test(token)) {
           tokenClass = "hljs-attr";
         } else if (/^\$/.test(token)) {
@@ -241,7 +344,13 @@ function isDangerousUrl(value: string): boolean {
     return true;
   }
   // Image data URLs are inert; every other data URL is a smuggling channel.
-  return scheme.startsWith("data:") && !scheme.startsWith("data:image/");
+  // The MIME whitelist is the captured-resource classifier's one definition,
+  // so a `data:image/tiff` that no surface can classify is stripped here too.
+  const imageMime = /^data:image\/([a-z0-9.+-]+)/i.exec(scheme);
+  return (
+    scheme.startsWith("data:") &&
+    !(imageMime && CAPTURED_IMAGE_MIME_TYPES.has(imageMime[1].toLowerCase()))
+  );
 }
 
 /**

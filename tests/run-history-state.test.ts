@@ -88,7 +88,8 @@ test("times the parent row on the executing Prompt, not the session", () => {
     { duration: 0, start: 10_000, status: "active" },
   ] as const;
 
-  assert.equal(getRunHistoryDuration(session, [...prompts], now), 1_000);
+  // The parent row is the session span (first to last message), uncapped.
+  assert.equal(getRunHistoryDuration(session, [...prompts], now), 9_000);
 
   for (const status of [
     "complete",
@@ -101,8 +102,8 @@ test("times the parent row on the executing Prompt, not the session", () => {
         [{ duration: 0, start: 10_000, status }],
         now,
       ),
-      session.duration,
-      `${status} latest Prompt should freeze the parent duration`,
+      0,
+      `${status} Prompt contributes only its own send-to-end span`,
     );
   }
 
@@ -574,4 +575,18 @@ test("a run waiting on a user question is presented as running", () => {
     false,
   );
   assert.equal(isUserQuestionWaitingRun("waiting", []), false);
+});
+
+test("the parent span is not capped at the active-run timeout", () => {
+  const timeout = 24 * 60 * 60 * 1_000;
+  const session = {
+    duration: timeout * 3,
+    start: 1_000,
+    status: "complete",
+  } as const;
+  const prompts = [
+    { duration: timeout, start: 1_000, status: "complete" },
+    { duration: timeout * 2, start: timeout + 1_000, status: "complete" },
+  ] as const;
+  assert.equal(getRunHistoryDuration(session, [...prompts], 1, timeout), timeout * 3);
 });

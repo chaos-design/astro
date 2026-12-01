@@ -295,3 +295,44 @@ test("gives the armed Live filter's empty state a title and a way out", () => {
   );
   assert.match(cssRule(".run-history__empty > strong"), /var\(--text\)/);
 });
+
+/**
+ * The row's STATUS tag shows a host detail only as a one-line excerpt: a
+ * captured detail can be 120 characters of machine text, and letting it wrap
+ * turned the small chip into a multi-line box (the full text belongs to the
+ * row's hover card, which already prints `STATUS · reason` in full).
+ */
+test("clamps the row's status reason to one ellipsized line", () => {
+  const reason = cssRule(".run-history__reason");
+
+  assert.match(reason, /white-space:\s*nowrap/);
+  assert.match(reason, /overflow:\s*hidden/);
+  assert.match(reason, /text-overflow:\s*ellipsis/);
+  assert.match(reason, /min-width:\s*0/);
+});
+
+/**
+ * Widening a truncated window re-subscribes for a deeper snapshot. The click
+ * has to answer at once — a spinner plus a disabled, busy control — or it reads
+ * as a no-op until `ready` finally lands.
+ */
+test("LOAD EARLIER shows a busy state while the deeper snapshot is in flight", () => {
+  const button = readFileSync(
+    new URL("../src/app.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(button, /"run-history__load-earlier"/);
+  assert.match(button, /disabled=\{reloading\}/);
+  assert.match(button, /aria-busy=\{reloading \|\| undefined\}/);
+  assert.match(button, /reloading && "is-loading"/);
+  assert.match(button, /LOADING…/);
+
+  const loading = cssRule(".run-history__load-earlier.is-loading");
+  assert.match(loading, /display:\s*inline-flex/);
+  assert.match(loading, /justify-content:\s*center/);
+  assert.match(loading, /cursor:\s*progress/);
+  assert.match(
+    styles,
+    /\.run-history__load-spinner \{[\s\S]*?animation:\s*run-history-reload-spin/,
+  );
+});
