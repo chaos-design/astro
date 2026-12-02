@@ -900,11 +900,9 @@ function ChainProgress({
     setTicks((previous) => (sameTicks(previous, next) ? previous : next));
     // The two pan buttons own fixed slots at the ends; the track takes all
     // the room between them. Dense turns widen the tick layer past that
-    // track, and its width eases there instead of snapping. 22px per turn
-    // gives each dot breathing room — 13 read as a dotted line rather than
-    // discrete markers.
+    // track, and its width eases there instead of snapping.
     const trackWidth = trackRef.current?.clientWidth ?? 0;
-    const width = Math.max(trackWidth, next.length * 22);
+    const width = Math.max(trackWidth, next.length * 13);
     setLayerWidth((previous) => (previous === width ? previous : width));
     setCanShift(width > trackWidth + 4);
     updateReading();

@@ -8270,8 +8270,8 @@ pre,
   /* The fill is painted after the layer in DOM order; put every dot above it
      or a coloured turn disappears into the coloured bar. */
   z-index: 1;
-  width: 16px;
-  height: 12px;
+  width: 12px;
+  height: 10px;
   padding: 0;
   border: 0;
   background: none;
@@ -8286,10 +8286,10 @@ pre,
 .agent-transcript__progress-tick::after {
   content: "";
   position: absolute;
-  top: 4px;
+  top: 3px;
   left: 50%;
-  width: 8px;
-  height: 8px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: var(--progress-dot);
   transform: translateX(-50%);
@@ -8299,9 +8299,9 @@ pre,
 /* Turns the reader has already passed sit on the coloured fill, so they get a
    brighter, ringed dot — otherwise the bar swallows the marker. */
 .agent-transcript__progress-tick.is-passed::after {
-  top: 3px;
-  width: 10px;
-  height: 10px;
+  top: 2.5px;
+  width: 6px;
+  height: 6px;
   /* Passed turns read as completed: the app's success green, ringed against
      the bar so a marker never disappears into the teal → violet fill. */
   background: var(--green);
@@ -8312,8 +8312,8 @@ pre,
    that marks "you are here" without stealing focus from the list. */
 .agent-transcript__progress-tick.is-active::after {
   top: 2px;
-  width: 12px;
-  height: 12px;
+  width: 7px;
+  height: 7px;
   /* The turn being executed reads as in progress: the deeper blue keeps the
      dot legible on the pale end of the teal → violet fill. */
   background: var(--blue-deep);
