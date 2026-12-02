@@ -7298,11 +7298,15 @@ pre,
 }
 
 .payload-surface__atom-hover-summary {
-  margin: 9px 0 0;
-  padding-top: 7px;
+  margin: 5px 0 0;
+  padding-top: 4px;
   border-top: 1px solid var(--line);
-  color: var(--text);
-  line-height: 1.5;
+  /* Footer prose reads as a de-emphasized preview, not a second body: one
+     step under the fields' colour and a tighter leading so three clamped
+     lines stay compact. The block grows with its text and caps at three
+     lines (line-clamp below); the height is content-driven, never reserved. */
+  color: var(--muted-soft, var(--muted));
+  line-height: 1.3;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -7319,9 +7323,11 @@ pre,
 }
 
 .payload-surface__atom-hover-hint {
-  margin: 7px 0 0;
+  margin: 4px 0 0;
+  /* The footer affordance stays a quiet footnote at the card's own caption
+     scale (not a larger 0.6875rem), so it never outshouts the fields above. */
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-caption);
 }
 
 .payload-surface__content {
