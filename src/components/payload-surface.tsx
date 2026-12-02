@@ -1185,67 +1185,37 @@ export function PayloadSurface({
             Code
           </ToggleGroupItem>
         </ToggleGroup>
-        <span className="payload-surface__head-actions">
-          {/* The chain's search sits in the head: it is a filter over the whole
-              record, and its old home at the rail's top now belongs to Live —
-              the control a reader reaches for while a run is executing. */}
-          <InputGroup
-            className="payload-surface__head-search"
-            aria-label="搜索消息链路"
-          >
-            <InputGroupInput
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索事件或内容"
-              value={query}
-            />
-            <InputGroupAddon align="inline-start">
-              <Search aria-hidden="true" />
-            </InputGroupAddon>
-            {query ? (
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  aria-label="清空搜索"
-                  onClick={() => setQuery("")}
-                >
-                  <X aria-hidden="true" />
-                </InputGroupButton>
-              </InputGroupAddon>
-            ) : null}
-          </InputGroup>
-        </span>
       </header>
       <div className="payload-surface__main">
         <nav aria-label="运行的消息链路" className="payload-surface__rail">
             <header className="payload-surface__rail-head">
-              {/* Live owns the rail's top-left slot: following is what a
-                  reader does while the run is executing, and the toggle sits
-                  where their eyes already are — above the chain it advances. */}
-              {onFollowingChange ? (
-                <button
-                  aria-pressed={following}
-                  className={cn(
-                    "payload-surface__follow",
-                    following && "is-armed",
-                  )}
-                  disabled={!followAvailable}
-                  onClick={() => onFollowingChange(!following)}
-                  title={
-                    following
-                      ? "正在实时跟随执行中的消息，点击暂停跟随"
-                      : followAvailable
-                        ? "跳到最新事件并跟随执行中的消息"
-                        : "运行结束后无可跟随的实时消息"
-                  }
-                  type="button"
-                >
-                  <Radio aria-hidden="true" />
-                  Live
-                </button>
-              ) : null}
+              <InputGroup
+                className="payload-surface__rail-search"
+                aria-label="搜索消息链路"
+              >
+                <InputGroupInput
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="搜索事件或内容"
+                  value={query}
+                />
+                <InputGroupAddon align="inline-start">
+                  <Search aria-hidden="true" />
+                </InputGroupAddon>
+                {query ? (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      aria-label="清空搜索"
+                      onClick={() => setQuery("")}
+                    >
+                      <X aria-hidden="true" />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                ) : null}
+              </InputGroup>
               {/* Jump to either end of the chain without arming Live. These
                   live in the header, never over the list where a chevron
                   would cover a row; both stay mounted with their width
-                  reserved so the Live toggle beside them never shifts. */}
+                  reserved so the search box beside them never shifts. */}
               <div className="payload-surface__rail-scroll-controls">
                 <button
                   aria-label="滚动到顶部"
@@ -1268,6 +1238,28 @@ export function PayloadSurface({
                   <ChevronDown aria-hidden="true" />
                 </button>
               </div>
+              {onFollowingChange ? (
+                <button
+                  aria-pressed={following}
+                  className={cn(
+                    "payload-surface__follow",
+                    following && "is-armed",
+                  )}
+                  disabled={!followAvailable}
+                  onClick={() => onFollowingChange(!following)}
+                  title={
+                    following
+                      ? "正在实时跟随执行中的消息，点击暂停跟随"
+                      : followAvailable
+                        ? "跳到最新事件并跟随执行中的消息"
+                        : "运行结束后无可跟随的实时消息"
+                  }
+                  type="button"
+                >
+                  <Radio aria-hidden="true" />
+                  Live
+                </button>
+              ) : null}
             </header>
             <ul
               className="payload-surface__atom-list"

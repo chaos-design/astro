@@ -35,6 +35,10 @@ const traceModel = readFileSync(
   new URL("../src/lib/trace-model.ts", import.meta.url),
   "utf8",
 );
+const durationLabel = readFileSync(
+  new URL("../src/lib/duration-label.ts", import.meta.url),
+  "utf8",
+);
 const stylesForOverlay = readFileSync(
   new URL("../src/styles.css", import.meta.url),
   "utf8",
@@ -269,18 +273,14 @@ test("the Agent view's header reads its execution time from the root display sta
   assert.match(surface, /runDurationMs=\{agentRunDurationMs\}/);
   assert.match(agentTranscript, /agent-transcript__duration/);
   assert.match(agentTranscript, /runDurationMs !== null/);
-  // The header's execution clock reads a fixed two-digit `HH:MM:SS` from the
-  // shared display state — every tick is the same eight characters, so a live
-  // run advancing each second never shifts the chip width (no jitter). The
-  // chip is its own component now (it carries the status hover card), so the
-  // clock is formatted there from the same display-state value.
+  // The header's clock uses the shared `D:H:M:s` compound formatter: zero
+  // units disappear and a full day replaces the hour tier. One definition in
+  // duration-label.ts — no second clock in trace-model or the component.
   assert.match(agentTranscript, /<RunClockChip[\s\S]*?durationMs=\{runDurationMs\}/);
   assert.match(agentTranscript, /formatExecutionClock\(durationMs\)/);
-  assert.match(traceModel, /export function formatExecutionClock/);
-  assert.match(
-    traceModel,
-    /formatExecutionClock[\s\S]*?padStart\(2, "0"\)/,
-  );
+  assert.match(durationLabel, /export function formatExecutionClock/);
+  assert.match(durationLabel, /parts\.join\(":"\)/);
+  assert.doesNotMatch(traceModel, /formatExecutionClock/);
   // The header clock is a run timer, not an atom badge: 执行 while running,
   // 结束 once stopped. No failure / waiting / terminated vocabulary leaks in.
   assert.match(agentTranscript, /live \? "is-live" : "is-ended"/);
@@ -516,6 +516,17 @@ test("the canvas mounts the payload view with the shared document, view state an
   assert.doesNotMatch(app, /CapturedPayloadPanel/);
 });
 
+test("AGENT RECORD keeps a running or waiting question answerable", () => {
+  // The canvas view hides the EVENTS column and the inspector dock, so an
+  // AskUserQuestion that is still in flight must fall back to the floating
+  // card. The stored dock preference is only an effective-mode override here.
+  assert.match(app, /const effectiveQuestionPanelMode = payloadView \? "float" : questionPanelMode/);
+  assert.match(app, /isDockedQuestionPanelMode\(effectiveQuestionPanelMode\) && consoleOpen/);
+  assert.match(app, /mode=\{effectiveQuestionPanelMode\}/);
+  assert.match(app, /questionActionable && activeInteraction && !questionDocked/);
+  assert.match(app, /questionBinding: payloadQuestionBinding/);
+});
+
 /**
  * Picking a rail row commits the same state the LOG's own select handler
  * writes — the picked event plus the harness atom it maps to — so the rail,
@@ -663,7 +674,7 @@ test("the overlay's duration badge shares the LOG unit ladder", () => {
   // the same shared heat classifier — no second tone table in the component.
   assert.match(
     agentTranscript,
-    /import \{ durationHeatClass \} from "@\/lib\/duration-label";/,
+    /import \{[\s\S]*?durationHeatClass,[\s\S]*?\} from "@\/lib\/duration-label";/,
   );
   assert.doesNotMatch(app, /formatOverlayDuration/);
   assert.doesNotMatch(app, /function formatDurationMs\(milliseconds: number\)/);
@@ -674,12 +685,12 @@ test("the overlay's duration badge shares the LOG unit ladder", () => {
  * the rows' display fields AND the row event's payload content (deep match
  * through the shared per-event haystacks the LOG warms), with the same
  * deferred-needle pattern the LOG uses, so a keystroke re-renders only the
- * rail. The head is one row — growing search input with a clear button,
- * jump-to-edge buttons, Live toggle. The jump buttons stay mounted
- * with reserved width and disable the unreachable edge, beside the search box
- * rather than floating over the chain.
+ * rail. The rail head is one row — growing search input with a clear button,
+ * jump-to-edge buttons, then the Live toggle — exactly as the old dialog had
+ * it. The jump buttons stay mounted with reserved width and disable the
+ * unreachable edge, beside the search box rather than floating over the chain.
  */
-test("the chain is filtered from the head's search box, with Live over the rail", () => {
+test("the chain is filtered from the rail's search box, with Live at its end", () => {
   assert.match(surface, /const \[query, setQuery\] = useState\(""\)/);
   assert.match(surface, /useDeferredValue\(query\)/);
   assert.match(surface, /placeholder="搜索事件或内容"/);
@@ -692,18 +703,18 @@ test("the chain is filtered from the head's search box, with Live over the rail"
     /searchEvent: \(eventId, needle\) => \{\s*\n\s*const event = eventById\.get\(eventId\);\s*\n\s*return event \? matchesEventQuery\(event, needle\) : false;/,
   );
   assert.match(payloadViewBinding, /document=\{payloadDocument\}/);
-  // The search box moved up into the head (it filters the whole record); the
-  // rail's top row is Live plus the two jump buttons.
-  assert.match(surface, /className="payload-surface__head-search"/);
+  // The search box stays in the rail head, before the jump buttons and the
+  // Live toggle — the same order the dialog used. No second search in the head.
+  assert.doesNotMatch(surface, /payload-surface__head-search/);
+  assert.match(surface, /className="payload-surface__rail-search"/);
   assert.match(surface, /aria-label="清空搜索"/);
-  assert.match(stylesForOverlay, /\.payload-surface__head-search \{\s*\n\s*flex: 0 1 240px;/);
-  const headAt = surface.indexOf('className="payload-surface__head-actions"');
-  const searchAt = surface.indexOf('className="payload-surface__head-search"');
+  assert.match(stylesForOverlay, /\.payload-surface__rail-search \{\s*\n\s*flex: 1;/);
   const railAt = surface.indexOf('className="payload-surface__rail-head"');
-  const followAt = surface.indexOf('"payload-surface__follow"');
+  const searchAt = surface.indexOf('className="payload-surface__rail-search"');
   const controlsAt = surface.indexOf("payload-surface__rail-scroll-controls");
-  assert.ok(headAt < searchAt && searchAt < railAt, "search sits in the head");
-  assert.ok(railAt < followAt && followAt < controlsAt, "Live opens the rail row, before the jump buttons");
+  const followAt = surface.indexOf('"payload-surface__follow"');
+  assert.ok(railAt < searchAt, "search opens the rail row");
+  assert.ok(searchAt < controlsAt && controlsAt < followAt, "search → jumps → Live");
 
   assert.match(surface, /aria-label="滚动到顶部"/);
   assert.match(surface, /aria-label="滚动到底部"/);

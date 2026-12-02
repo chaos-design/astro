@@ -78,11 +78,12 @@
     (`startPageFpsSampler`, one 1-second window, paused while the document is
     hidden); the scroll-gesture tracker answers a different question and is
     not a substitute;
-  - display durations have exactly two ladders, both in
+  - display durations have three formatters, all in
     `src/lib/duration-label.ts`: `formatDurationMs` (one dominant unit per
-    tier, for LOG / rail badges) and `formatPerfDuration`
+    tier, for LOG / rail badges), `formatPerfDuration`
     (`ms` → `s` → `01M01s` → `01H01M`, two digits, for the performance
-    panel). Never inline a third;
+    panel) and `formatExecutionClock` (the AGENT RECORD parent message's
+    `D:H:M:s`, zero units omitted, days from 24h up). Never inline a fourth;
   - the preview page's opened state lives only in `plugin/trace-recorder.cjs`
     (`readPreviewState` / `markPreviewOpened`, persisted as
     `preview-state.json` in `ASTRO_HOME`): the service marks it when a console
@@ -151,9 +152,14 @@
     whole left track. Its single projection is the pure `buildPayloadDocument`
     (`src/lib/payload-document.ts`), which yields a `PayloadDocument` (atoms /
     agentView / event index / row-first payload resolution / question binding),
-    gated on `activeView === "payload"`. The chain's search sits in the view
-    head's right slot and the rail head is Live plus the jump buttons; a rail
-    hover card sizes to its content with a three-line summary clamp and no
+    gated on `activeView === "payload"`. The rail head keeps the dialog's
+    order — search box, jump-to-edge buttons, then Live — with the search still
+    rail-local and the buttons always mounted. Because this view hides the
+    EVENTS column and its inspector dock, a running / waiting AskUserQuestion
+    falls back to the floating card through `effectiveQuestionPanelMode`; the
+    stored dock choice returns once the inspector is visible again. A rail
+    hover card sizes to its
+    content with a three-line summary clamp and no
     expand/collapse control. `PayloadSurface`
     (`src/components/payload-surface.tsx`) is the whole reading and the only
     mount; `payloadViewMode` stays a single app-level source (persisted as
@@ -299,11 +305,12 @@
     (the same source the RUN HISTORY row reads — prompt-anchored,
     timeout-capped), advances on the root's secondly `now` tick while the
     message executes, and settles on the recorded total once it ends. The
-    header times *this one* message, so it reads the shared compound duration
-    formatter `formatDuration` in `src/lib/trace-model.ts` (`43s`, `1m 50s`,
-    `1h 2m 5s` — each higher unit only when it has a value) rather than a
-    second clock formatter or the stepped history ladder `formatDurationMs`
-    that the LOG row badge and the overlay's rail badge share; the header also
+    header times *this one* message, so it reads the one parent-message
+    formatter `formatExecutionClock` in `src/lib/duration-label.ts` (`43s`,
+    `1M:1s`, `21H:1M:1s`, `1D:1H:1M:1s` — zero units omitted, days from 24h up)
+    rather than the general `formatDuration` (uptime / stale rows) or the
+    stepped history ladder `formatDurationMs` that the LOG row badge and the
+    rail badge share; the header also
     prints the run's turn count and folded event count
     (`view.stats.turns` / `view.stats.events`); those counts double as jump
     targets — hover opens a card naming the steps behind a count, click lands

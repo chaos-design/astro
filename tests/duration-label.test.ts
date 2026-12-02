@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   durationHeatClass,
   formatDurationMs,
+  formatExecutionClock,
 } from "../src/lib/duration-label.ts";
 
 // The LOG badge and the global overlay's rail badge share this one ladder, so
@@ -34,6 +35,23 @@ test("invalid spans are not reported as zero", () => {
   assert.equal(formatDurationMs(Number.NaN), "--");
   assert.equal(formatDurationMs(Number.POSITIVE_INFINITY), "--");
   assert.equal(formatDurationMs(-1), "--");
+});
+
+test("the parent message clock uses D:H:M:s and omits zero units", () => {
+  // AGENT RECORD's header is a compound reading, not the stepped LOG ladder:
+  // every zero-valued unit disappears and a full day replaces the hour tier.
+  assert.equal(formatExecutionClock(43_000), "43s");
+  assert.equal(formatExecutionClock(61_000), "1M:1s");
+  assert.equal(formatExecutionClock(3_661_000), "1H:1M:1s");
+  assert.equal(formatExecutionClock(75_661_000), "21H:1M:1s");
+  assert.equal(formatExecutionClock(90_061_000), "1D:1H:1M:1s");
+  assert.equal(formatExecutionClock(86_400_000), "1D");
+  assert.equal(formatExecutionClock(90_000_000), "1D:1H");
+  assert.equal(formatExecutionClock(0), "0s");
+  assert.equal(formatExecutionClock(999), "0s");
+  assert.equal(formatExecutionClock(Number.NaN), "--");
+  assert.equal(formatExecutionClock(Number.POSITIVE_INFINITY), "--");
+  assert.equal(formatExecutionClock(-1), "--");
 });
 
 test("durationHeatClass grades a span without wording", () => {

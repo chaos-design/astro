@@ -60,7 +60,11 @@ import {
   runStatusLabels,
   runTerminalReasonDescriptions,
 } from "@/lib/run-history-state";
-import { durationHeatClass } from "@/lib/duration-label";
+import {
+  durationHeatClass,
+  formatDurationMs,
+  formatExecutionClock,
+} from "@/lib/duration-label";
 import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
 import {
   collectPayloadFields,
@@ -78,9 +82,7 @@ import { classifyCapturedResource } from "@/lib/captured-image";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
 import { findPayloadFilePath } from "@/lib/numbered-code";
 import { PayloadItemBlocks } from "@/components/payload-item-blocks";
-import { formatDurationMs } from "@/lib/duration-label";
 import {
-  formatExecutionClock,
   type ToolCallInputs,
   type ToolInputField,
 } from "@/lib/trace-model";

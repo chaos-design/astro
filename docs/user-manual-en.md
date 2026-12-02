@@ -832,11 +832,10 @@ The inspector provides:
   names the other half's row — so the
   chain of what happened when, and how long it took, is reproducible without
   leaving the view. Arrow /
-  Home / End move focus between rows. The rail's head is one row: the Live
-  toggle on the left (greyed out with a reason once the run has ended) and the
-  two jump-to-edge buttons on the right (both mounted with reserved width, the
-  unreachable edge greyed out). The chain's search box moved up into the view
-  head's right slot (view-local state): a keyword filters the chain over the
+  Home / End move focus between rows. The rai  l's head is one row, in the dialog's order: the chain's search box
+  (view-local state), the two jump-to-edge buttons (both mounted with reserved
+  width, the unreachable edge greyed out), then the Live toggle (greyed out
+  with a reason once the run has ended). A keyword filters the chain over the
   rows' display fields AND the payload content, and a turn whose rows all miss
   disappears with its separator. Hovering a row opens a preview card whose
   height follows its content with the summary clamped to three lines — no
@@ -845,7 +844,11 @@ The inspector provides:
   header's **Live** toggle stays clickable: clicking lands on the message's
   newest event and enters the follow posture — a genuinely executing message
   keeps following its newest atom (new events appear and the selected row
-  stays in view, the toggle breathing). A follow advance replaces the
+  stays in view, the toggle breathing). When the host asks an AskUserQuestion
+  while the run is active or waiting, the answer card floats over the canvas
+  even if a docked layout was chosen before — this view hides the inspector
+  dock, so there would otherwise be nowhere for the card to land; leaving the
+  view restores the stored choice. A follow advance replaces the
   preview content while keeping your reading position — a streamed message
   lands a new snapshot roughly every 800ms and grows beneath the reader
   without moving the line they were on; only a row picked in the rail

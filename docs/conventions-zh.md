@@ -64,10 +64,11 @@
     必须调用 `TraceRepository.forgetMissing()`，不得让已删会话留在内存里；
   - 页面帧率只在 `src/lib/perf-metrics.ts`（`startPageFpsSampler`，1 秒一个窗口，
     `visibilitychange` 隐藏时暂停）；滚动帧率是另一件事，不能互相替代；
-  - 展示用时长只有两条阶梯，都在 `src/lib/duration-label.ts`：
-    `formatDurationMs`（每个量级一个主导单位，给 LOG / rail 徽标）与
+  - 展示用时长只有三个格式器，都在 `src/lib/duration-label.ts`：
+    `formatDurationMs`（每个量级一个主导单位，给 LOG / rail 徽标）、
     `formatPerfDuration`（`ms` → `s` → `01M01s` → `01H01M`，两位补零，给性能
-    面板）；不得在组件里再拼第三套；
+    面板）与 `formatExecutionClock`（父消息的 `D:H:M:s`，零单位省略，满 24h 用
+    天）；不得在组件里再拼第四套；
   - 预览页「是否打开过」的状态只在 `plugin/trace-recorder.cjs`
     （`readPreviewState` / `markPreviewOpened`，持久化为 `ASTRO_HOME` 下的
     `preview-state.json`）：服务端在控制台页面接入 `/api/stream` 时打点，
@@ -112,7 +113,9 @@
     （`.canvas-column.is-payload-view`），RUN HISTORY 独占左栏整条轨道。其单一投影是纯函数
     `buildPayloadDocument`（`src/lib/payload-document.ts`）产出的 `PayloadDocument`
     （atoms / agentView / 事件索引 / 行优先载荷解析 / 提问绑定），门控从「左栏展开」改为
-    `activeView === "payload"`；链路搜索框在视图头部右侧、rail 栏头是 Live + 跳转按钮，
+    `activeView === "payload"`；rail 栏头沿用旧弹窗顺序——搜索框 → 上/下跳转按钮 → Live，
+    搜索仍是 rail 局部状态、按钮常驻且预留宽度。该视图隐藏 EVENTS 列与检查器停靠位，运行/等待中的
+    AskUserQuestion 通过 `effectiveQuestionPanelMode` 回落到浮动卡片，已保存的停靠选择在检查器重新可见后恢复。
     行 hover 卡按内容自适应、摘要最多三行（无展开/收起）；渲染只有
     `src/components/payload-surface.tsx`
     （`PayloadSurface`）一处，视图态 `payloadViewMode` 仍在 App 层单点（持久化键
@@ -212,10 +215,11 @@
     当前消息的执行时间显示在 AGENT VIEW 标签
     之后：读根级 display state（与 RUN HISTORY 行同源，Prompt 起算、
     超时封顶），消息执行中由根级 1s `now` tick 推进、结束停在记录的
-    总时长。该头部计时的是**这一条**消息，故用共享的复合时长格式器
-    `formatDuration`（`src/lib/trace-model.ts`，如 `43s`、`1m 50s`、
-    `1h 2m 5s`，高单位有值才显示），而非另写第二套时钟格式器或 LOG 行
-    徽标 / 浮层 rail 徽标共用的阶梯 `formatDurationMs`；头部另显示本轮
+    总时长。该头部计时的是**这一条**消息，故用唯一的父消息格式器
+    `formatExecutionClock`（`src/lib/duration-label.ts`，如 `43s`、`1M:1s`、
+    `21H:1M:1s`、`1D:1H:1M:1s`，零单位省略、满 24h 用天），而非通用的
+    `formatDuration`（运行时间 / 陈旧提示）或 LOG 行 / rail 徽标共用的阶梯
+    `formatDurationMs`；头部另显示本轮
     跨的轮次数与折叠事件数（`view.stats.turns` / `view.stats.events`）；
     这些计数同时是跳转目标：悬浮显示背后的步骤清单，点击跳到第一条。头部
     以 Agent 品牌的 `PlatformIcon` + 标签（`platformLabel` 经 `getAtomPlatformConfig`）

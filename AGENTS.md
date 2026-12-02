@@ -108,8 +108,12 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   (`src/components/payload-surface.tsx`) is the whole reading — head, LOG
   standard rail, Agent / Preview / Code — and the only mount is the canvas
   layer; `label="AGENT RECORD"` names it, `activeViewEyebrows` names the canvas.
-  The chain's search box lives in the head's right slot (it filters the whole
-  record); the rail's head is Live (left) plus the jump-to-edge buttons (right).
+  The rail head keeps the dialog's order — search box (rail-local filter),
+  jump-to-edge buttons, then Live — so the chain's controls stay in one row.
+  Because this view hides the EVENTS column and its inspector dock, an
+  actionable running / waiting AskUserQuestion falls back to the floating card
+  through `effectiveQuestionPanelMode`; the stored dock choice returns once
+  the inspector is visible again.
   A rail hover card sizes to its content with the summary clamped to three
   lines — no expand/collapse control — and one-line field rows stay lines
   (`.payload-surface__field` 5px, `.payload-item__field` 3px vertical inset).
@@ -128,10 +132,12 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   A step's `status` is `getExceptionOutcome` plus the host's own detail text —
   never a second failure list — and the Chinese reason sentences live only in
   `src/lib/run-history-state.ts` (`runTerminalReasonDescriptions`).
-  Display durations have exactly two ladders, both in
+  Display durations have three formatters, all in
   `src/lib/duration-label.ts`: `formatDurationMs` (one dominant unit per tier,
-  for LOG / rail badges) and `formatPerfDuration` (ms → s → `01M01s` →
-  `01H01M`, two digits, for the performance panel). Do not inline a third.
+  for LOG / rail badges), `formatPerfDuration` (ms → s → `01M01s` → `01H01M`,
+  two digits, for the performance panel) and `formatExecutionClock` (the AGENT
+  RECORD parent message's `D:H:M:s`, zero units omitted, days from 24h up).
+  Do not inline a fourth.
   Page frame rate is sampled only in `src/lib/perf-metrics.ts`
   (`startPageFpsSampler`, one 1s window, paused while the document is hidden);
   the scroll-gesture FPS tracker answers a different question and is not a
@@ -1245,11 +1251,12 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   reads the root display state the RUN HISTORY row reads (prompt-anchored,
   timeout-capped), the root's secondly `now` tick advances it while the
   message executes, and an ended message settles on its recorded total. The
-  header times *this one* message, so it reads the shared compound duration
-  formatter `formatDuration` (`src/lib/trace-model.ts`) — `43s`, `1m 50s`,
-  `1h 2m 5s`, each higher unit shown only when it has a value — rather than a
-  second clock formatter or the stepped history ladder `formatDurationMs`
-  that the LOG row badge and the overlay's rail badge share. The header also
+  header times *this one* message, so it reads the one parent-message formatter
+  `formatExecutionClock` (`src/lib/duration-label.ts`) — `43s`, `1M:1s`,
+  `21H:1M:1s`, `1D:1H:1M:1s`, zero units omitted and days from 24h up — rather than
+  the general `formatDuration` used by uptime / stale rows or the stepped
+  history ladder `formatDurationMs` shared by the LOG row badge and the rail
+  badge. The header also
   prints the run's turn count and the
   folded event count (`view.stats.turns` / `view.stats.events`); those counts
   are also jump targets — hovering a stat chip opens a card naming the steps

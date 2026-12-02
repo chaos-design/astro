@@ -67,6 +67,39 @@ export function formatPerfDuration(milliseconds: number): string {
 }
 
 /**
+ * The AGENT RECORD parent message's accumulated execution clock. Unlike the
+ * stepped history ladder above, this is a compound `D:H:M:s` reading:
+ * zero-valued units are omitted, days replace hours from 24h up, and an
+ * all-zero span stays legible as `0s`. Examples: `43s`, `1M:1s`, `21H:1M:1s`,
+ * `1D:1H:1M:1s`. This is the one definition for the header clock; the LOG badge
+ * and the performance panel keep their own ladders in this same module.
+ */
+export function formatExecutionClock(milliseconds: number): string {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+    return "--";
+  }
+  const totalSeconds = Math.floor(milliseconds / 1000);
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  const parts: string[] = [];
+  if (days > 0) {
+    parts.push(`${days}D`);
+  }
+  if (hours > 0) {
+    parts.push(`${hours}H`);
+  }
+  if (minutes > 0) {
+    parts.push(`${minutes}M`);
+  }
+  if (seconds > 0) {
+    parts.push(`${seconds}s`);
+  }
+  return parts.length > 0 ? parts.join(":") : "0s";
+}
+
+/**
  * The colour grade of a measured span — four quiet tones plus idle, no
  * wording: green for a routine span, teal for normal model work, amber for a
  * long-but-explainable step, red for one worth investigating. The thresholds

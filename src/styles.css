@@ -6410,13 +6410,6 @@ pre,
   font-size: var(--text-body);
 }
 
-.payload-surface__head-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
 .payload-surface__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -6427,8 +6420,8 @@ pre,
   border-bottom: 1px solid var(--chrome-line);
 }
 
-/* The view switch anchors dead-center between the agent badge (left) and the
-   follow toggle (right); the grid columns above give each side equal slack. */
+/* The view switch anchors dead-center: the equal side columns keep it put
+   without a right-hand control in the canvas shell. */
 .payload-surface__head > .prompt-input__mode {
   justify-self: center;
 }
@@ -7049,28 +7042,20 @@ pre,
   padding: 10px 12px 10px;
 }
 
-/* The chain's search lives in the head, not over the rail: it filters the
-   whole record and the rail's top row belongs to Live. */
-.payload-surface__head-search {
-  flex: 0 1 240px;
-  min-width: 132px;
+/* The rail's own search box (rail-local state, like the LOG's): a keystroke
+   filters the chain without re-rendering the studio. It sits before the jump
+   buttons and the Live toggle and carries its own clear button. */
+.payload-surface__rail-search {
+  flex: 1;
+  min-width: 0;
   inline-size: auto;
 }
 
-.payload-surface__head-search input {
+/* The search box is the quiet middle control of the rail head: its text sits
+   one step below the enlarged counter and Live pill so those anchors read as
+   the controls and the search stays a background affordance. */
+.payload-surface__rail-search input {
   font-size: var(--text-overline);
-}
-
-/* Live opens the rail's control row: it is the control a reader reaches for
-   while a run executes, and it sits directly above the chain it advances. The
-   jump buttons keep the far edge, so the row reads left-to-right as
-   follow → navigate instead of leaving a hole between them. */
-.payload-surface__rail-head > .payload-surface__follow {
-  flex: 0 0 auto;
-}
-
-.payload-surface__rail-head > .payload-surface__rail-scroll-controls {
-  margin-inline-start: auto;
 }
 
 /* Quick jump to either end of the chain, beside the rail's search box. The

@@ -147,6 +147,12 @@ test("the dock hands its whole height to the merged surface", () => {
 test("floating card and inspector answers are gated by the executing task", () => {
   assert.match(app, /questionActionable && activeInteraction && !questionDocked/);
   assert.match(app, /questionActionable &&\s+settlingInteraction &&\s+settlingMatchesView/);
+  // AGENT RECORD hides the EVENTS column (and with it the inspector dock), so
+  // an actionable question must fall back to the floating card even when the
+  // reader previously chose a docked layout. The stored choice is untouched.
+  assert.match(app, /const effectiveQuestionPanelMode = payloadView \? "float" : questionPanelMode/);
+  assert.match(app, /isDockedQuestionPanelMode\(effectiveQuestionPanelMode\) && consoleOpen/);
+  assert.match(app, /mode=\{effectiveQuestionPanelMode\}/);
   const binding = app.slice(
     app.indexOf("const questionBinding"),
     app.indexOf("const dockedQuestion"),

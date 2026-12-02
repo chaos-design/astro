@@ -7377,11 +7377,14 @@ export default function App() {
   );
   // Where the question surface lives. `float` keeps the card over the canvas;
   // the two dock layouts move it under the inspector tabs, which only exists
-  // while the EVENTS column is open — a collapsed column would leave a live
-  // question with nowhere to land inside its synchronous window, so the card
-  // takes over until the column is reopened.
+  // while the EVENTS column is open — a collapsed column, or AGENT RECORD's
+  // canvas-only layout that hides the column outright, leaves a live question
+  // with nowhere to land inside its synchronous window. In those layouts the
+  // card takes over again until the inspector is really on screen, so a
+  // running / waiting AskUserQuestion never disappears behind hidden chrome.
+  const effectiveQuestionPanelMode = payloadView ? "float" : questionPanelMode;
   const questionDocked =
-    isDockedQuestionPanelMode(questionPanelMode) && consoleOpen;
+    isDockedQuestionPanelMode(effectiveQuestionPanelMode) && consoleOpen;
   // The floating card is a live answer affordance, not a history preview. It
   // only floats while the task being inspected is actually executing — active
   // (running) or waiting — and the reader is not replaying a snapshot. A
@@ -8863,7 +8866,7 @@ export default function App() {
               key={activeInteraction.request.requestId}
               keyboard
               lockedBy={activeInteraction.lockedBy}
-              mode={questionPanelMode}
+              mode={effectiveQuestionPanelMode}
               onCancel={() =>
                 handleInteractionCancel(activeInteraction.request.requestId)
               }
@@ -8891,7 +8894,7 @@ export default function App() {
               deviceId={consoleDeviceId}
               key={settlingInteraction.request.requestId}
               lockedBy={settlingInteraction.lockedBy}
-              mode={questionPanelMode}
+              mode={effectiveQuestionPanelMode}
               onModeChange={changeQuestionPanelMode}
               request={settlingInteraction.request}
               result={settlingInteraction.result}

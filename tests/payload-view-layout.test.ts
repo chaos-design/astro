@@ -88,15 +88,17 @@ test("the payload view hides the EVENTS column and the playback bar", () => {
 });
 
 test("the payload head keeps one balanced row", () => {
-  // identity · view switch · follow: the switch stays dead-centre because the
-  // grid's two outer columns are equal.
+  // identity · view switch · slack: the switch stays dead-centre because the
+  // grid's two outer columns are equal. The chain's search is back in the rail
+  // head, so the view head no longer carries a right-hand control.
   assert.match(
     styles,
     /\.payload-surface__head \{\s*\n\s*display: grid;\s*\n\s*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);/,
   );
   assert.match(styles, /\.payload-surface__head > \.prompt-input__mode \{\s*\n\s*justify-self: center;/);
   assert.match(surface, /className="payload-surface__identity"/);
-  assert.match(surface, /className="payload-surface__head-actions"/);
+  assert.doesNotMatch(surface, /payload-surface__head-actions/);
+  assert.match(surface, /className="payload-surface__rail-search"/);
 });
 
 test("the empty state speaks from the canvas, never a second panel", () => {
