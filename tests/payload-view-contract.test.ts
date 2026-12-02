@@ -278,14 +278,19 @@ test("the Agent view's header reads its execution time from the root display sta
   // One definition in duration-label.ts — no second clock in trace-model or
   // the component. `4M25s`, never `4M:25s`.
   assert.match(agentTranscript, /<RunClockChip[\s\S]*?durationMs=\{runDurationMs\}/);
+  // The flat formatter still backs the tooltip foot and the chip's aria-label,
+  // and the hero digits are drawn from the same `splitExecutionClock` source
+  // (numbers large, unit letters small) so the two can never disagree.
   assert.match(agentTranscript, /formatExecutionClock\(durationMs\)/);
+  assert.match(agentTranscript, /<ClockDigits ms=\{durationMs\} \/>/);
   assert.match(durationLabel, /export function formatExecutionClock/);
   assert.match(durationLabel, /parts\.join\(""\)/);
+  assert.match(durationLabel, /export function splitExecutionClock/);
   assert.doesNotMatch(traceModel, /formatExecutionClock/);
   // The header clock is a run timer, not an atom badge: 执行 while running,
   // 结束 once stopped. No failure / waiting / terminated vocabulary leaks in.
   assert.match(agentTranscript, /live \? "is-live" : "is-ended"/);
-  assert.match(agentTranscript, /\{live \? "执行" : "结束"\} \{formatExecutionClock\(durationMs\)\}/);
+  assert.match(agentTranscript, /\{live \? "执行" : "结束"\} <ClockDigits ms=\{durationMs\} \/>/);
   assert.match(agentTranscript, /本条消息 · \{live \? "执行中" : "已结束"\}/);
   const clock = agentTranscript.slice(
     agentTranscript.indexOf("function RunClockChip"),

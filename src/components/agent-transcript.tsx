@@ -66,6 +66,7 @@ import {
   durationHeatClass,
   formatDurationMs,
   formatExecutionClock,
+  splitExecutionClock,
 } from "@/lib/duration-label";
 import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
 import {
@@ -503,6 +504,32 @@ function StatChip({
  * still receiving events, 结束 once it stopped. The host's finer outcome
  * stays in the step badges; hovering here only explains the timer itself.
  */
+/**
+ * The hero clock, rendered with the digits large and the unit letters small
+ * (`1M 28s`). Built from `splitExecutionClock` — the same source of truth
+ * `formatExecutionClock` joins — so the number never drifts from the flat
+ * string the tooltip foot and the LOG badge print. The segments carry their
+ * own spacing: a gap between segments and a tighter value→unit gap.
+ */
+function ClockDigits({ ms }: { ms: number }) {
+  const segments = splitExecutionClock(ms);
+  if (segments.length === 0) {
+    return <span className="agent-transcript__clock">--</span>;
+  }
+  return (
+    <span className="agent-transcript__clock">
+      {segments.map((segment, index) => (
+        <span className="agent-transcript__clock-part" key={index}>
+          <span className="agent-transcript__clock-value">
+            {segment.value}
+          </span>
+          <span className="agent-transcript__clock-unit">{segment.unit}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function RunClockChip({
   durationMs,
   live,
@@ -526,7 +553,7 @@ function RunClockChip({
   return (
     <span className="agent-transcript__stat-wrap">
       <span
-        aria-label="本条消息的累计执行时间"
+        aria-label={`本条消息的累计执行时间 ${formatExecutionClock(durationMs)}`}
         className={cn(
           "agent-transcript__stat",
           "agent-transcript__duration",
@@ -536,7 +563,7 @@ function RunClockChip({
       >
         <Timer aria-hidden="true" className="agent-transcript__stat-icon" />
         <span className="agent-transcript__stat-text">
-          {live ? "执行" : "结束"} {formatExecutionClock(durationMs)}
+          {live ? "执行" : "结束"} <ClockDigits ms={durationMs} />
         </span>
       </span>
       <span className="agent-transcript__stat-card" role="tooltip">

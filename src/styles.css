@@ -11491,6 +11491,32 @@ pre,
   min-width: 0;
 }
 
+/* The hero execution clock: the digits read first (full chip size, medium
+   weight) while the unit letters — M / H / s / D — are set noticeably smaller
+   and lighter, so `1M28s` reads as "one minute, twenty-eight seconds" rather
+   than a single run-on token. A small gap separates each `value+unit` part,
+   and a tighter gap separates the value from its own unit. */
+.agent-transcript__clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+  font-weight: var(--weight-medium, 600);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-transcript__clock-part {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.05em;
+}
+
+.agent-transcript__clock-unit {
+  font-size: 0.7em;
+  font-weight: var(--weight-regular, 400);
+  letter-spacing: 0.04em;
+  opacity: 0.82;
+}
+
 /* A count is also a jump target: hover names the steps behind it, click lands
    on the first. The card is anchored to the chip and stays inside the header
    layer, so it never shifts the chain below. */
@@ -11628,10 +11654,15 @@ pre,
      scrolls inside instead. */
   max-height: min(34vh, 288px);
   overflow-y: auto;
-  /* No right gutter: the thin scrollbar hugs the card's border directly. The
-     rows keep their own right inset, so the turn column never touches the
-     thumb. A visible thin scrollbar keeps the affordance readable on any
-     platform (macOS overlay scrollbars included). */
+  /* The card pads 14px on the right, so a plain child list would leave its
+     scrollbar stranded 14px in from the border. Bleed the list to the card's
+     right edge (negative margin) and re-inset its own content, so the thin
+     scrollbar hugs the border while the rows stay clear of the thumb. */
+  margin-right: -14px;
+  padding-right: 14px;
+  /* No left gutter is needed: the list keeps the card's left padding. The
+     visible thin scrollbar keeps the affordance readable on any platform
+     (macOS overlay scrollbars included). */
   scrollbar-width: thin;
   scrollbar-color: var(--line-bright) transparent;
 }
@@ -11649,10 +11680,11 @@ pre,
   border-radius: 4px;
 }
 
-/* The rows reach the list's inner right edge (no card gutter), so give them
-   their own right inset to keep the turn label clear of the scrollbar. */
+/* The rows span the list's content box, which the list's 14px right padding
+   already trims clear of the scrollbar, so the sequence (left) and turn
+   (right) columns sit symmetric against the card's padding. */
 .agent-transcript__stat-card-row {
-  padding-right: 4px;
+  padding-right: 0;
 }
 
 /* A run-level clock has two readings and two treatments: teal while it is

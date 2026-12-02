@@ -79,25 +79,47 @@ export function formatExecutionClock(milliseconds: number): string {
   if (!Number.isFinite(milliseconds) || milliseconds < 0) {
     return "--";
   }
+  const parts = splitExecutionClock(milliseconds).map(
+    (segment) => segment.value + segment.unit,
+  );
+  return parts.join("");
+}
+
+/**
+ * The structured form of {@link formatExecutionClock}: one `{ value, unit }`
+ * segment per non-zero unit, in `DHMS` order. `formatExecutionClock` is built
+ * by joining these, so the two can never disagree. A component that wants to
+ * style the digits and the units differently (numbers large, units small)
+ * renders this instead of the flat string — the single source of truth for the
+ * clock stays the same. An all-zero span yields one `0s` segment; an
+ * unmeasurable span yields an empty array so the caller can fall back to `--`.
+ */
+export function splitExecutionClock(milliseconds: number): {
+  value: string;
+  unit: string;
+}[] {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+    return [];
+  }
   const totalSeconds = Math.floor(milliseconds / 1000);
   const days = Math.floor(totalSeconds / 86_400);
   const hours = Math.floor((totalSeconds % 86_400) / 3_600);
   const minutes = Math.floor((totalSeconds % 3_600) / 60);
   const seconds = totalSeconds % 60;
-  const parts: string[] = [];
+  const segments: { value: string; unit: string }[] = [];
   if (days > 0) {
-    parts.push(`${days}D`);
+    segments.push({ value: String(days), unit: "D" });
   }
   if (hours > 0) {
-    parts.push(`${hours}H`);
+    segments.push({ value: String(hours), unit: "H" });
   }
   if (minutes > 0) {
-    parts.push(`${minutes}M`);
+    segments.push({ value: String(minutes), unit: "M" });
   }
   if (seconds > 0) {
-    parts.push(`${seconds}s`);
+    segments.push({ value: String(seconds), unit: "s" });
   }
-  return parts.length > 0 ? parts.join("") : "0s";
+  return segments.length > 0 ? segments : [{ value: "0", unit: "s" }];
 }
 
 /**
