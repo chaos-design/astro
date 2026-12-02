@@ -136,7 +136,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `src/lib/duration-label.ts`: `formatDurationMs` (one dominant unit per tier,
   for LOG / rail badges), `formatPerfDuration` (ms → s → `01M01s` → `01H01M`,
   two digits, for the performance panel) and `formatExecutionClock` (the AGENT
-  RECORD parent message's `D:H:M:s`, zero units omitted, days from 24h up).
+  RECORD parent message's separator-free `DHMS`, zero units omitted, days from 24h up).
   Do not inline a fourth.
   Page frame rate is sampled only in `src/lib/perf-metrics.ts`
   (`startPageFpsSampler`, one 1s window, paused while the document is hidden);
@@ -573,11 +573,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 - The budget is a single `setTimeout`, armed by `getSyncStopDelay`
   (`src/lib/sync-budget.ts`). No interval, no polling: with the limit set to
   `off` there is no timer at all. Do not turn this into a per-second check.
-- Changing the cap re-arms that timer for the time left under the new cap
-  (wall-clock from the current sync start, not a clock restart): lowering the
-  cap below what already elapsed stops the stream at once. While a pause is in
-  effect no timer runs and the counting is stopped too; the clock only starts
-  over on a resume.
+- Changing the cap does NOT re-arm that timer: the timer is only armed while
+  the stream is still running, and a spent window stays spent. While a pause is
+  in effect no timer runs and the counting is stopped too; the clock only
+  restarts when a fresh window begins (a page reload or a service restart).
 - The pause also freezes the **displayed** clock: the service card's uptime
   (and the header pill) holds the reading it had when the pause began, the
   uptime accrued during the pause is never displayed again, and a new service
@@ -586,20 +585,18 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   do not grow a second freeze accumulator in the component.
 - When it fires, `syncStopped` closes the `EventSource`; that is what stops the
   appending, the re-derivation and the memory growth. The header marker turns
-  from `synced` to `paused` (amber, a `<button>`), and the service card says the
-  stream stopped on purpose rather than reporting a dropped connection.
-- Recovery is `resumeSync`: reset `syncStartedAt`, lift `syncStopped`, and
-  reload a fresh snapshot (`handleReloadLatestEvents`) instead of replaying the
-  missed tail — appending hours of deltas would grow the very array the budget
-  capped. Restarting the local service performs the same reset, so a restart
-  after a spent budget never leaves the console stuck in `paused`.
-- A cap change while the budget has stopped the stream lifts the pause through
-  that same reset (`capChangeResumesSync` in `sync-budget.ts`): a cap that
-  still has time left — `off` included — reopens the stream with a fresh
-  snapshot, so the new cap takes effect without a second click. A cap whose
-  time is already spent keeps the stream stopped.
+  from `synced` to `paused` (amber, a non-interactive `<span>`), and the service
+  card says the stream stopped on purpose rather than reporting a dropped
+  connection.
+- A spent window is **terminal for this page**. The only two ways out are
+  reloading the page (`syncStartedAt` takes a fresh `Date.now()`) and restarting
+  the local service (which re-pulls a fresh snapshot via
+  `handleReloadLatestEvents` and resets `syncStartedAt` / `syncStopped`). Raising
+  the cap in Settings does NOT reopen the stream, and the `paused` marker is no
+  longer a button.
 - `syncStopped` is not `connected === false`: a dropped socket is retried by
-  `EventSource`; a spent budget is deliberate and only a user action lifts it.
+  `EventSource`; a spent budget is deliberate and only a fresh window or a
+  service restart lifts it — no in-page action does.
 
 ## Restart And Snapshot Reload
 
@@ -1252,8 +1249,8 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   timeout-capped), the root's secondly `now` tick advances it while the
   message executes, and an ended message settles on its recorded total. The
   header times *this one* message, so it reads the one parent-message formatter
-  `formatExecutionClock` (`src/lib/duration-label.ts`) — `43s`, `1M:1s`,
-  `21H:1M:1s`, `1D:1H:1M:1s`, zero units omitted and days from 24h up — rather than
+  `formatExecutionClock` (`src/lib/duration-label.ts`) — `43s`, `1M1s`,
+  `21H1M1s`, `1D1H1M1s`, no separators, zero units omitted and days from 24h up — rather than
   the general `formatDuration` used by uptime / stale rows or the stepped
   history ladder `formatDurationMs` shared by the LOG row badge and the rail
   badge. The header also

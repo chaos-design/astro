@@ -67,7 +67,7 @@
   - 展示用时长只有三个格式器，都在 `src/lib/duration-label.ts`：
     `formatDurationMs`（每个量级一个主导单位，给 LOG / rail 徽标）、
     `formatPerfDuration`（`ms` → `s` → `01M01s` → `01H01M`，两位补零，给性能
-    面板）与 `formatExecutionClock`（父消息的 `D:H:M:s`，零单位省略，满 24h 用
+    面板）与 `formatExecutionClock`（父消息的无分隔 `D/H/M/s`，零单位省略，满 24h 用
     天）；不得在组件里再拼第四套；
   - 预览页「是否打开过」的状态只在 `plugin/trace-recorder.cjs`
     （`readPreviewState` / `markPreviewOpened`，持久化为 `ASTRO_HOME` 下的
@@ -216,8 +216,8 @@
     之后：读根级 display state（与 RUN HISTORY 行同源，Prompt 起算、
     超时封顶），消息执行中由根级 1s `now` tick 推进、结束停在记录的
     总时长。该头部计时的是**这一条**消息，故用唯一的父消息格式器
-    `formatExecutionClock`（`src/lib/duration-label.ts`，如 `43s`、`1M:1s`、
-    `21H:1M:1s`、`1D:1H:1M:1s`，零单位省略、满 24h 用天），而非通用的
+    `formatExecutionClock`（`src/lib/duration-label.ts`，如 `43s`、`1M1s`、
+    `21H1M1s`、`1D1H1M1s`，单位间无冒号、零单位省略、满 24h 用天），而非通用的
     `formatDuration`（运行时间 / 陈旧提示）或 LOG 行 / rail 徽标共用的阶梯
     `formatDurationMs`；头部另显示本轮
     跨的轮次数与折叠事件数（`view.stats.turns` / `view.stats.events`）；
@@ -613,21 +613,20 @@
   `syncStopped` 关闭 `EventSource`，停止追加事件、停止派生、停止内存增长。不要改成
   每秒轮询或 `setInterval`。
 - 预算是「自当前同步窗口起」的墙钟时间，所以**暂停同时停表**：`syncStopped`
-  期间不挂任何计时器，时钟只在恢复时归零。改动「最长同步时长」会按**新上限**重新
-  挂载计时器（从原起点算剩余），把上限调得比已耗时还短会立即停流。
+  期间不挂任何计时器。到点后本次页面内的窗口即**终止**：改「最长同步时长」不会
+  重新打开事件流（含调高或 `off`），顶栏 `paused` 标记也只是状态展示、不再是按钮。
 - 暂停同样作用于**显示出来的时钟**：服务卡片的运行时长在 `paused` 期间冻结在暂停
   开始时的读数，暂停期间服务累计的 uptime 永远不再显示（恢复后从冻结读数继续，
   而不是把暂停时长补放出来）。规则只有一个定义：`sync-budget.ts` 的
   `applyUptimePause` / `resolveDisplayedUptime`，组件只消费结果；服务换新进程
   （pid 变化）时整体归零——重启服务重新计时是有文档的暂停出口。
-- 停止后的恢复入口有三个且必须等价：顶栏 `synced` 变成 `paused`（可点击，
-  `resumeSync`）、服务卡片里的「重启本地服务」、以及在设置里把上限调到仍有剩余
-  （含 `off`）——后两者在暂停中会自动走同一条恢复路径（`capChangeResumesSync`）。
-  三者都会重置 `syncStartedAt`，重新同步时拉**当前快照**
-  （`handleReloadLatestEvents`）而不是补播错过的增量——补播
-  恰好会把预算刚截住的数组重新撑大。重启服务后仍停在 `paused` 属于 bug。
+- 停止后的恢复入口只有两个且必须等价：**刷新页面**（`syncStartedAt` 重新取
+  `Date.now()`）与**重启本地服务**（服务卡片里的「重启本地服务」，会重新拉
+  **当前快照** `handleReloadLatestEvents` 并重置 `syncStartedAt` / `syncStopped`）。
+  两者都会拉当前快照而不是补播错过的增量——补播恰好会把预算刚截住的数组重新撑大。
+  重启服务后仍停在 `paused` 属于 bug。
 - `syncStopped` 与 `connected === false` 是两件事：后者是掉线（`EventSource` 会自动
-  重连），前者是主动停止，只能由用户动作解除。
+  重连），前者是主动停止，且**本次页面内不可解除**，只能靠新窗口或重启服务。
 
 ## 8. 顶栏控件
 

@@ -37,16 +37,17 @@ test("invalid spans are not reported as zero", () => {
   assert.equal(formatDurationMs(-1), "--");
 });
 
-test("the parent message clock uses D:H:M:s and omits zero units", () => {
+test("the parent message clock uses D/H/M/s without separators and omits zero units", () => {
   // AGENT RECORD's header is a compound reading, not the stepped LOG ladder:
   // every zero-valued unit disappears and a full day replaces the hour tier.
+  // No punctuation sits between units — `4M25s`, never `4M:25s`.
   assert.equal(formatExecutionClock(43_000), "43s");
-  assert.equal(formatExecutionClock(61_000), "1M:1s");
-  assert.equal(formatExecutionClock(3_661_000), "1H:1M:1s");
-  assert.equal(formatExecutionClock(75_661_000), "21H:1M:1s");
-  assert.equal(formatExecutionClock(90_061_000), "1D:1H:1M:1s");
+  assert.equal(formatExecutionClock(61_000), "1M1s");
+  assert.equal(formatExecutionClock(3_661_000), "1H1M1s");
+  assert.equal(formatExecutionClock(75_661_000), "21H1M1s");
+  assert.equal(formatExecutionClock(90_061_000), "1D1H1M1s");
   assert.equal(formatExecutionClock(86_400_000), "1D");
-  assert.equal(formatExecutionClock(90_000_000), "1D:1H");
+  assert.equal(formatExecutionClock(90_000_000), "1D1H");
   assert.equal(formatExecutionClock(0), "0s");
   assert.equal(formatExecutionClock(999), "0s");
   assert.equal(formatExecutionClock(Number.NaN), "--");

@@ -75,6 +75,11 @@
   --log-row-gap: 6px;
   --muted: #69758a;
   --muted-soft: #8996aa;
+  /* Progress-strip dots read against the near-black bed, so the resting
+     marker stays a soft slate and the active ring keeps contrast on the
+     dark fill. The light theme swaps these for a warm neutral. */
+  --progress-dot: #7c8aa3;
+  --progress-dot-ring: rgba(11, 15, 24, 0.85);
   --text: #dbe5f2;
   --text-strong: #f8fafc;
   --violet: #a78bfa;
@@ -177,6 +182,11 @@
   --chrome-line: #e3e8ee;
   --muted: #68758a;
   --muted-soft: #526176;
+  /* Light theme: the resting dot is a warm slate (the old gray read as a
+     smudge on white), and the ring is a crisp deep ink so the dot separates
+     cleanly from the pale fill. */
+  --progress-dot: #4b5a72;
+  --progress-dot-ring: rgba(255, 255, 255, 0.9);
   --text: #243043;
   --text-strong: #07111f;
   --violet: #7458d6;
@@ -3806,158 +3816,6 @@ pre,
 
 /* Trajectory view's block hover card: one fixed layer per list, following the
    hovered block (same mechanics as the RUN HISTORY hover card). */
-.trajectory-hover__layer {
-  position: fixed;
-  z-index: 60;
-  top: 0;
-  left: 0;
-  visibility: hidden;
-  animation: run-history-hovercard-in 120ms ease-out;
-}
-
-/* Hover-card type scale: exactly one size each for the title, every field
-   value, every field label and the meta subtitle. The card used to mix
-   12/11/9/8/9px hard-coded sizes, so two values on adjacent lines read as
-   different kinds of information. Colour now separates fields, not size. */
-.trajectory-hover__card {
-  --hover-title-size: var(--text-label);
-  --hover-value-size: var(--text-body);
-  --hover-label-size: var(--text-caption);
-  --hover-meta-size: var(--text-overline);
-
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 180px;
-  max-width: 320px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-bright);
-  border-radius: 6px;
-  color: var(--text);
-  background: var(--panel-raised);
-  box-shadow: 0 10px 28px rgb(0 0 0 / 38%);
-  font-size: var(--hover-value-size);
-  line-height: 1.5;
-}
-
-.trajectory-hover__card strong {
-  color: var(--text-strong);
-  font-size: var(--hover-title-size);
-  font-weight: var(--weight-medium);
-}
-
-.trajectory-hover__card .trajectory-hover__subtitle {
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--hover-meta-size);
-}
-
-.trajectory-hover__card .trajectory-hover__field {
-  font-size: var(--hover-value-size);
-}
-
-.trajectory-hover__card .trajectory-hover__label {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--hover-label-size);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.trajectory-hover__card .trajectory-hover__value,
-.trajectory-hover__card .trajectory-hover__pair {
-  font-size: var(--hover-value-size, var(--text-body));
-  font-style: normal;
-}
-
-.trajectory-hover__card b + * {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Field colours: category violet, event blue, tool amber, pair rows violet
-   (matching the row marker), duration heat, status semantic. Labels stay
-   muted so the coloured values are the only thing drawing the eye. */
-.trajectory-hover__card .trajectory-hover__value.is-type,
-.trajectory-hover__card .trajectory-hover__pair {
-  color: var(--violet);
-  font-family: var(--font-mono);
-  font-weight: var(--weight-medium);
-}
-
-.trajectory-hover__card .trajectory-hover__value.is-event {
-  color: var(--blue);
-  font-family: var(--font-mono);
-}
-
-/* The tool a tool atom runs, only shown when the title does not already name
-   it. Amber keeps it distinct from the blue event name on the same line. */
-.trajectory-hover__card .trajectory-hover__tool {
-  color: var(--amber);
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: var(--hover-value-size, var(--text-body));
-}
-
-/* The duration value in the card carries the same heat class as the row, so a
-   number and its colour are one unit the reader already understands. */
-.trajectory-hover__duration {
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: var(--hover-value-size, var(--text-body));
-}
-
-.trajectory-hover__duration.heat-idle {
-  color: var(--muted);
-}
-
-.trajectory-hover__duration.heat-fast {
-  color: var(--status-completed);
-}
-
-.trajectory-hover__duration.heat-normal {
-  color: var(--text);
-}
-
-.trajectory-hover__duration.heat-slow {
-  color: var(--amber);
-}
-
-.trajectory-hover__duration.heat-very-slow {
-  color: var(--status-failed);
-}
-
-/* Status in the card keeps its own semantic colour, deliberately not the
-   duration heat colour, so "how long" and "how it ended" never read as one. */
-.trajectory-hover__status {
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: var(--hover-value-size, var(--text-body));
-  font-weight: var(--weight-medium);
-}
-
-.trajectory-hover__status.status-complete {
-  color: var(--status-completed);
-}
-
-.trajectory-hover__status.status-running,
-.trajectory-hover__status.status-active {
-  color: var(--status-running);
-}
-
-.trajectory-hover__status.status-waiting {
-  color: var(--status-waiting);
-}
-
-.trajectory-hover__status.status-failed {
-  color: var(--status-failed);
-}
-
-.trajectory-hover__status.status-idle {
-  color: var(--muted);
-}
-
 .canvas-column {
   background: var(--bg);
 }
@@ -8412,8 +8270,8 @@ pre,
   /* The fill is painted after the layer in DOM order; put every dot above it
      or a coloured turn disappears into the coloured bar. */
   z-index: 1;
-  width: 12px;
-  height: 10px;
+  width: 16px;
+  height: 12px;
   padding: 0;
   border: 0;
   background: none;
@@ -8428,12 +8286,12 @@ pre,
 .agent-transcript__progress-tick::after {
   content: "";
   position: absolute;
-  top: 3px;
+  top: 4px;
   left: 50%;
-  width: 5px;
-  height: 5px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 72%, var(--line));
+  background: var(--progress-dot);
   transform: translateX(-50%);
   transition: background 140ms ease, transform 140ms ease;
 }
@@ -8441,25 +8299,25 @@ pre,
 /* Turns the reader has already passed sit on the coloured fill, so they get a
    brighter, ringed dot — otherwise the bar swallows the marker. */
 .agent-transcript__progress-tick.is-passed::after {
-  top: 2.5px;
-  width: 6px;
-  height: 6px;
+  top: 3px;
+  width: 10px;
+  height: 10px;
   /* Passed turns read as completed: the app's success green, ringed against
      the bar so a marker never disappears into the teal → violet fill. */
   background: var(--green);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 28%, var(--bg));
+  box-shadow: 0 0 0 2px var(--progress-dot-ring);
 }
 
 /* The turn the reader's position has just reached breathes: a soft pulse
    that marks "you are here" without stealing focus from the list. */
 .agent-transcript__progress-tick.is-active::after {
   top: 2px;
-  width: 7px;
-  height: 7px;
+  width: 12px;
+  height: 12px;
   /* The turn being executed reads as in progress: the deeper blue keeps the
      dot legible on the pale end of the teal → violet fill. */
   background: var(--blue-deep);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue-deep) 30%, var(--bg));
+  box-shadow: 0 0 0 2px var(--progress-dot-ring);
   animation: agent-progress-breathe 1.6s ease-in-out infinite;
 }
 
@@ -12714,6 +12572,65 @@ pre,
  * question reads as answered. Teal (the answer / live tone) sets it apart
  * from the amber execution block; a finished run lights it up so the
  * recorded answer is unmistakable against the still-executing steps. */
+/* AGENT RECORD answers a live question inline. With no floating card, the
+   step itself announces the wait — a quiet teal line above the shared answer
+   surface, mounted only while the request is genuinely answerable. */
+.agent-step__question-live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 9px;
+  color: var(--teal);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* The Stop's own closing note sits inside the card, next to the exception
+   badge. It is a compact labelled pair, not a second body: `mode` is a token
+   and `response` is the one OR-chain the projection already resolved. */
+.agent-step__stop-summary {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 11px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--amber) 34%, var(--line-bright));
+  border-left: 3px solid var(--amber);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--panel) 84%, var(--amber) 16%);
+}
+
+.agent-step__stop-field {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.agent-step__stop-field b {
+  flex: 0 0 auto;
+  color: var(--amber);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.agent-step__stop-field code {
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.agent-step__stop-response {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .agent-step__answers {
   margin: 0 0 10px;
   padding: 9px 12px 10px;

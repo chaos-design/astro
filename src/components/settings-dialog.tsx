@@ -735,8 +735,8 @@ export function SettingsDialog({
                   <strong>最长同步时长</strong>
                   <span>
                     控制台连续接收事件流的上限，默认 8 小时。到点后自动断开事件流、不再
-                    接收新消息以控制内存；顶部 synced 标记会变成 paused，点击它或重启本地
-                    服务即可继续同步。
+                    接收新消息以控制内存；顶部 synced 标记会变成 paused，且本次页面内不再
+                    恢复（改上限也不会重新打开）——刷新页面或重启本地服务后才会重新开始同步。
                   </span>
                 </div>
                 <ChoiceGroup

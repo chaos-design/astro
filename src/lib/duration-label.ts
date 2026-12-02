@@ -68,11 +68,12 @@ export function formatPerfDuration(milliseconds: number): string {
 
 /**
  * The AGENT RECORD parent message's accumulated execution clock. Unlike the
- * stepped history ladder above, this is a compound `D:H:M:s` reading:
- * zero-valued units are omitted, days replace hours from 24h up, and an
- * all-zero span stays legible as `0s`. Examples: `43s`, `1M:1s`, `21H:1M:1s`,
- * `1D:1H:1M:1s`. This is the one definition for the header clock; the LOG badge
- * and the performance panel keep their own ladders in this same module.
+ * stepped history ladder above, this is a compound `DHMS` reading with no
+ * punctuation between units: zero-valued units are omitted, days replace hours
+ * from 24h up, and an all-zero span stays legible as `0s`. Examples: `43s`,
+ * `1M1s`, `21H1M1s`, `1D1H1M1s`. This is the one definition for the header
+ * clock; the LOG badge and the performance panel keep their own ladders in
+ * this same module.
  */
 export function formatExecutionClock(milliseconds: number): string {
   if (!Number.isFinite(milliseconds) || milliseconds < 0) {
@@ -96,7 +97,7 @@ export function formatExecutionClock(milliseconds: number): string {
   if (seconds > 0) {
     parts.push(`${seconds}s`);
   }
-  return parts.length > 0 ? parts.join(":") : "0s";
+  return parts.length > 0 ? parts.join("") : "0s";
 }
 
 /**

@@ -273,13 +273,14 @@ test("the Agent view's header reads its execution time from the root display sta
   assert.match(surface, /runDurationMs=\{agentRunDurationMs\}/);
   assert.match(agentTranscript, /agent-transcript__duration/);
   assert.match(agentTranscript, /runDurationMs !== null/);
-  // The header's clock uses the shared `D:H:M:s` compound formatter: zero
-  // units disappear and a full day replaces the hour tier. One definition in
-  // duration-label.ts — no second clock in trace-model or the component.
+  // The header's clock uses the shared separator-free `DHMS` compound
+  // formatter: zero units disappear and a full day replaces the hour tier.
+  // One definition in duration-label.ts — no second clock in trace-model or
+  // the component. `4M25s`, never `4M:25s`.
   assert.match(agentTranscript, /<RunClockChip[\s\S]*?durationMs=\{runDurationMs\}/);
   assert.match(agentTranscript, /formatExecutionClock\(durationMs\)/);
   assert.match(durationLabel, /export function formatExecutionClock/);
-  assert.match(durationLabel, /parts\.join\(":"\)/);
+  assert.match(durationLabel, /parts\.join\(""\)/);
   assert.doesNotMatch(traceModel, /formatExecutionClock/);
   // The header clock is a run timer, not an atom badge: 执行 while running,
   // 结束 once stopped. No failure / waiting / terminated vocabulary leaks in.
@@ -516,15 +517,20 @@ test("the canvas mounts the payload view with the shared document, view state an
   assert.doesNotMatch(app, /CapturedPayloadPanel/);
 });
 
-test("AGENT RECORD keeps a running or waiting question answerable", () => {
-  // The canvas view hides the EVENTS column and the inspector dock, so an
-  // AskUserQuestion that is still in flight must fall back to the floating
-  // card. The stored dock preference is only an effective-mode override here.
-  assert.match(app, /const effectiveQuestionPanelMode = payloadView \? "float" : questionPanelMode/);
+test("AGENT RECORD answers a running or waiting question inline, not in a floating card", () => {
+  // The canvas is its own answer surface: the Agent sub-mode renders the
+  // shared QuestionContent in the question step, and a new live question is
+  // revealed once. The floating card belongs only to topology / trajectory;
+  // the stored dock preference still decides where the inspector's card sits.
+  assert.match(app, /const effectiveQuestionPanelMode = questionPanelMode/);
   assert.match(app, /isDockedQuestionPanelMode\(effectiveQuestionPanelMode\) && consoleOpen/);
+  assert.match(app, /const questionFloats = !payloadView && !questionDocked/);
   assert.match(app, /mode=\{effectiveQuestionPanelMode\}/);
-  assert.match(app, /questionActionable && activeInteraction && !questionDocked/);
+  assert.match(app, /questionActionable && activeInteraction && questionFloats/);
   assert.match(app, /questionBinding: payloadQuestionBinding/);
+  assert.match(agentTranscript, /revealedQuestionRef/);
+  assert.match(agentTranscript, /agent-step__question-live/);
+  assert.match(agentTranscript, /<QuestionContent payload=\{step\.payload\} answer=\{answer\} \/>/);
 });
 
 /**

@@ -83,7 +83,7 @@
     tier, for LOG / rail badges), `formatPerfDuration`
     (`ms` → `s` → `01M01s` → `01H01M`, two digits, for the performance
     panel) and `formatExecutionClock` (the AGENT RECORD parent message's
-    `D:H:M:s`, zero units omitted, days from 24h up). Never inline a fourth;
+    separator-free `DHMS`, zero units omitted, days from 24h up). Never inline a fourth;
   - the preview page's opened state lives only in `plugin/trace-recorder.cjs`
     (`readPreviewState` / `markPreviewOpened`, persisted as
     `preview-state.json` in `ASTRO_HOME`): the service marks it when a console
@@ -307,7 +307,7 @@
     message executes, and settles on the recorded total once it ends. The
     header times *this one* message, so it reads the one parent-message
     formatter `formatExecutionClock` in `src/lib/duration-label.ts` (`43s`,
-    `1M:1s`, `21H:1M:1s`, `1D:1H:1M:1s` — zero units omitted, days from 24h up)
+    `1M1s`, `21H1M1s`, `1D1H1M1s` — no separators, zero units omitted, days from 24h up)
     rather than the general `formatDuration` (uptime / stale rows) or the
     stepped history ladder `formatDurationMs` that the LOG row badge and the
     rail badge share; the header also
@@ -539,8 +539,9 @@
     `eventAtomType(event, platformId)` reads the `key` and the
     `toAtomicDefinition`-normalised `kind` of the primary atom chosen by
     `getAtomIdForEvent` (the same mapping that locates the atom in the canvas).
-    The LOG row badge, the trajectory row badge and the hover card's `TYPE`
-    all call this one function — never derive a type from `eventName`, a
+    The LOG row badge and the trajectory row badge (the hover card is gone;
+    its `TYPE` now lives inline on the row) all call this one function — never
+    derive a type from `eventName`, a
     payload field or a second classification table. Lookups are cached per
     `platformId` at module level so a long run does not rebuild the atom
     definitions per row; when one event projects into several atoms, the LOG
@@ -873,10 +874,10 @@
   the re-derivation and the memory growth. Never implement it as a per-second
   poll.
 - The budget is wall-clock from the start of the current sync window, so a
-  pause also **stops the counting**: no timer runs while `syncStopped`, and
-  the clock only restarts on a resume. Changing the cap re-arms the timer for
-  the time left under the new cap (measured from the original start); lowering
-  the cap below what already elapsed stops the stream at once.
+  pause also **stops the counting**: no timer runs while `syncStopped`. Once
+  the window is spent it is terminal for this page — changing the cap (raising
+  it, or to `off`) does not reopen the stream, and the header `paused` marker
+  is a status read, not a button.
 - The pause reaches the **displayed clock** too: the service card's uptime
   freezes at the reading it held when the pause began, and the uptime the
   service accrues during the pause is never displayed again (resume continues
@@ -885,17 +886,17 @@
   `sync-budget.ts` — and the component only consumes the result; a new service
   process (pid change) resets the whole clock, since restarting the service is
   the documented way out of a spent budget.
-- A spent budget has three equivalent ways out, and all must work: the header
-  marker (`synced` → clickable `paused`, `resumeSync`), the service card's
-  restart, and moving the cap in Settings so that time is still left (including
-  `off`) — the latter two resume automatically while stopped
-  (`capChangeResumesSync`). All three reset `syncStartedAt`; resuming pulls a
-  **fresh snapshot** (`handleReloadLatestEvents`) instead of replaying the
-  missed tail, which would regrow the very array the budget capped. Still
-  `paused` after a successful restart is a bug.
+- A spent budget has exactly two ways out, and both must work: **reloading the
+  page** (`syncStartedAt` takes a fresh `Date.now()`) and **restarting the
+  local service** (the service card's restart button, which re-pulls a
+  **fresh snapshot** via `handleReloadLatestEvents` and resets
+  `syncStartedAt` / `syncStopped`). Both reset the window; resuming pulls a
+  fresh snapshot instead of replaying the missed tail, which would regrow the
+  very array the budget capped. Still `paused` after a successful restart is a
+  bug. Raising the cap mid-page does NOT lift a spent window.
 - `syncStopped` is not `connected === false`: the latter is a dropped socket
-  that `EventSource` retries, the former is a deliberate stop that only a user
-  action lifts.
+  that `EventSource` retries, the former is a deliberate stop that a fresh
+  window or service restart — not an in-page action — lifts.
 
 ## 8. Header controls
 

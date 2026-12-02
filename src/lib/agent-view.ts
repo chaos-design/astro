@@ -66,6 +66,18 @@ export interface AgentStepStatus {
   readonly detail: string | null;
 }
 
+/**
+ * The host's own closing note on a `Stop` event. `response` is one OR chain —
+ * preview first, then the full text, then the legacy assistant message — so a
+ * producer that only writes one of the three still reads. Kept beside the
+ * exception status, never instead of it: a failed Stop has both a failure and
+ * a last thing the model said.
+ */
+export interface StopSummary {
+  readonly mode: string | null;
+  readonly response: string | null;
+}
+
 export interface AgentStepBase {
   /** Stable step id: bound to the event id, or `stream:<messageId>`. */
   readonly id: string;
@@ -86,6 +98,12 @@ export interface AgentStepBase {
   readonly durationMs: number | null;
   /** Non-normal outcome for this step's own event; `null` when it is normal. */
   readonly status: AgentStepStatus | null;
+  /**
+   * How the host closed a Stop turn and what it last said, read from the same
+   * immutable payload. `null` for every other event, so the card opens a note
+   * only when the host actually captured one.
+   */
+  readonly stop: StopSummary | null;
   /**
    * The event came from a subagent, never the main Agent. Derived once by
    * `getSubagentAttribution` so the badge and the reply grouping cannot drift.
@@ -215,6 +233,31 @@ function replyText(event: TraceEvent): string {
     stringValue(payload.last_assistant_message) ||
     ""
   );
+}
+
+/**
+ * The Stop event's own closing fields. One OR chain for the response — a
+ * preview is preferred when present, then the full text, then the long-lived
+ * `last_assistant_message` spelling — so every producer reads with the same
+ * rule and an empty string never shadows a later non-empty one. `mode` comes
+ * straight from the host and is shown as recorded, never translated into a
+ * status word.
+ */
+function readStopSummary(event: TraceEvent): StopSummary | null {
+  if (event.eventName !== "Stop") {
+    return null;
+  }
+  const payload = event.payload ?? {};
+  const mode = stringValue(payload.mode).trim();
+  const response = (
+    stringValue(payload.responsePreview) ||
+    stringValue(payload.responseText) ||
+    stringValue(payload.last_assistant_message)
+  ).trim();
+  if (!mode && !response) {
+    return null;
+  }
+  return { mode: mode || null, response: response || null };
 }
 
 function messageIdOf(event: TraceEvent): string | null {
@@ -407,6 +450,7 @@ export function buildAgentView(
       // report one duration.
       durationMs,
       status: stepStatus(event),
+      stop: readStopSummary(event),
       subagent: getSubagentAttribution(event),
     };
     baseCache.set(event, { platformId, index, turn, durationMs, base: value });

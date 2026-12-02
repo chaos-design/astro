@@ -495,11 +495,12 @@ The status marker in the header describes the event stream itself:
   keeps retrying;
 - `paused` — the **max sync time** has been reached (eight hours by default,
   Settings → Run history), so the console has deliberately stopped accepting
-  new events to keep a long-open page from accumulating memory. Clicking the
-  marker reloads the current snapshot and restarts the clock; restarting the
-  local service does the same; raising the cap above what has already synced
-  (or setting it to `off`) resumes automatically. The pause is announced once
-  with a notice that names the cause and the ways back.
+  new events to keep a long-open page from accumulating memory. The marker is
+  a read-only status, not a button: once the window is spent it stays spent
+  for this page — raising the cap (or setting it to `off`) does not reopen the
+  stream. Only **reloading the page** or **restarting the local service** starts
+  a new window and restarts the clock. The pause is announced once with a
+  notice that names the cause and those two ways back.
 
 **After a local service restart** the console drops its resume cursor, pulls the
 full snapshot again and applies the current filter to it — agent, default range
@@ -620,8 +621,7 @@ The upper LOG area:
   `TOOL` / `MEMORY` / `RESPONSE` / `TRACE`, …). It is the **primary atom's type
   data**: the atom's `key` and its projection-normalised `kind`, resolved into a
   closed set of short labels. It is neither the event name nor a payload field;
-  the trajectory row badge and the hover card's `TYPE` read the same data, so
-  the three views agree. The badge colour comes from that atom's `tone`, using
+  the trajectory row badge reads the same data, so the views agree. The badge colour comes from that atom's `tone`, using
   the same shared table as the canvas node it names (Input blue, Model/thinking
   violet, Tool amber, Reply/Session teal, Signal pink), so a LOG row and its
   canvas node read as one category. One LOG event projects into several atoms,
@@ -1185,13 +1185,11 @@ width inside the action bar.
 - **Max sync time**: how long the console keeps consuming the event stream —
   `8 hours` by default (`1` / `4` / `8` / `12` / `24 hours`, or `No limit`).
   When it runs out the stream is closed and no new event is accepted; the header
-  marker turns from `synced` to `paused`. Clicking that marker, or restarting
-  the local service from its card, reloads the current snapshot and restarts
-  the clock. While paused, the service card's uptime stops counting too (it
-  continues from the frozen reading on resume and recounts after a restart).
-  Changing the value applies at once — the timer is re-armed for the
-  time left under the new cap — and if the console is paused while the new cap
-  still has time left (or is `No limit`) it resumes on its own.
+  marker turns from `synced` to a read-only `paused`. The spent window is
+  terminal for this page: changing the value (raising it, or to `No limit`)
+  does not reopen the stream. Only reloading the page or restarting the local
+  service from its card starts a new window and restarts the clock. While
+  paused, the service card's uptime stops counting too.
 
 **Layout**
 
@@ -1330,7 +1328,7 @@ Durations use a stepped unit rule that picks the smallest honest unit: under 10s
 
 The trajectory header carries a **legend**: four dots on the left key the status markers to `complete/running/waiting/failed`, and a `duration` set on the right keys each colour to its interval (`<10s / <1m / <10m / ≥10m`), matching the badges on the rows exactly.
 
-Matching `PreToolUse` and `PostToolUse` or `PostToolUseFailure` events with the same `toolUseId` become one tool step. Expand a row to inspect paired input and output. A closed pair's start→result span is shown as the paired duration (`PAIR`) on the row and in the hover card; unpaired events have no span and are excluded from every total.
+Matching `PreToolUse` and `PostToolUse` or `PostToolUseFailure` events with the same `toolUseId` become one tool step. Expand a row to inspect paired input and output. A closed pair's start→result span is shown as the paired duration (`PAIR`) inline on the row; unpaired events have no span and are excluded from every total.
 
 Next to the paired duration sits the **pair-link marker**: a chain icon and a label such as `#027` that names the other half's LOG row. The two halves cross-reference each other (`#027` shows `#029`, `#029` shows `#027`); the hover card's `PAIR` line gives both rows together with the pair's turn. The `#` numbers are the exact LOG row labels for the current event window, so a shorter replay prefix shifts them. Hovering the marker reports the pair's order in the turn, both rows and the jump target — the direct answer to "which rows belong together". Identity and jumps always come from the event ids, and an invisible stable grouping key de-duplicates the trajectory markers. One tool event projects into several atoms, so to avoid repeating the label across a whole turn the trajectory draws one marker per pair, on the aggregated tool step (`tool.call`); the other atoms keep their paired duration and still report both rows on hover. Clicking the marker locates the other half (start ↔ result) and centres the matching row in the LOG and the trajectory together; selecting one half outlines the other in violet in both views.
 

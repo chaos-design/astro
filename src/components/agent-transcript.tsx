@@ -55,6 +55,7 @@ import type {
   ToolResultStep,
   QuestionStep,
   GenericStep,
+  StopSummary,
 } from "@/lib/agent-view";
 import {
   runStatusLabels,
@@ -899,9 +900,11 @@ function ChainProgress({
     setTicks((previous) => (sameTicks(previous, next) ? previous : next));
     // The two pan buttons own fixed slots at the ends; the track takes all
     // the room between them. Dense turns widen the tick layer past that
-    // track, and its width eases there instead of snapping.
+    // track, and its width eases there instead of snapping. 22px per turn
+    // gives each dot breathing room — 13 read as a dotted line rather than
+    // discrete markers.
     const trackWidth = trackRef.current?.clientWidth ?? 0;
-    const width = Math.max(trackWidth, next.length * 13);
+    const width = Math.max(trackWidth, next.length * 22);
     setLayerWidth((previous) => (previous === width ? previous : width));
     setCanShift(width > trackWidth + 4);
     updateReading();
@@ -1118,6 +1121,10 @@ function AgentTranscriptView({
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stepRefs = useRef(new Map<string, HTMLElement>());
+  // With the floating card gone in AGENT RECORD, the question step is the
+  // answer surface. A new open question is revealed once on its rising edge;
+  // the ref keeps a per-second tick or a settled result from re-scrolling.
+  const revealedQuestionRef = useRef<string | null>(null);
   const stepCountRef = useRef(view.steps.length);
   const chainId = view.steps[0]?.id ?? "";
   const initializedChainRef = useRef<string | null>(null);
@@ -1569,6 +1576,56 @@ function AgentTranscriptView({
     armProgress,
   ]);
 
+  // A live question is the one thing here that demands the reader's hand:
+  // topology / trajectory float its card, AGENT RECORD answers inline. Reveal
+  // the matching step once when a new open question appears, so it is never
+  // left below the fold while the run waits for an answer. A reader who has
+  // scrolled away keeps their place — this only runs on the rising edge of a
+  // genuinely new, answerable question.
+  const questionIsLive = Boolean(
+    questionEventId && questionBinding && !questionBinding.result && !questionBinding.readOnly,
+  );
+  useEffect(() => {
+    if (!questionIsLive || !questionEventId) {
+      revealedQuestionRef.current = null;
+      return;
+    }
+    if (revealedQuestionRef.current === questionEventId) {
+      return;
+    }
+    const step = view.steps.find(
+      (candidate) => candidate.kind === "question" && candidate.eventId === questionEventId,
+    );
+    const element = step ? stepRefs.current.get(step.id) : null;
+    const container = scrollRef.current;
+    if (!element || !container) {
+      return;
+    }
+    revealedQuestionRef.current = questionEventId;
+    // Let a reader who scrolled back through history stay there; only a
+    // reader already near the tail is brought to the new question.
+    if (!isAgentTranscriptAtBottom(container) && !isFollowingNewestStep(
+      container,
+      container.getBoundingClientRect(),
+      stepRefs.current.get(view.steps.at(-1)?.id ?? "")?.getBoundingClientRect() ?? null,
+    )) {
+      return;
+    }
+    const top =
+      element.getBoundingClientRect().top -
+      container.getBoundingClientRect().top +
+      container.scrollTop;
+    explicitLocateTargetRef.current = Math.max(0, top - 12);
+    scrollToTop(container, explicitLocateTargetRef.current, true);
+    recordPinnedFollow(false);
+  }, [
+    questionIsLive,
+    questionEventId,
+    view.steps,
+    scrollToTop,
+    recordPinnedFollow,
+  ]);
+
   const jumpToLatest = useCallback(() => {
     const container = scrollRef.current;
     if (!container) {
@@ -1818,6 +1875,42 @@ function AgentTranscriptView({
 }
 
 /**
+ * A Stop step keeps the host's own closing note beside the exception badge.
+ * `mode` reads as the recorded token (never a translated status) and the
+ * response is one OR chain — preview, full text, legacy message — so a failed
+ * Stop still shows what the model last said. Rendered in the card itself: the
+ * reader should not need a LOG row or the inspector to see why a turn ended.
+ */
+function StopSummaryBlock({
+  stop,
+  showResponse,
+}: {
+  stop: StopSummary;
+  /** A reply step already renders this text as its body — don't repeat it. */
+  showResponse: boolean;
+}) {
+  if (!stop.mode && !(showResponse && stop.response)) {
+    return null;
+  }
+  return (
+    <div className="agent-step__stop-summary">
+      {stop.mode ? (
+        <span className="agent-step__stop-field">
+          <b>MODE</b>
+          <code>{stop.mode}</code>
+        </span>
+      ) : null}
+      {showResponse && stop.response ? (
+        <span className="agent-step__stop-field">
+          <b>RESPONSE</b>
+          <span className="agent-step__stop-response">{stop.response}</span>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * Memoized: the transcript is the most expensive subtree in the console (one
  * card per captured step). Its props come from the payload document, which is
  * rebuilt per stream batch but never on the per-second clock or a hover — so a
@@ -1946,6 +2039,12 @@ const StepCard = memo(function StepCard({
         </span>
       </div>
       <div className="agent-step__body">
+        {step.stop ? (
+          <StopSummaryBlock
+            showResponse={step.kind !== "reply"}
+            stop={step.stop}
+          />
+        ) : null}
         {step.kind === "thinking" ? (
           <ThinkingBody step={step} />
         ) : step.kind === "reply" ? (
@@ -2128,8 +2227,22 @@ function QuestionBody({
   step: QuestionStep;
   answer: QuestionAnswerBinding | null;
 }) {
+  // Inline in AGENT RECORD there is no floating card to announce itself, so
+  // the step card carries the "host is waiting" cue and the numbered prompt
+  // list above the answer surface. The binding is the same one the topology /
+  // trajectory floating card uses — no second answer path.
+  const awaiting =
+    Boolean(answer) && !answer?.readOnly && !answer?.pending && !answer?.result;
   return answer ? (
-    <QuestionContent payload={step.payload} answer={answer} />
+    <>
+      {awaiting ? (
+        <p className="agent-step__question-live" role="status">
+          <LoaderCircle aria-hidden="true" className="animate-spin" />
+          宿主正在等待回答 · 选择后立即提交
+        </p>
+      ) : null}
+      <QuestionContent payload={step.payload} answer={answer} />
+    </>
   ) : (
     <QuestionPreview answers={step.answers} payload={step.payload} />
   );

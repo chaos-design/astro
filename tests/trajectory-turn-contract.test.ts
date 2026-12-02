@@ -89,3 +89,21 @@ test("running and waiting turns are expanded by default after every snapshot", (
   assert.match(reset, /new Set<number>\(defaultExpandedTurns\)/);
   assert.match(reset, /latestTurn/);
 });
+
+/**
+ * The trajectory is a scannable map, not a hover-reading surface: its rows
+ * keep the inline TYPE / duration / pair badges, but no card follows the
+ * pointer. Topology and AGENT RECORD keep their own hover cards; a fast sweep
+ * across this list must not schedule a rAF or re-render on pointer events.
+ */
+test("trajectory rows do not open a hover detail card", () => {
+  const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /TrajectoryHoverCard/);
+  assert.doesNotMatch(app, /TrajectoryDetailsCard/);
+  assert.doesNotMatch(app, /className="trajectory-hover__/);
+  assert.doesNotMatch(app, /onHover=\{/);
+  assert.doesNotMatch(app, /TrajectoryHoverDetails/);
+  // The inline row still carries its own measured badges.
+  assert.match(app, /trajectory-row__duration heat-/);
+  assert.doesNotMatch(styles, /\.trajectory-hover__layer \{/);
+});

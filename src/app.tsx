@@ -252,7 +252,6 @@ import {
 } from "./lib/run-history-window";
 import {
   applyUptimePause,
-  capChangeResumesSync,
   getSyncStopDelay,
   resetUptimePause,
   resolveDisplayedUptime,
@@ -3779,7 +3778,6 @@ function TrajectoryRow({
   expandable = false,
   expanded = false,
   onActivate,
-  onHover,
   onLocatePartner,
   onToggle,
   partnerSelected = false,
@@ -3792,7 +3790,6 @@ function TrajectoryRow({
   expandable?: boolean;
   expanded?: boolean;
   onActivate: () => void;
-  onHover?: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onLocatePartner?: (eventId: string) => void;
   onToggle?: () => void;
   partnerSelected?: boolean;
@@ -3816,7 +3813,6 @@ function TrajectoryRow({
       )}
       style={{ "--depth": depth } as CSSProperties}
       onClick={onActivate}
-      onPointerOver={onHover}
       onKeyDown={(keyEvent) => {
         if (keyEvent.key === "Enter" || keyEvent.key === " ") {
           keyEvent.preventDefault();
@@ -3920,219 +3916,6 @@ function loopRowForTurn(turn: TrajectoryTurn): TrajectoryDisplayRow {
   };
 }
 
-/**
- * The hover card's body, fed by the *paired* duration statistics:
- * `pairDuration` is the hovered block's own closed start→end span (null when
- * it is not part of a closed pair), and `pairTotal` is the sum of the closed
- * pair spans in the block — set for a turn block, undefined for a single atom.
- * Unpaired events contribute nothing to either, so a block with no closed pair
- * simply omits the badge instead of printing a 0.
- */
-type TrajectoryHoverDetails = {
-  /** The atom's closed start→end span, `null` when it is not a closed pair. */
-  pairDuration: number | null;
-  /** `T<turn>·#<start> ↔ #<end>`: both LOG rows of the pair, turn included. */
-  pairLabel?: string;
-  /** Sum of the closed pair spans inside the block; a turn block only. */
-  pairTotal?: number;
-  /** The atom's own wall-time span; a single atom only. */
-  duration?: number;
-  /** The concrete event name this atom stands for (e.g. `Read`). */
-  eventName?: string;
-  /** The tool a tool atom runs, when its event carries one. */
-  toolName?: string;
-  /** The atom's category (TYPE) — resolves the same way as the row badge. */
-  type?: string;
-  status: string;
-  subtitle: string;
-  title: string;
-};
-
-type TrajectoryHoverCard = {
-  details: TrajectoryHoverDetails;
-  key: string;
-};
-
-function TrajectoryDetailsCard({ details }: { details: TrajectoryHoverDetails }) {
-  const pairShown = details.pairDuration !== null;
-  // A lane slot's title is already the tool (`Read`), so repeating the same
-  // tool on the EVENT line reads as a second, unexplained field. Only show it
-  // when it adds information the title does not already carry.
-  const toolName =
-    details.toolName &&
-    details.toolName !== details.title &&
-    !details.title.includes(details.toolName)
-      ? details.toolName
-      : null;
-  // Every field uses one value size and one label size (see the card's CSS
-  // type scale); colour, not font size, tells the fields apart. The duration
-  // carries its heat class and the status keeps its own semantic colour, so
-  // "how long" and "how it ended" never read as the same thing.
-  return (
-    <div className="trajectory-hover__card">
-      <strong>{details.title}</strong>
-      <span className="trajectory-hover__subtitle">{details.subtitle}</span>
-      {details.type ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">TYPE</b> ·{" "}
-          <i className="trajectory-hover__value is-type">{details.type}</i>
-        </span>
-      ) : null}
-      {details.eventName ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">EVENT</b> ·{" "}
-          <i className="trajectory-hover__value is-event">
-            {details.eventName}
-          </i>
-          {toolName ? (
-            <i className="trajectory-hover__tool"> {toolName}</i>
-          ) : null}
-        </span>
-      ) : null}
-      {pairShown ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">PAIR</b> ·{" "}
-          {details.pairLabel ? (
-            <i className="trajectory-hover__pair">{details.pairLabel} · </i>
-          ) : null}
-          <i
-            className={`trajectory-hover__duration heat-${durationHeatClass(
-              details.pairDuration as number,
-            )}`}
-          >
-            {formatDurationMs(details.pairDuration as number)}
-          </i>
-        </span>
-      ) : null}
-      {details.duration !== undefined && !pairShown ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">DURATION</b> ·{" "}
-          <i
-            className={`trajectory-hover__duration heat-${durationHeatClass(
-              details.duration,
-            )}`}
-          >
-            {formatDurationMs(details.duration)}
-          </i>
-        </span>
-      ) : null}
-      {details.pairTotal !== undefined ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">PAIRS</b> ·{" "}
-          <i className="trajectory-hover__duration">
-            {formatDurationMs(details.pairTotal)}
-          </i>
-        </span>
-      ) : null}
-      <span className="trajectory-hover__field">
-        <b className="trajectory-hover__label">STATUS</b> ·{" "}
-        <i className={`trajectory-hover__status status-${details.status}`}>
-          {details.status}
-        </i>
-      </span>
-    </div>
-  );
-}
-
-/**
- * One hover card serves the whole trajectory list, mirroring the RUN HISTORY
- * controlled layer: a single fixed layer that follows the hovered block and
- * re-positions imperatively, so a fast sweep across rows never leaves a stale
- * card behind and the card stays open while the pointer moves onto it.
- */
-const TrajectoryHoverCardLayer = memo(function TrajectoryHoverCardLayer({
-  anchorRef,
-  card,
-  cardRef,
-  onCardPointerLeave,
-}: {
-  anchorRef: RefObject<HTMLElement | null>;
-  card: TrajectoryHoverCard | null;
-  cardRef: RefObject<HTMLDivElement | null>;
-  onCardPointerLeave: (event: ReactPointerEvent<HTMLDivElement>) => void;
-}) {
-  useLayoutEffect(() => {
-    if (!card) {
-      return undefined;
-    }
-    const element = cardRef.current;
-    if (!element) {
-      return undefined;
-    }
-    let frame = 0;
-    const place = () => {
-      frame = 0;
-      const anchor = anchorRef.current;
-      if (!anchor || !anchor.isConnected) {
-        element.style.visibility = "hidden";
-        return;
-      }
-      // The card anchors to a block in either the list or the lane overview;
-      // hide it when that block has scrolled vertically out of its panel.
-      const panelBounds = anchor
-        .closest(".trajectory-list, .trajectory-map")
-        ?.getBoundingClientRect();
-      const anchorBounds = anchor.getBoundingClientRect();
-      if (
-        panelBounds &&
-        (anchorBounds.bottom < panelBounds.top ||
-          anchorBounds.top > panelBounds.bottom)
-      ) {
-        element.style.visibility = "hidden";
-        return;
-      }
-      const cardBounds = element.getBoundingClientRect();
-      const gap = 8;
-      const onRight = anchorBounds.right + gap;
-      const onLeft = anchorBounds.left - gap - cardBounds.width;
-      const left =
-        onRight + cardBounds.width <= window.innerWidth - gap
-          ? onRight
-          : Math.max(
-              gap,
-              Math.min(onLeft, window.innerWidth - gap - cardBounds.width),
-            );
-      const top = Math.min(
-        Math.max(gap, anchorBounds.top),
-        Math.max(gap, window.innerHeight - gap - cardBounds.height),
-      );
-      element.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
-      element.style.visibility = "visible";
-    };
-    const schedule = () => {
-      if (frame) {
-        return;
-      }
-      frame = window.requestAnimationFrame(place);
-    };
-    place();
-    document.addEventListener("scroll", schedule, true);
-    window.addEventListener("resize", schedule);
-    return () => {
-      if (frame) {
-        window.cancelAnimationFrame(frame);
-      }
-      document.removeEventListener("scroll", schedule, true);
-      window.removeEventListener("resize", schedule);
-    };
-  }, [anchorRef, card, cardRef]);
-
-  if (!card) {
-    return null;
-  }
-
-  return (
-    <div
-      className="trajectory-hover__layer"
-      onPointerLeave={onCardPointerLeave}
-      ref={cardRef}
-      role="tooltip"
-    >
-      <TrajectoryDetailsCard key={card.key} details={card.details} />
-    </div>
-  );
-});
-
 const TrajectoryView = memo(function TrajectoryView({
   atomNodes,
   atomicEvents,
@@ -4192,166 +3975,6 @@ const TrajectoryView = memo(function TrajectoryView({
   );
   const listRef = useRef<HTMLDivElement | null>(null);
   const locateRequestRef = useRef(locateRequest);
-  // One controlled hover layer per list (mirrors RUN HISTORY): the card is a
-  // single fixed layer that follows the hovered block, so sweeping across the
-  // trajectory rows never leaves a stale tooltip behind.
-  const [hoverCard, setHoverCard] = useState<TrajectoryHoverCard | null>(null);
-  const hoverCardRef = useRef<HTMLDivElement | null>(null);
-  const hoverAnchorRef = useRef<HTMLElement | null>(null);
-
-  const closeHoverCard = useCallback(() => {
-    hoverAnchorRef.current = null;
-    setHoverCard((current) => (current === null ? current : null));
-  }, []);
-
-  const hasHoverCard = hoverCard !== null;
-  // Capture-phase watchdog: hide the card the moment the pointer is over
-  // neither the card nor its anchor row (leaving through a gap, scrolling the
-  // row away, or the window losing focus).
-  useEffect(() => {
-    if (!hasHoverCard) {
-      return undefined;
-    }
-    const handlePointerMove = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) {
-        return;
-      }
-      if (
-        hoverCardRef.current?.contains(target) ||
-        hoverAnchorRef.current?.contains(target)
-      ) {
-        return;
-      }
-      closeHoverCard();
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeHoverCard();
-      }
-    };
-    window.addEventListener("pointermove", handlePointerMove, true);
-    window.addEventListener("blur", closeHoverCard);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove, true);
-      window.removeEventListener("blur", closeHoverCard);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [closeHoverCard, hasHoverCard]);
-
-  // Entering a block (any part of it) shows the card; the state update is
-  // skipped when nothing changed so a fast sweep doesn't re-render at
-  // pointer-event rate.
-  const handleRowHover = useCallback(
-    (
-      event: ReactPointerEvent<HTMLElement>,
-      key: string,
-      details: TrajectoryHoverDetails,
-    ) => {
-      hoverAnchorRef.current = event.currentTarget;
-      setHoverCard((current) =>
-        current !== null && current.key === key
-          ? current
-          : { details, key },
-      );
-    },
-    [],
-  );
-
-  // Leaving the list only dismisses the card when the pointer did not move
-  // onto it; leaving the card only dismisses when it did not move back onto a
-  // row.
-  const handleListPointerLeave = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const card = hoverCardRef.current;
-      if (
-        card &&
-        event.relatedTarget instanceof Node &&
-        card.contains(event.relatedTarget)
-      ) {
-        return;
-      }
-      closeHoverCard();
-    },
-    [closeHoverCard],
-  );
-
-  const handleCardPointerLeave = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const list = listRef.current;
-      const anchor = hoverAnchorRef.current;
-      if (
-        event.relatedTarget instanceof Node &&
-        (list?.contains(event.relatedTarget) ||
-          anchor?.contains(event.relatedTarget))
-      ) {
-        return;
-      }
-      closeHoverCard();
-    },
-    [closeHoverCard],
-  );
-
-  // The two kinds of block each carry their closed-pair statistics: an atom
-  // block shows its own pair span, a turn block shows the sum of the pair
-  // spans inside it.
-  const atomHoverDetails = useCallback(
-    (atom: TrajectoryAtom): TrajectoryHoverDetails => ({
-      duration: atom.duration,
-      eventName: atom.event.eventName,
-      pairDuration: atom.pairDuration,
-      // The hover card names *both* rows of the pair, while the compact row
-      // marker names only the other half. Both come from the same link.
-      pairLabel: atom.pairLink
-        ? `T${atom.pairLink.turn}·${atom.pairLink.rows}`
-        : undefined,
-      status: atom.status,
-      subtitle: `${atom.key} · turn ${atom.turn}`,
-      title: atom.label,
-      toolName: atom.event.toolName || undefined,
-      type: atomTypeLabel(atom.key, atom.kind),
-    }),
-    [],
-  );
-  const turnHoverDetails = useCallback(
-    (turn: TrajectoryTurn): TrajectoryHoverDetails => ({
-      pairDuration: null,
-      // A turn with no closed pair omits PAIRS entirely; a pair that really
-      // spans 0ms still prints `0ms`.
-      pairTotal: turn.pairCount > 0 ? turn.totalPairDuration : undefined,
-      status: turn.status,
-      subtitle: `turn ${turn.turn} · ${turn.atoms.length} atoms`,
-      title: "Loop Turn",
-      type: "LOOP",
-    }),
-    [],
-  );
-  // The lane overview's slots stand for a node range; hovering one shows the
-  // range, the newest event it maps to, its tool and its status — the same
-  // lean, accurate card the rows use, so the map and the list agree. A slot
-  // lives on one lane, so its TYPE is that lane's label (Input / Model / Tools)
-  // — the only category that is still true for a range of atoms.
-  const slotHoverDetails = useCallback(
-    (slot: TrajectoryMapSlot): TrajectoryHoverDetails => {
-      const target = nodes[slot.end];
-      const event = target?.data.endEvent || target?.data.startEvent;
-      const laneLabel =
-        trajectoryLanes.find((lane) => lane.lane === slot.lane)?.label;
-      return {
-        duration: undefined,
-        eventName: event?.eventName,
-        pairDuration: null,
-        status: slot.status,
-        subtitle: `#${slot.start + 1}–#${slot.end + 1} · ${slot.count} 事件`,
-        title: target?.data.label ?? "Atom",
-        toolName: event?.toolName || undefined,
-        type: laneLabel,
-      };
-    },
-    [nodes],
-  );
-
   const allAtoms = useMemo(
     () => [
       ...model.context,
@@ -4468,36 +4091,6 @@ const TrajectoryView = memo(function TrajectoryView({
     () => buildTrajectoryMapSlots(nodes, TRAJECTORY_MAP_MAX_SLOTS),
     [nodes],
   );
-  // A card anchored to a block stays open while that block is still rendered.
-  // The model is rebuilt on every streamed batch, so keying this off `model`
-  // identity closed the card on every event while the pointer sat still (a
-  // pointerenter does not fire again by itself). Only a block that disappears
-  // — a collapsed turn, an atom that leaves the window, a re-bucketed slot —
-  // invalidates its card; a live batch that appends atoms leaves it open.
-  useEffect(() => {
-    if (!hoverCard) {
-      return;
-    }
-    const rendered = new Set<string>();
-    for (const turn of model.turns) {
-      rendered.add(`turn-${turn.turn}`);
-      if (!expandedTurns.has(turn.turn)) {
-        continue;
-      }
-      for (const atom of turn.atoms) {
-        rendered.add(atom.id);
-      }
-    }
-    for (const atom of model.context) {
-      rendered.add(atom.id);
-    }
-    for (const slot of mapSlots) {
-      rendered.add(`slot-${slot.key}`);
-    }
-    if (!rendered.has(hoverCard.key)) {
-      closeHoverCard();
-    }
-  }, [closeHoverCard, expandedTurns, hoverCard, mapSlots, model]);
   // Width comes from the *busiest* lane: every slot then has room for at least
   // TRAJECTORY_MIN_SLOT_PX and the track scrolls instead of compressing.
   const maxLaneSlotCount = useMemo(() => {
@@ -4662,13 +4255,6 @@ const TrajectoryView = memo(function TrajectoryView({
                           (target.data.endEvent || target.data.startEvent).id,
                         )
                       }
-                      onPointerOver={(hoverEvent) =>
-                        handleRowHover(
-                          hoverEvent,
-                          `slot-${slot.key}`,
-                          slotHoverDetails(slot),
-                        )
-                      }
                       onKeyDown={(keyEvent) => {
                         if (
                           keyEvent.key === "Enter" ||
@@ -4696,13 +4282,11 @@ const TrajectoryView = memo(function TrajectoryView({
       </div>
       <div
         className="trajectory-list"
-        onPointerLeave={handleListPointerLeave}
         ref={listRef}
       >
         {display.turns.map((turn) => {
           const isExpanded = expandedTurns.has(turn.turn);
           const loopRow = loopRowForTurn(turn);
-          const turnKey = `turn-${turn.turn}`;
           return (
             <section
               key={turn.turn}
@@ -4718,13 +4302,6 @@ const TrajectoryView = memo(function TrajectoryView({
                 expandable
                 expanded={isExpanded}
                 onActivate={() => onSelect(turn.event.id)}
-                onHover={(hoverEvent) =>
-                  handleRowHover(
-                    hoverEvent,
-                    turnKey,
-                    turnHoverDetails(turn),
-                  )
-                }
                 onToggle={() => toggleTurn(turn.turn)}
                 row={loopRow}
                 selected={false}
@@ -4736,13 +4313,6 @@ const TrajectoryView = memo(function TrajectoryView({
                       depth={1}
                       key={atom.id}
                       onActivate={() => onSelect(atom.event.id, atom.atomId)}
-                      onHover={(hoverEvent) =>
-                        handleRowHover(
-                          hoverEvent,
-                          atom.id,
-                          atomHoverDetails(atom),
-                        )
-                      }
                       onLocatePartner={onLocatePartner}
                       partnerSelected={
                         pairMarkerOwnerIds.has(atom.id) &&
@@ -4770,13 +4340,6 @@ const TrajectoryView = memo(function TrajectoryView({
                 depth={0}
                 key={atom.id}
                 onActivate={() => onSelect(atom.event.id, atom.atomId)}
-                onHover={(hoverEvent) =>
-                  handleRowHover(
-                    hoverEvent,
-                    atom.id,
-                    atomHoverDetails(atom),
-                  )
-                }
                 onLocatePartner={onLocatePartner}
                 partnerSelected={
                   pairMarkerOwnerIds.has(atom.id) &&
@@ -4791,12 +4354,6 @@ const TrajectoryView = memo(function TrajectoryView({
           </section>
         ) : null}
       </div>
-      <TrajectoryHoverCardLayer
-        anchorRef={hoverAnchorRef}
-        card={hoverCard}
-        cardRef={hoverCardRef}
-        onCardPointerLeave={handleCardPointerLeave}
-      />
     </section>
   );
 });
@@ -6622,13 +6179,10 @@ export default function App() {
     }
     pushNotice("info", "示例数据不可用", demoError);
   }, [demoError, pushNotice]);
-  // The sync budget timer is armed with the resume logic below
-  // (`resumeSync`): a cap change must be able to reopen the stream, so the
-  // effect lives next to the only definition of "resume".
-
   // The budget expiring is a silent switch-over in the header; say it out loud
-  // once, together with the way back. `syncStopped` is also set on resume and
-  // restart, so the announcement is guarded by its own flag.
+  // once, together with the only two ways back: reload the page or restart the
+  // service. Neither clicking the chip nor raising the cap reopens the stream —
+  // the spent window stays spent until a fresh load starts a new one.
   const announcedSyncPauseRef = useRef(false);
   useEffect(() => {
     if (!syncStopped) {
@@ -6641,8 +6195,8 @@ export default function App() {
     announcedSyncPauseRef.current = true;
     pushNotice(
       "info",
-      `已达最长同步时长（${getMaxSyncLabel(maxSync)}），已暂停接收新事件`,
-      "点击顶部的 paused 按钮、重启服务，或在设置里调高「最长同步时长」，都可以继续同步",
+      `已达最长同步时长（${getMaxSyncLabel(maxSync)}），已停止接收新事件`,
+      "刷新页面或重启本地服务后重新开始同步；期间设置里的上限也不会重新打开事件流",
     );
   }, [maxSync, pushNotice, syncStopped]);
 
@@ -7377,14 +6931,19 @@ export default function App() {
   );
   // Where the question surface lives. `float` keeps the card over the canvas;
   // the two dock layouts move it under the inspector tabs, which only exists
-  // while the EVENTS column is open — a collapsed column, or AGENT RECORD's
-  // canvas-only layout that hides the column outright, leaves a live question
-  // with nowhere to land inside its synchronous window. In those layouts the
-  // card takes over again until the inspector is really on screen, so a
-  // running / waiting AskUserQuestion never disappears behind hidden chrome.
-  const effectiveQuestionPanelMode = payloadView ? "float" : questionPanelMode;
+  // while the EVENTS column is open — a collapsed column leaves a live
+  // question with nowhere to land inside its synchronous window, so the card
+  // takes over until the column is reopened.
+  //
+  // AGENT RECORD is the exception: its whole canvas is the answer surface.
+  // The Agent sub-mode renders the live question inline in its step card and
+  // Preview / Code render the same binding in the content pane, so a floating
+  // card would only cover the record the reader is answering from. Topology
+  // and trajectory have no such inline surface and keep the floating card.
+  const effectiveQuestionPanelMode = questionPanelMode;
   const questionDocked =
     isDockedQuestionPanelMode(effectiveQuestionPanelMode) && consoleOpen;
+  const questionFloats = !payloadView && !questionDocked;
   // The floating card is a live answer affordance, not a history preview. It
   // only floats while the task being inspected is actually executing — active
   // (running) or waiting — and the reader is not replaying a snapshot. A
@@ -8363,45 +7922,21 @@ export default function App() {
   }, [reloadingEvents]);
 
   /*
-   * Resume after the sync budget stopped the stream. The missed tail is pulled
-   * as a fresh snapshot rather than replayed event by event: appending hours of
-   * deltas would grow the very array the budget capped, while the snapshot is
-   * the current state the list wants anyway. Restarting the local service does
-   * the same reset from the other side.
-   */
-  const resumeSync = useCallback(() => {
-    setSyncStartedAt(Date.now());
-    setSyncStopped(false);
-    handleReloadLatestEvents();
-  }, [handleReloadLatestEvents]);
-
-  /*
-   * Sync budget. One timeout, re-armed only when the cap or the start of the
-   * current sync window changes — no interval, so an idle console costs
-   * nothing. When it fires, the stream effect closes its EventSource, which
-   * is what stops the appending, the re-derivation and the memory growth;
-   * the header chip then offers to resume.
-   *
-   * The cap is wall-clock from the sync start, so a pause stops the counting
-   * too: no timer is armed while `syncStopped`, and the clock only starts
-   * over on a resume. Changing the cap re-arms the timer for the time left
-   * under the new cap; when the cap moves while the budget had stopped the
-   * stream and the new cap still holds — `off` included — the pause lifts
-   * through the same reset `resumeSync` performs, so the new cap takes
-   * effect without a second click.
+   * Sync budget. One timeout, armed only while the console is actually
+   * syncing — no interval, so an idle console costs nothing. When it fires the
+   * stream effect closes its EventSource, which stops the appending, the
+   * re-derivation and the memory growth. A spent window is terminal for this
+   * page: changing the cap does not lift it, and the header chip is no longer
+   * a button. Only a fresh load (or a restarted service, which reloads the
+   * console) starts a new window with a new `syncStartedAt`.
    */
   useEffect(() => {
-    if (isDemo) {
+    if (isDemo || syncStopped) {
       return undefined;
     }
     const delay = getSyncStopDelay(syncStartedAt, maxSyncHours, Date.now());
-    if (capChangeResumesSync(syncStopped, delay)) {
-      resumeSync();
-      return undefined;
-    }
     if (delay === null) {
-      // No cap configured: make sure a previously armed stop is lifted.
-      setSyncStopped(false);
+      // No cap configured: nothing to arm, and a spent window stays spent.
       return undefined;
     }
     if (delay <= 0) {
@@ -8410,7 +7945,7 @@ export default function App() {
     }
     const timer = window.setTimeout(() => setSyncStopped(true), delay);
     return () => window.clearTimeout(timer);
-  }, [isDemo, maxSyncHours, resumeSync, syncStartedAt, syncStopped]);
+  }, [isDemo, maxSyncHours, syncStartedAt, syncStopped]);
 
   const headerNavActions: ReadonlyArray<HeaderNavAction> = [
     {
@@ -8549,18 +8084,16 @@ export default function App() {
               {restarting ? "restarting" : "reloading"}
             </span>
           ) : syncStopped ? (
-            // Spent budget, not a dropped socket: the chip becomes the way
-            // back in, and says what happened in its tooltip. The restart
-            // button in the service card does the same thing from its side.
-            <button
-              type="button"
+            // The spent window is terminal for this page: the chip is a status
+            // report, not a button. Only a fresh load (or a restarted service,
+            // which reloads the console) starts a new sync window.
+            <span
               className="run-status status-paused"
-              onClick={resumeSync}
-              title={`已达最长同步时长（${getMaxSyncLabel(maxSync)}），已停止接收新事件 · 点击继续同步`}
+              title={`已达最长同步时长（${getMaxSyncLabel(maxSync)}），已停止接收新事件 · 刷新页面或重启本地服务后重新开始`}
             >
               <i />
               paused
-            </button>
+            </span>
           ) : (
             <span
               className={cn(
@@ -8859,7 +8392,7 @@ export default function App() {
             </div>
           </div>
 
-          {questionActionable && activeInteraction && !questionDocked ? (
+          {questionActionable && activeInteraction && questionFloats ? (
             <InteractionPanel
               className="interaction-panel--floating"
               deviceId={consoleDeviceId}
@@ -8885,7 +8418,7 @@ export default function App() {
           ) : questionActionable &&
             settlingInteraction &&
             settlingMatchesView &&
-            !questionDocked ? (
+            questionFloats ? (
             // The request just closed: same key and position as the open card,
             // so the collapsed/expanded state carries over without a remount
             // flicker while the result is shown and the card slides away.
