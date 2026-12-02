@@ -1315,9 +1315,15 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   // Dots stay whole at both ends, sit above the fill, and brighten once the
   // reader has passed them; the pan buttons light up for the whole slide.
   assert.match(scrollLib, /PROGRESS_TICK_INSET = 7/);
+  // Dots sit on a *time* axis: each gap to the next is a minimum floor plus a
+  // capped, time-scaled extra, laid out by `progressTickLayout` from the turns'
+  // own timestamps. The position fraction is `frac`, not the scroll `ratio`.
+  assert.match(scrollLib, /export const PROGRESS_TICK_MIN_GAP_PX = 16/);
+  assert.match(scrollLib, /export function progressTickLayout/);
+  assert.match(agentTranscript, /progressTickLayout\(/);
   assert.match(
     agentTranscript,
-    /PROGRESS_TICK_INSET \+ tick\.ratio \* \(layerWidth - 2 \* PROGRESS_TICK_INSET\)/,
+    /PROGRESS_TICK_INSET \+ tick\.frac \* \(layerWidth - 2 \* PROGRESS_TICK_INSET\)/,
   );
   assert.match(agentTranscript, /tick\.turn < activeTurn && "is-passed"/);
   assert.match(agentTranscript, /PROGRESS_PAN_FEEDBACK_MS = 420/);

@@ -41,6 +41,7 @@ import {
   isFollowingNewestStep,
   latestStepHiddenOutside,
   progressPanToNewestTick,
+  progressTickLayout,
   PROGRESS_TICK_INSET,
   shouldDisarmProgressFollow,
   shouldRearmProgressFollow,
@@ -646,11 +647,24 @@ const PROGRESS_PAN_FEEDBACK_MS = 420;
 type ProgressTick = {
   /** The turn's first step, for the click-to-jump. */
   firstStepId: string;
+  /**
+   * The turn's position on the **scroll** axis (0..1 down the list). Drives
+   * which dot is "the one the reader is reading" — a vertical question.
+   */
   ratio: number;
+  /**
+   * The turn's position on the **time** axis (0..1 of the layer's natural
+   * width). Drives where the dot sits on the strip — a chronological
+   * question. The two only agree by luck: a long idle turn sits far to the
+   * right in time even while the reader is near the top of the list.
+   */
+  frac: number;
   /** Steps in this turn. */
   count: number;
   /** The turn's first LOG row, so a hover names where it starts. */
   sequence: string;
+  /** The turn's first step's wall-clock time (ms), for the time axis. */
+  at: number;
   turn: number;
 };
 
@@ -666,7 +680,9 @@ function sameTicks(
         tick.turn === other.turn &&
         tick.count === other.count &&
         tick.firstStepId === other.firstStepId &&
-        Math.abs(tick.ratio - other.ratio) < 0.002
+        Math.abs(tick.ratio - other.ratio) < 0.002 &&
+        Math.abs(tick.frac - other.frac) < 0.002 &&
+        tick.at === other.at
       );
     })
   );
@@ -798,7 +814,7 @@ function ChainProgress({
       return;
     }
     const next = progressPanToNewestTick(
-      newest.ratio,
+      newest.frac,
       layerWidth,
       trackWidth,
       panRef.current,
@@ -889,22 +905,38 @@ function ChainProgress({
         firstStepId: step.id,
         count: 1,
         ratio: Math.min(1, Math.max(0, top / range)),
+        frac: 0,
         sequence: step.sequence,
+        // The turn's first step's wall-clock time drives the dot's position on
+        // the strip; a capture without a usable clock falls back to 0, which
+        // degrades that run to even spacing rather than clumping the dots.
+        at: Date.parse(step.capturedAt) || 0,
         turn: step.turn,
       });
     }
     const next = [...firstByTurn.values()].sort(
       (left, right) => left.ratio - right.ratio,
     );
+    // Position the dots on a time axis: each gap to the next dot is a minimum
+    // floor plus a capped, time-scaled extra, so the further apart two turns
+    // sat in the wall clock the more room their dots get. The visible track is
+    // the floor under the natural width, so a sparse run still fills it and a
+    // dense one overflows it and pans.
+    const trackWidth = trackRef.current?.clientWidth ?? 0;
+    const { fracs, natural } = progressTickLayout(
+      next.map((tick) => tick.at),
+      trackWidth,
+    );
+    next.forEach((tick, index) => {
+      tick.frac = fracs[index];
+    });
     ticksRef.current = next;
     setTicks((previous) => (sameTicks(previous, next) ? previous : next));
     // The two pan buttons own fixed slots at the ends; the track takes all
-    // the room between them. Dense turns widen the tick layer past that
+    // the room between them. A dense run widens the tick layer past that
     // track, and its width eases there instead of snapping.
-    const trackWidth = trackRef.current?.clientWidth ?? 0;
-    const width = Math.max(trackWidth, next.length * 13);
-    setLayerWidth((previous) => (previous === width ? previous : width));
-    setCanShift(width > trackWidth + 4);
+    setLayerWidth((previous) => (previous === natural ? previous : natural));
+    setCanShift(natural > trackWidth + 4);
     updateReading();
   }, [scrollRef, steps, stepRefs, updateReading]);
 
@@ -1023,7 +1055,7 @@ function ChainProgress({
               style={{
                 left:
                   layerWidth > 0
-                    ? `${PROGRESS_TICK_INSET + tick.ratio * (layerWidth - 2 * PROGRESS_TICK_INSET)}px`
+                    ? `${PROGRESS_TICK_INSET + tick.frac * (layerWidth - 2 * PROGRESS_TICK_INSET)}px`
                     : undefined,
               }}
               type="button"
