@@ -221,7 +221,12 @@ const AtomHoverCardLayer = memo(function AtomHoverCardLayer({
           // The card sizes itself to the summary and stops at three lines: a
           // hover is a glance, not a reading session, so there is no fold to
           // open — the click lands the reader on the atom and the full text.
-          <p className="payload-surface__atom-hover-summary">{card.summary}</p>
+          // `pre-wrap` renders the source text's blank lines verbatim, so a
+          // summary that opens with a newline would carve an empty band under
+          // the divider; strip those leading blanks (interior spacing stays).
+          <p className="payload-surface__atom-hover-summary">
+            {card.summary.replace(/^[ \t]*\n/g, "")}
+          </p>
         ) : null}
         <p className="payload-surface__atom-hover-hint">
           点击卡片跳转到此原子

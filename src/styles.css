@@ -7216,6 +7216,10 @@ pre,
 }
 
 .payload-surface__atom-hover-card {
+  /* Bounded width: a short atom should not shrink the card to a sliver, and a
+     long KEY must not let it swallow the console. Grows with content between
+     the two caps. */
+  min-width: 220px;
   max-width: min(420px, calc(100vw - 24px));
   /* A hover card must not blanket the console: it stays under a fixed cap,
      the long summary folds inside it, and the expanded text scrolls here. */
