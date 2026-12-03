@@ -259,8 +259,35 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   assert.match(agentTranscript, /behavior: "smooth"/);
   assert.match(agentTranscript, /scrollToTop\(container, container\.scrollHeight, explicit\)/);
   assert.match(stylesForOverlay, /\.agent-transcript__jump \{[\s\S]*?position: absolute/);
-  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\) \{/);
-  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):focus-visible/);
+  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\) \{/);
+  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):focus-visible/);
+});
+
+test("a live question stays visible in the Agent header while history is scrolled", () => {
+  // The step is pinned to its LOG index and the one-shot reveal respects a
+  // reader who is back in history. The header — the one part that never
+  // scrolls — therefore carries a persistent, clickable question summary so
+  // a WorkBuddy AskUserQuestion is visible in real time and reachable without
+  // abandoning the reader's place.
+  assert.match(agentTranscript, /const questionIsLive = Boolean\(/);
+  assert.match(agentTranscript, /questionIsLive \? \(/);
+  assert.match(agentTranscript, /className="agent-transcript__question-chip"/);
+  assert.match(agentTranscript, /agent-transcript__question-chip-text/);
+  assert.match(agentTranscript, /userQuestionSummary\(step\.payload\)/);
+  assert.match(agentTranscript, /const locateQuestion = useCallback\(/);
+  assert.match(agentTranscript, /onClick=\{locateQuestion\}/);
+  // The chip selects the question through the shared explicit-locate path,
+  // rather than adding another scroll rule to the transcript.
+  assert.match(agentTranscript, /onSelectEvent\(questionEventId\)/);
+  // WorkBuddy can record follow-up events behind an AskUserQuestion. The
+  // canvas falls back to the newest open request bound to this message, so
+  // moving the LOG selection past the question cannot hide it — while the
+  // inspector keeps its strict selection binding.
+  assert.match(app, /const liveQuestion = useMemo\(/);
+  assert.match(app, /matchQuestionInteraction\(interactions\.requests, event, \{/);
+  assert.match(app, /inspectedQuestionEvent\?\.id \?\? liveQuestion\?\.event\.id/);
+  assert.match(app, /payloadQuestionBinding \?\? liveQuestionBinding/);
+  assert.match(stylesForOverlay, /\.agent-transcript__question-chip \{[\s\S]*?border: 1px solid color-mix/);
 });
 
 test("the Agent view's header reads its execution time from the root display state", () => {

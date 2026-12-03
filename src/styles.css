@@ -329,7 +329,7 @@ button:not([data-variant="console"]):not([data-variant="playback"]):not([data-sl
     [data-slot="tabs-trigger"]
   ):not(.run-history__live-jump):not(.service-card__restart):not(.settings-footer__button):not(.pair-link-marker):not(
     .question-options__option
-  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle) {
+  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle) {
   border: 0;
 }
 
@@ -337,7 +337,7 @@ button:not([data-variant="console"]):not([data-variant="playback"]):not([data-sl
     [data-slot="tabs-trigger"]
   ):not(.run-history__live-jump):not(.service-card__restart):not(.settings-footer__button):not(.pair-link-marker):not(
     .question-options__option
-  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):focus-visible,
+  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):focus-visible,
 input:not([data-slot="input-group-control"]):focus-visible {
   outline: 1px solid var(--selection-border);
   outline-offset: 2px;
@@ -11456,6 +11456,51 @@ pre,
 .agent-transcript__view-label {
   margin-left: 2px;
   color: var(--muted);
+}
+
+/* A live AskUserQuestion is the one card that must stay reachable while the
+   reader scrolls through collapsed history. The header never scrolls, so the
+   chip carries the question text (not just a count) and one click lands on
+   the inline answer surface. It is deliberately distinct from the muted stat
+   chips: amber marks a request that is still holding the run open. */
+.agent-transcript__question-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(420px, 100%);
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--amber) 52%, var(--line-bright));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 12%, var(--panel));
+  color: var(--amber);
+  cursor: pointer;
+  letter-spacing: 0;
+}
+
+.agent-transcript__question-chip:hover {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 20%, var(--panel));
+}
+
+.agent-transcript__question-chip svg {
+  flex: 0 0 auto;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.agent-transcript__question-chip-label {
+  flex: 0 0 auto;
+  font-weight: var(--weight-medium, 600);
+}
+
+.agent-transcript__question-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-transcript__stat {

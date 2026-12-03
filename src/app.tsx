@@ -7107,43 +7107,95 @@ export default function App() {
   // the open (or just-settled) request, only when it matches the current view
   // and is actionable. This mirrors the inspector's own question surface — the
   // two must never diverge about which question is answerable.
-  const payloadQuestionBinding = useMemo<QuestionAnswerBinding | null>(() => {
-    const draft =
-      matchedQuestionInteraction?.draft ??
-      (settlingMatchesView ? settlingInteraction : null);
-    if (!draft) {
+  const buildQuestionAnswerBinding = useCallback(
+    (
+      match: MatchedQuestionInteraction | null,
+      draft: InteractionDraft | null,
+    ): QuestionAnswerBinding | null => {
+      const source = match?.draft ?? draft;
+      if (!source) {
+        return null;
+      }
+      return {
+        questions: source.request.questions,
+        drafts: questionAnswerDrafts,
+        onDraftChange: (question, text) =>
+          setQuestionAnswerDrafts((current) => ({
+            ...current,
+            [question]: text,
+          })),
+        onSend: (answers) => {
+          if (match) {
+            handleQuestionAnswer(match, answers);
+          }
+        },
+        onCancel: () => handleInteractionCancel(source.request.requestId),
+        pending: Boolean(source.pending),
+        readOnly:
+          !questionActionable ||
+          Boolean(source.result) ||
+          Boolean(source.lockedBy && source.lockedBy !== consoleDeviceId),
+        result: source.result,
+      };
+    },
+    [
+      questionAnswerDrafts,
+      questionActionable,
+      handleQuestionAnswer,
+      handleInteractionCancel,
+    ],
+  );
+  const payloadQuestionBinding = useMemo<QuestionAnswerBinding | null>(
+    () =>
+      buildQuestionAnswerBinding(
+        matchedQuestionInteraction,
+        settlingMatchesView ? settlingInteraction : null,
+      ),
+    [
+      buildQuestionAnswerBinding,
+      matchedQuestionInteraction,
+      settlingMatchesView,
+      settlingInteraction,
+    ],
+  );
+  // A blocking question must stay reachable even when the LOG selection has
+  // already moved past it (WorkBuddy can record follow-up events behind the
+  // AskUserQuestion): find the newest open request still bound to this
+  // message, without changing the inspector's strict selection binding. The
+  // canvas alone uses this fallback so the Agent header can surface and
+  // answer the question that is actually holding the run open.
+  const liveQuestion = useMemo(() => {
+    if (!questionActionable) {
       return null;
     }
-    return {
-      questions: draft.request.questions,
-      drafts: questionAnswerDrafts,
-      onDraftChange: (question, text) =>
-        setQuestionAnswerDrafts((current) => ({
-          ...current,
-          [question]: text,
-        })),
-      onSend: (answers) => {
-        if (matchedQuestionInteraction) {
-          handleQuestionAnswer(matchedQuestionInteraction, answers);
-        }
-      },
-      onCancel: () => handleInteractionCancel(draft.request.requestId),
-      pending: Boolean(draft.pending),
-      readOnly:
-        !questionActionable ||
-        Boolean(draft.result) ||
-        Boolean(draft.lockedBy && draft.lockedBy !== consoleDeviceId),
-      result: draft.result,
-    };
+    for (let index = activeEvents.length - 1; index >= 0; index -= 1) {
+      const event = activeEvents[index];
+      if (
+        getTraceEventKey(event) !== "user.question" &&
+        !hasPlanContent(event.payload)
+      ) {
+        continue;
+      }
+      const match = matchQuestionInteraction(interactions.requests, event, {
+        promptRunEvents: activeEvents,
+        atomId: getAtomIdForEvent(event, platformId),
+        platformId,
+      });
+      if (match && !match.draft.result) {
+        return { event, match };
+      }
+    }
+    return null;
   }, [
-    matchedQuestionInteraction,
-    settlingMatchesView,
-    settlingInteraction,
-    questionAnswerDrafts,
+    activeEvents,
+    interactions.requests,
+    platformId,
     questionActionable,
-    handleQuestionAnswer,
-    handleInteractionCancel,
   ]);
+  const liveQuestionBinding = useMemo(
+    () => buildQuestionAnswerBinding(liveQuestion?.match ?? null, null),
+    [buildQuestionAnswerBinding, liveQuestion],
+  );
   // The single AGENT RECORD projection: one atom chain (the LOG's own
   // rows), one Agent view, one event index, one payload resolver and one
   // question binding. Gated on the payload view being the visible canvas — no
@@ -7162,8 +7214,9 @@ export default function App() {
       events: activeEvents,
       nodes: harnessFlow.nodes,
       questionAtomIds,
-      questionBinding: payloadQuestionBinding,
-      questionEventId: inspectedQuestionEvent?.id ?? null,
+      questionBinding: payloadQuestionBinding ?? liveQuestionBinding,
+      questionEventId:
+        inspectedQuestionEvent?.id ?? liveQuestion?.event.id ?? null,
       runningEventId: executingLive && pendingEvent ? pendingEvent.id : "",
       searchEvent: (eventId, needle) => {
         const event = eventById.get(eventId);

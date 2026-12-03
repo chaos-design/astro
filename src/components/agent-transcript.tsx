@@ -62,6 +62,7 @@ import {
   runStatusLabels,
   runTerminalReasonDescriptions,
 } from "@/lib/run-history-state";
+import { userQuestionSummary } from "@/lib/user-question-content";
 import {
   durationHeatClass,
   formatDurationMs,
@@ -1683,6 +1684,31 @@ function AgentTranscriptView({
     recordPinnedFollow,
   ]);
 
+  // The head chip carries the question text itself, not just a count: a
+  // reader who is deep in history still sees what the host is waiting for in
+  // real time. The step is the single source of that text — no second parse
+  // of the payload by the presentation layer.
+  const questionSummary = useMemo(() => {
+    const step = view.steps.find(
+      (candidate) =>
+        candidate.kind === "question" && candidate.eventId === questionEventId,
+    );
+    return step?.kind === "question"
+      ? userQuestionSummary(step.payload)
+      : "有提问等待回答";
+  }, [view.steps, questionEventId]);
+
+  // Unlike the one-shot reveal above, the chip is an explicit reader pick:
+  // select the live question through the same path a step card uses. The
+  // parent bumps the locate token, so the existing explicit-locate effect
+  // lands on the question and the strict inspector binding follows it — no
+  // second scroll rule and no chance of answering a different question.
+  const locateQuestion = useCallback(() => {
+    if (questionEventId) {
+      onSelectEvent(questionEventId);
+    }
+  }, [questionEventId, onSelectEvent]);
+
   const jumpToLatest = useCallback(() => {
     const container = scrollRef.current;
     if (!container) {
@@ -1791,6 +1817,24 @@ function AgentTranscriptView({
             live={live}
             state={runState}
           />
+        ) : null}
+        {/* The head is the one piece of the Agent view that stays put while
+            the chain scrolls. A live question therefore announces itself here
+            with its own text: a reader in collapsed history sees the question
+            immediately, and one click lands on its answer surface. */}
+        {questionIsLive ? (
+          <button
+            className="agent-transcript__question-chip"
+            onClick={locateQuestion}
+            title="定位到待回答的提问"
+            type="button"
+          >
+            <HelpCircle aria-hidden="true" />
+            <span className="agent-transcript__question-chip-label">待回答</span>
+            <span className="agent-transcript__question-chip-text">
+              {questionSummary}
+            </span>
+          </button>
         ) : null}
         <StatChip
           icon={<Lightbulb aria-hidden="true" className="agent-transcript__stat-icon" />}
