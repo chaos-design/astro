@@ -68,10 +68,11 @@ export function formatPerfDuration(milliseconds: number): string {
 
 /**
  * The AGENT RECORD parent message's accumulated execution clock. Unlike the
- * stepped history ladder above, this is a compound `DHMS` reading with no
- * punctuation between units: zero-valued units are omitted, days replace hours
- * from 24h up, and an all-zero span stays legible as `0s`. Examples: `43s`,
- * `1M1s`, `21H1M1s`, `1D1H1M1s`. This is the one definition for the header
+ * stepped history ladder above, this is a fixed-shape `DHMS` reading: hours,
+ * minutes and seconds are always printed padded to two digits, and a day tier
+ * (a single natural count, not padded) is prefixed only once the run reaches
+ * a full 24h. So `43s` reads `00H00M43s`, `21H01M01s` for under a day, and
+ * `1D01H01M01s` from 24h up. This is the one definition for the header
  * clock; the LOG badge and the performance panel keep their own ladders in
  * this same module.
  */
@@ -86,13 +87,16 @@ export function formatExecutionClock(milliseconds: number): string {
 }
 
 /**
- * The structured form of {@link formatExecutionClock}: one `{ value, unit }`
- * segment per non-zero unit, in `DHMS` order. `formatExecutionClock` is built
- * by joining these, so the two can never disagree. A component that wants to
- * style the digits and the units differently (numbers large, units small)
- * renders this instead of the flat string — the single source of truth for the
- * clock stays the same. An all-zero span yields one `0s` segment; an
- * unmeasurable span yields an empty array so the caller can fall back to `--`.
+ * The structured form of {@link formatExecutionClock}: a fixed set of
+ * `{ value, unit }` segments, always in `D H M s` order. The hour, minute and
+ * second tiers are printed even when zero (padded to two digits, `00H` /
+ * `00M` / `00s`) so the reading keeps a constant width while it ticks, and a
+ * day segment is only present once a full 24h has elapsed — its count is a
+ * single natural number, not padded. `formatExecutionClock` joins these, so
+ * the two can never disagree. A component that wants to style the digits and
+ * the units differently (numbers large, units small) renders this instead of
+ * the flat string — the single source of truth for the clock stays the same.
+ * An unmeasurable span yields an empty array so the caller falls back to `--`.
  */
 export function splitExecutionClock(milliseconds: number): {
   value: string;
@@ -106,20 +110,18 @@ export function splitExecutionClock(milliseconds: number): {
   const hours = Math.floor((totalSeconds % 86_400) / 3_600);
   const minutes = Math.floor((totalSeconds % 3_600) / 60);
   const seconds = totalSeconds % 60;
+  // Fixed-shape reading: H/M/S are always printed padded to two digits so the
+  // clock never reflows as it ticks up. A day tier is a single natural count
+  // (not padded) and is prefixed only once the run reaches a full 24h.
+  const pad2 = (value: number) => String(value).padStart(2, "0");
   const segments: { value: string; unit: string }[] = [];
   if (days > 0) {
     segments.push({ value: String(days), unit: "D" });
   }
-  if (hours > 0) {
-    segments.push({ value: String(hours), unit: "H" });
-  }
-  if (minutes > 0) {
-    segments.push({ value: String(minutes), unit: "M" });
-  }
-  if (seconds > 0) {
-    segments.push({ value: String(seconds), unit: "s" });
-  }
-  return segments.length > 0 ? segments : [{ value: "0", unit: "s" }];
+  segments.push({ value: pad2(hours), unit: "H" });
+  segments.push({ value: pad2(minutes), unit: "M" });
+  segments.push({ value: pad2(seconds), unit: "s" });
+  return segments;
 }
 
 /**

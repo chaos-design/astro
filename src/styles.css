@@ -6058,6 +6058,7 @@ pre,
   max-width: 100%;
   height: auto;
   border-radius: 6px;
+  cursor: zoom-in;
 }
 
 /* One zoom surface for every captured image. The scrim stays flat — the
@@ -7218,9 +7219,9 @@ pre,
 .payload-surface__atom-hover-card {
   /* Bounded width: a short atom should not shrink the card to a sliver, and a
      long KEY must not let it swallow the console. Grows with content between
-     the two caps. */
-  min-width: 220px;
-  max-width: min(420px, calc(100vw - 24px));
+     the two caps — kept compact so a hover glance does not blanket the rail. */
+  min-width: 200px;
+  max-width: min(340px, calc(100vw - 24px));
   /* A hover card must not blanket the console: it stays under a fixed cap,
      the long summary folds inside it, and the expanded text scrolls here. */
   max-height: min(360px, calc(100vh - 24px));

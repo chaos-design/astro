@@ -609,12 +609,16 @@ test("prompt runs without a recorded model show none", () => {
   assert.equal(extractRunModel([]), undefined);
 });
 
-test("formats run durations with second, minute, and hour precision", () => {
-  assert.equal(formatDuration(8_600), "9s");
-  assert.equal(formatDuration(125_000), "2m 5s");
-  assert.equal(formatDuration(3_725_000), "1h 2m 5s");
-  assert.equal(formatDuration(59_600), "1m 0s");
-  assert.equal(formatDuration(4_379_600), "1h 13m 0s");
+test("formats run durations with second, minute, hour, and day precision", () => {
+  // Sub-minute spans stay single-unit; from an hour up H/M/S are fixed-shape
+  // (always printed, two digits) and a day tier is prefixed only at 24h+.
+  assert.equal(formatDuration(8_600), "09s");
+  assert.equal(formatDuration(125_000), "02m 05s");
+  assert.equal(formatDuration(3_725_000), "01h 02m 05s");
+  assert.equal(formatDuration(59_600), "01m 00s");
+  assert.equal(formatDuration(4_379_600), "01h 13m 00s");
+  assert.equal(formatDuration(24 * 3_600_000), "1D 00h 00m 00s");
+  assert.equal(formatDuration(43 * 3_600_000 + 2 * 60_000 + 32_000), "1D 19h 02m 32s");
 });
 
 test("updates active and waiting session durations against the current time", () => {

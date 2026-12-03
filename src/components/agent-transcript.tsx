@@ -2071,8 +2071,6 @@ const StepCard = memo(function StepCard({
           >
             {header.meta}
           </span>
-          <span className="agent-step__code">{step.sequence}</span>
-          <span className="agent-step__turn">T{step.turn}</span>
         </button>
         <span className="agent-step__head-badges">
           <StepStatusBadge
@@ -2093,6 +2091,11 @@ const StepCard = memo(function StepCard({
               {step.subagent.name ? ` · ${step.subagent.name}` : ""}
             </span>
           ) : null}
+          {/* The sequence / turn is the card's anchor and always sits at the
+             row's far right, so it never jumps between a mid-row slot and the
+             edge depending on whether a duration badge is present. */}
+          <span className="agent-step__code">{step.sequence}</span>
+          <span className="agent-step__turn">T{step.turn}</span>
         </span>
       </div>
       <div className="agent-step__body">

@@ -67,8 +67,8 @@
   - 展示用时长只有三个格式器，都在 `src/lib/duration-label.ts`：
     `formatDurationMs`（每个量级一个主导单位，给 LOG / rail 徽标）、
     `formatPerfDuration`（`ms` → `s` → `01M01s` → `01H01M`，两位补零，给性能
-    面板）与 `formatExecutionClock`（父消息的无分隔 `D/H/M/s`，零单位省略，满 24h 用
-    天）；不得在组件里再拼第四套；
+    面板）与 `formatExecutionClock`（父消息的固定 `D/H/M/s`：`H/M/s` 恒补零到两位、
+    `D` 自然计数、满 24h 才出现）；不得在组件里再拼第四套；
   - 预览页「是否打开过」的状态只在 `plugin/trace-recorder.cjs`
     （`readPreviewState` / `markPreviewOpened`，持久化为 `ASTRO_HOME` 下的
     `preview-state.json`）：服务端在控制台页面接入 `/api/stream` 时打点，
@@ -216,8 +216,9 @@
     之后：读根级 display state（与 RUN HISTORY 行同源，Prompt 起算、
     超时封顶），消息执行中由根级 1s `now` tick 推进、结束停在记录的
     总时长。该头部计时的是**这一条**消息，故用唯一的父消息格式器
-    `formatExecutionClock`（`src/lib/duration-label.ts`，如 `43s`、`1M1s`、
-    `21H1M1s`、`1D1H1M1s`，单位间无冒号、零单位省略、满 24h 用天），而非通用的
+    `formatExecutionClock`（`src/lib/duration-label.ts`，固定 `H/M/s` 各补零到两位、
+    满 24h 才加一位自然计数 `D`，如 `00H00M43s`、`01H01M01s`、`21H01M01s`、
+    `1D01H01M01s`；单位间无冒号，计时推进时宽度恒定不跳动），而非通用的
     `formatDuration`（运行时间 / 陈旧提示）或 LOG 行 / rail 徽标共用的阶梯
     `formatDurationMs`；头部另显示本轮
     跨的轮次数与折叠事件数（`view.stats.turns` / `view.stats.events`）；

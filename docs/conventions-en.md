@@ -83,7 +83,8 @@
     tier, for LOG / rail badges), `formatPerfDuration`
     (`ms` → `s` → `01M01s` → `01H01M`, two digits, for the performance
     panel) and `formatExecutionClock` (the AGENT RECORD parent message's
-    separator-free `DHMS`, zero units omitted, days from 24h up). Never inline a fourth;
+    fixed-shape `DHMS`: H/M/S always two digits, a natural-count `D` from 24h up).
+    Never inline a fourth;
   - the preview page's opened state lives only in `plugin/trace-recorder.cjs`
     (`readPreviewState` / `markPreviewOpened`, persisted as
     `preview-state.json` in `ASTRO_HOME`): the service marks it when a console
@@ -306,8 +307,9 @@
     timeout-capped), advances on the root's secondly `now` tick while the
     message executes, and settles on the recorded total once it ends. The
     header times *this one* message, so it reads the one parent-message
-    formatter `formatExecutionClock` in `src/lib/duration-label.ts` (`43s`,
-    `1M1s`, `21H1M1s`, `1D1H1M1s` — no separators, zero units omitted, days from 24h up)
+    formatter `formatExecutionClock` in `src/lib/duration-label.ts` (`00H00M43s`,
+    `01H01M01s`, `21H01M01s`, `1D01H01M01s` — no separators, H/M/S always two
+    digits, a natural-count day tier from 24h up)
     rather than the general `formatDuration` (uptime / stale rows) or the
     stepped history ladder `formatDurationMs` that the LOG row badge and the
     rail badge share; the header also

@@ -435,18 +435,24 @@ export function formatDuration(milliseconds: number) {
     return "--";
   }
   const totalSeconds = Math.max(0, Math.round(milliseconds / 1000));
+  const pad2 = (value: number) => String(value).padStart(2, "0");
   if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
+    return `${pad2(totalSeconds)}s`;
   }
   const seconds = totalSeconds % 60;
   const totalMinutes = Math.floor(totalSeconds / 60);
   if (totalMinutes < 60) {
-    const minutes = totalMinutes;
-    return `${minutes}m ${seconds}s`;
+    return `${pad2(totalMinutes)}m ${pad2(seconds)}s`;
   }
-  const hours = Math.floor(totalMinutes / 60);
+  // From an hour up the reading is fixed-shape: H / M / S are always printed,
+  // each padded to two digits so a ticking value never reflows. Once a run
+  // reaches a full 24h a day tier is prefixed — its count is a single natural
+  // digit (never padded), so `43h 02m 32s` reads `1D 19h 02m 32s`.
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
   const minutes = totalMinutes % 60;
-  return `${hours}h ${minutes}m ${seconds}s`;
+  const hms = `${pad2(hours)}h ${pad2(minutes)}m ${pad2(seconds)}s`;
+  return days > 0 ? `${days}D ${hms}` : hms;
 }
 
 type SessionDisplayStateSource = {

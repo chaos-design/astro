@@ -136,7 +136,8 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `src/lib/duration-label.ts`: `formatDurationMs` (one dominant unit per tier,
   for LOG / rail badges), `formatPerfDuration` (ms → s → `01M01s` → `01H01M`,
   two digits, for the performance panel) and `formatExecutionClock` (the AGENT
-  RECORD parent message's separator-free `DHMS`, zero units omitted, days from 24h up).
+  RECORD parent message's fixed-shape `DHMS`: H/M/S always two digits, a
+  natural-count `D` from 24h up).
   Do not inline a fourth.
   Page frame rate is sampled only in `src/lib/perf-metrics.ts`
   (`startPageFpsSampler`, one 1s window, paused while the document is hidden);
@@ -1249,8 +1250,9 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   timeout-capped), the root's secondly `now` tick advances it while the
   message executes, and an ended message settles on its recorded total. The
   header times *this one* message, so it reads the one parent-message formatter
-  `formatExecutionClock` (`src/lib/duration-label.ts`) — `43s`, `1M1s`,
-  `21H1M1s`, `1D1H1M1s`, no separators, zero units omitted and days from 24h up — rather than
+  `formatExecutionClock` (`src/lib/duration-label.ts`) — `00H00M43s`,
+  `01H01M01s`, `21H01M01s`, `1D01H01M01s`, no separators, H/M/S always two
+  digits and a natural-count day tier from 24h up — rather than
   the general `formatDuration` used by uptime / stale rows or the stepped
   history ladder `formatDurationMs` shared by the LOG row badge and the rail
   badge. The header also
