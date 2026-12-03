@@ -2163,8 +2163,12 @@ function ThinkingBody({ step }: { step: ThinkingStep }) {
   // Step bodies are always shown in full — a captured result is the reason the
   // reader opened this chain. Only the related-fields inventory folds long
   // values, each on its own row. Inline image resources render as images.
+  // Thinking is the model's own reasoning prose, not a captured code result:
+  // skip language inference so a quoted CSS selector or command inside the
+  // reasoning does not fence the whole card into a monospace code block. The
+  // document's own fenced code still highlights inside it.
   const source = useMemo(
-    () => markdownWithEmbeddedImages(contentToMarkdown(step.text)),
+    () => markdownWithEmbeddedImages(contentToMarkdown(step.text, null, null, true)),
     [step.text],
   );
   return <MarkdownView source={source} />;

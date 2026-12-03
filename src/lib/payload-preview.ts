@@ -916,6 +916,7 @@ export function contentToMarkdown(
   content: string,
   filePath?: string | null,
   forcedLanguage?: string | null,
+  proseOnly = false,
 ): string {
   // Clean before *any* format decision: an ANSI prefix would otherwise hide
   // JSON / diff self-identification and drop the text into the unstyled branch.
@@ -929,6 +930,16 @@ export function contentToMarkdown(
     // keeps them styled and prevents replacement characters from mangling a
     // heading or list. Nothing is truncated or rewritten.
     return fenceCode(text, null);
+  }
+  // Model-authored reasoning is a Markdown document that merely *quotes* a
+  // line of code (a CSS selector, a command) inside its prose. Language
+  // inference exists to catch a captured *result* that is code in an unnamed
+  // field; applying it to the model's own thinking re-fences the whole reading
+  // into one monospace wall (a `css` badge over a paragraph of reasoning).
+  // `proseOnly` skips inference so the body renders as the document it is and
+  // any code the model already fenced with ``` still highlights inside it.
+  if (proseOnly) {
+    return text;
   }
   // A Read result's numbered dump is a file, not a prose paragraph. The path
   // is the host's own language statement; fall back to the stripped source

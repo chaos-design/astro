@@ -1016,15 +1016,20 @@ function ServiceStatus({
   };
   // The uptime reads as a clock, but a suspended tab has nothing to advance:
   // the value is recomputed from `fetchedAt` the moment the console resumes.
+  // A spent sync budget is the same kind of stop — the clock must hold at the
+  // frozen value instead of ticking on, so the interval runs only while the
+  // tab is visible AND the stream has not been stopped by the cap. It restarts
+  // on a service restart / fresh load, which lift `syncPaused` again.
   const { suspended } = usePageVisibility();
+  const clockFrozen = suspended || syncPaused;
   useEffect(() => {
-    if (suspended) {
+    if (clockFrozen) {
       return undefined;
     }
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
-  }, [suspended]);
+  }, [clockFrozen]);
 
   const rawUptime = service
     ? Math.max(0, service.uptimeMs + (now - service.fetchedAt))
