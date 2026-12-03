@@ -6061,6 +6061,53 @@ pre,
   cursor: zoom-in;
 }
 
+/* Mermaid fences arrive as escaped source placeholders and are replaced by
+   an inline SVG after mount. The placeholder reads as source while rendering
+   (or if Mermaid rejects the definition), so a diagram never leaves a blank
+   hole in a captured answer. */
+.markdown-preview pre.md-mermaid {
+  margin: 4px 0 18px;
+  padding: 14px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+  color: var(--muted-soft);
+  white-space: pre-wrap;
+}
+
+.markdown-preview .mermaid-diagram {
+  margin: 4px 0 18px;
+  padding: 14px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+  text-align: center;
+}
+
+.markdown-preview .mermaid-diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.markdown-preview .mermaid-diagram.md-mermaid--error {
+  border-color: color-mix(in srgb, var(--amber) 48%, var(--line));
+  color: var(--amber);
+}
+
+.markdown-preview .md-mermaid--error pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
 /* One zoom surface for every captured image. The scrim stays flat — the
    canvas repaints continuously while a run streams, and a backdrop blur here
    would charge that cost on every frame. */

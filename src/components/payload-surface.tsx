@@ -27,6 +27,7 @@ import {
 } from "react";
 import { AgentTranscript } from "@/components/agent-transcript";
 import { JsonViewer } from "@/components/json-viewer";
+import { useMermaidHtml } from "@/components/mermaid-html";
 import { PairLinkMarker } from "@/components/pair-link-marker";
 import { PlatformIcon } from "@/components/platform-icon";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
@@ -709,9 +710,10 @@ export function PayloadSurface({
   // rewrite recreated the children — a reader's horizontal scroll inside a
   // wide code block, or a fenced block's badge row, snapped back to 0 about
   // once a second. Memoizing on the string lets React skip identical markup.
+  const renderedHtml = useMermaidHtml(preview.contentHtml);
   const previewHtml = useMemo(
-    () => ({ __html: preview.contentHtml }),
-    [preview.contentHtml],
+    () => ({ __html: renderedHtml }),
+    [renderedHtml],
   );
   // While following, keep the selected row in view: a live batch selects the
   // newest event, which sits at (or near) the top of this newest-first list,

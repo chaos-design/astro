@@ -75,9 +75,12 @@ test("the payload view switches preview by atom type", () => {
   // The `{ __html }` wrapper is memoized on the string: React compares the
   // wrapper object by identity, and an inline literal re-set identical
   // markup on every app tick — recreating the children and resetting any
-  // horizontal scroll inside a wide code block about once a second.
+  // horizontal scroll inside a wide code block about once a second. Mermaid
+  // resolves its placeholders into the same string before that memo, so the
+  // diagram never re-renders on the tick either.
   assert.match(surface, /dangerouslySetInnerHTML=\{previewHtml\}/);
-  assert.match(surface, /\(\) => \(\{ __html: preview\.contentHtml \}\)/);
+  assert.match(surface, /useMermaidHtml\(preview\.contentHtml\)/);
+  assert.match(surface, /\(\) => \(\{ __html: renderedHtml \}\)/);
 });
 
 test("the preview splits the atom's content from its related data", () => {
