@@ -989,7 +989,16 @@ export function contentToMarkdown(
       // A JSDoc block's `* ` lines are document evidence even though the
       // declaration below it has code punctuation; without a captured path
       // there is no host statement that this is a source file.
-      !(/^\s*\/\*\*/m.test(text) && /^\s*\*\s/m.test(text));
+      !(/^\s*\/\*\*/m.test(text) && /^\s*\*\s/m.test(text)) &&
+      // A text that already fences its own code or diagram (```) is a
+      // Markdown document, not an unnamed code field: an agent reply that
+      // sketches one `const …;` line beside a table and a ```mermaid block
+      // must keep that diagram renderable. Without this, the sketch's
+      // punctuation fired codeWins and the whole document fenced into a
+      // single language block, escaping the inner ``` fences so the mermaid
+      // diagram never rendered. A genuine source file never carries ``` —
+      // it is the one case that must still fence.
+      !text.includes("```");
     // `#` heads a Markdown heading everywhere; in shell / Python it is a
     // comment, so there it must not count as document evidence.
     const allowHashHeading = language !== "bash" && language !== "python";
