@@ -8365,10 +8365,10 @@ pre,
 .agent-transcript__progress-tick::after {
   content: "";
   position: absolute;
-  top: 3px;
+  top: 3.5px;
   left: 50%;
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   border-radius: 999px;
   background: var(--progress-dot);
   transform: translateX(-50%);
@@ -8378,25 +8378,25 @@ pre,
 /* Turns the reader has already passed sit on the coloured fill, so they get a
    brighter, ringed dot — otherwise the bar swallows the marker. */
 .agent-transcript__progress-tick.is-passed::after {
-  top: 2.5px;
-  width: 6px;
-  height: 6px;
+  top: 3px;
+  width: 5px;
+  height: 5px;
   /* Passed turns read as completed: the app's success green, ringed against
      the bar so a marker never disappears into the teal → violet fill. */
   background: var(--green);
-  box-shadow: 0 0 0 2px var(--progress-dot-ring);
+  box-shadow: 0 0 0 1.5px var(--progress-dot-ring);
 }
 
 /* The turn the reader's position has just reached breathes: a soft pulse
    that marks "you are here" without stealing focus from the list. */
 .agent-transcript__progress-tick.is-active::after {
-  top: 2px;
-  width: 7px;
-  height: 7px;
+  top: 2.5px;
+  width: 6px;
+  height: 6px;
   /* The turn being executed reads as in progress: the deeper blue keeps the
      dot legible on the pale end of the teal → violet fill. */
   background: var(--blue-deep);
-  box-shadow: 0 0 0 2px var(--progress-dot-ring);
+  box-shadow: 0 0 0 1.5px var(--progress-dot-ring);
   animation: agent-progress-breathe 1.6s ease-in-out infinite;
 }
 
@@ -8407,7 +8407,7 @@ pre,
     opacity: 1;
   }
   50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue-deep) 12%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue-deep) 12%, transparent);
     opacity: 0.72;
   }
 }
