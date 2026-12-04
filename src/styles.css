@@ -6798,6 +6798,32 @@ pre,
   font-size: 0.625rem;
 }
 
+/* An expanded list grows to fit its rows but scrolls past a capped height
+   instead of pushing the pane off the page: the fold reveals the rest of a
+   long captured blob, not a wall that swallows the whole reading surface. */
+.payload-surface__field-list ul.is-scrollable {
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-bright) transparent;
+  padding-right: 6px;
+}
+
+.payload-surface__field-list ul.is-scrollable::-webkit-scrollbar {
+  width: 6px;
+}
+
+.payload-surface__field-list ul.is-scrollable::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: var(--line-bright);
+}
+
+/* A folded list ends in its 展开 control, which sits flush against the last
+   row instead of floating in the gap a full-width value used to leave. */
+.payload-surface__field-list dd {
+  align-content: start;
+}
+
 /* A long value folds to its first 200 characters with its own 展开 control;
    the short fields around it are never hidden by a pane-wide fold. */
 .payload-surface__field-text.is-folded {

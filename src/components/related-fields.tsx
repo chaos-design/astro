@@ -10,6 +10,51 @@ import {
 } from "@/lib/payload-preview";
 import { findDataImages, replaceDataImages } from "@/lib/embedded-image";
 
+/** A scalar-array value longer than this folds behind a 展开 control. */
+const LIST_COLLAPSE_AT = 5;
+
+/**
+ * A scalar-array value shown one item per line. Such a value is often a long
+ * captured blob (a `tool_response` file list, a multi-line match dump) that,
+ * rendered in full, pushes the pane down and leaves a large empty band under
+ * it. It therefore folds to its first few rows: the 展开 control reveals the
+ * rest, which then grows to fit its content but scrolls past a capped height
+ * instead of running off the pane. Short lists (at most the threshold) render
+ * in full with no control, so the fold never hides a small value.
+ */
+function RelatedItemList({ items }: { items: readonly string[] }) {
+  const collapsible = items.length > LIST_COLLAPSE_AT;
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded || !collapsible ? items : items.slice(0, LIST_COLLAPSE_AT);
+  return (
+    <>
+      <ul className={cn(expanded && collapsible && "is-scrollable")}>
+        {shown.map((item, index) => (
+          <li key={index} title={item}>
+            {item || "—"}
+          </li>
+        ))}
+      </ul>
+      {collapsible ? (
+        <button
+          aria-expanded={expanded}
+          className="payload-surface__field-more"
+          onClick={() => setExpanded((current) => !current)}
+          title={expanded ? "收起列表" : `展开全部 ${items.length} 项`}
+          type="button"
+        >
+          {expanded ? "收起" : `展开 ${items.length} 项`}
+          {expanded ? (
+            <ChevronUp aria-hidden="true" />
+          ) : (
+            <ChevronDown aria-hidden="true" />
+          )}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * One related-data value. Long values fold behind their own control so a
  * single captured path or blob cannot force the whole pane to be expanded —
@@ -137,13 +182,7 @@ export const RelatedFields = memo(function RelatedFields({
             </dt>
             {field.groupHeader ? null : field.items ? (
               <dd className="payload-surface__field-list">
-                <ul>
-                  {field.items.map((item, index) => (
-                    <li key={index} title={item}>
-                      {item || "—"}
-                    </li>
-                  ))}
-                </ul>
+                <RelatedItemList items={field.items} />
               </dd>
             ) : (
               <dd>
