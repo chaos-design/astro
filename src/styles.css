@@ -6818,11 +6818,6 @@ pre,
   background: var(--line-bright);
 }
 
-/* A folded list ends in its 展开 control, which sits flush against the last
-   row instead of floating in the gap a full-width value used to leave. */
-.payload-surface__field-list dd {
-  align-content: start;
-}
 
 /* A long value folds to its first 200 characters with its own 展开 control;
    the short fields around it are never hidden by a pane-wide fold. */
