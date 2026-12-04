@@ -1253,7 +1253,17 @@ export function PayloadSurface({
                     following && "is-armed",
                   )}
                   disabled={!followAvailable}
-                  onClick={() => onFollowingChange(!following)}
+                  onClick={() => {
+                    onFollowingChange(!following);
+                    // 在 Agent 子视图下，从关到开 Live 时把读者带回当前 live
+                    // 子消息：arm 会让 app 把选中事件切到最新一条，bump locate
+                    // token 让 Agent 转录显式定位到那个子消息。不这样做的话
+                    // Live 只静默改选中，读历史的人留在原地——点了 Live 却没
+                    // 跳过去。disarm（开→关）是"钉住当前"，不需要跳转。
+                    if (viewMode === "agent" && !following) {
+                      setAgentLocateRequest((value) => value + 1);
+                    }
+                  }}
                   title={
                     following
                       ? "正在实时跟随执行中的消息，点击暂停跟随"
