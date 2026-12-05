@@ -155,12 +155,14 @@ test("prepared previews are cached per row and scoped by the document", () => {
 
 test("the payload view offers Agent, Preview and the raw JSON Code view", () => {
   assert.match(surface, /<JsonViewer value=\{activePayload\} \/>/);
-  assert.match(surface, /Code2/);
-  assert.match(surface, /ToggleGroup/);
+  // The Agent / Preview / Code switch is lifted into the canvas toolbar so it
+  // sits in the one top header; the surface still consumes the controlled mode.
+  assert.match(app, /Code2/);
+  assert.match(app, /ToggleGroup/);
   assert.match(surface, /viewMode/);
-  assert.match(surface, /value="agent"/);
-  assert.match(surface, /value="preview"/);
-  assert.match(surface, /value="code"/);
+  assert.match(app, /value="agent"/);
+  assert.match(app, /value="preview"/);
+  assert.match(app, /value="code"/);
   // Agent is the default and shares the rail's selection; Preview and Code
   // remain one click away. The view state is controlled by the app — the one
   // source every entry point shares — never a component-local copy.
@@ -1042,9 +1044,10 @@ test("a shrinking step chain clears the pending new-message count", () => {
  * Agent head no longer carries a brand or a version chip.
  */
 test("the agent identity lives in the header as an icon and a name only", () => {
-  assert.match(surface, /payload-surface__agent-name/);
-  assert.match(surface, /<PlatformIcon platform=\{platform\} width=\{20\}/);
-  assert.match(surface, /getAtomPlatformConfig\(platform\)\.label/);
+  // Lifted into the canvas toolbar: one badge, icon + name, no version chip.
+  assert.match(app, /payload-surface__agent-name/);
+  assert.match(app, /<PlatformIcon/);
+  assert.match(app, /getAtomPlatformConfig\(platformId\)\.label/);
   assert.doesNotMatch(surface, /agentVersion/);
   assert.doesNotMatch(agentTranscript, /agentVersion|agent-transcript__version|agent-transcript__brand/);
   assert.doesNotMatch(app, /overlayAgentVersion/);
@@ -1126,27 +1129,26 @@ test("Preview/Code switch commits the reading-line atom as the inspected one", (
 /** The header's left block is the agent identity itself (icon + name) with an
  * sr-only title; the duplicate right-side badge is gone. */
 test("the header leads with the agent identity and no longer repeats it on the right", () => {
-  assert.match(surface, /<span className="payload-surface__agent">/);
-  // The section names itself for assistive tech; the eyebrow lives in the
-  // canvas toolbar, so the head has no second title to keep in step.
+  // The agent badge now lives in the canvas toolbar (one copy, no duplicate
+  // on the reading surface); the stepper alone stays beside the chain.
+  assert.match(app, /<span className="payload-surface__agent">/);
   assert.match(surface, /<section aria-label=\{label\} className="payload-surface">/);
-  // Only one agent badge now, nested in the identity column.
-  const badgeCount = (surface.match(/className="payload-surface__agent">/g) ?? []).length;
+  const badgeCount = (app.match(/className="payload-surface__agent">/g) ?? []).length;
   assert.equal(badgeCount, 1);
   assert.match(stylesForOverlay, /\.payload-surface__agent \{\s*\n\s*display: inline-flex/);
 });
 
-/** The message stepper is part of the agent identity row, not a second badge
- * on the header's far right: the view switch stays centered between the two
- * columns and the stepper sits immediately after the agent's name. */
-test("the message stepper sits beside the agent name", () => {
+/** The message stepper stays in the reading surface's head, beside the chain
+ * it navigates; the agent badge and view switch moved up into the canvas
+ * toolbar, so the head collapses to just the stepper for multi-message runs. */
+test("the message stepper sits in the reading surface head", () => {
   const copy = surface.slice(
     surface.indexOf('<span className="payload-surface__identity">'),
     surface.indexOf("</header>"),
   );
-  const badge = copy.indexOf("payload-surface__agent-name");
   const stepper = copy.indexOf("<MessageStepper {...messageStepper} />");
-  assert.ok(badge >= 0 && stepper > badge, "stepper follows the agent name");
+  assert.ok(stepper >= 0, "stepper is the head's only control");
+  assert.doesNotMatch(copy, /payload-surface__agent-name/);
   assert.match(copy, /<span className="payload-surface__identity">/);
   assert.match(stylesForOverlay, /\.payload-surface__identity \{[\s\S]*?display: flex/);
   const stepperCss = stylesForOverlay.slice(

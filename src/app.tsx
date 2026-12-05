@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bot,
   Braces,
   Boxes,
   CheckCircle2,
@@ -11,8 +12,10 @@ import {
   CircleStop,
   CircleX,
   Clock3,
+  Code2,
   CornerUpRight,
   Download,
+  Eye,
   File,
   FileInput,
   Focus,
@@ -80,6 +83,7 @@ import { MarkdownView } from "./components/markdown-view";
 import { RepositoryLink } from "./components/repo-link";
 import { RuntimeCanvas } from "./components/runtime-canvas";
 import { SettingsDialog } from "./components/settings-dialog";
+import { PlatformIcon } from "@/components/platform-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -114,6 +118,10 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@/components/ui/toggle-group";
 import {
   Tooltip,
   TooltipContent,
@@ -8343,6 +8351,50 @@ export default function App() {
                     : "Live execution")}
               </strong>
             </div>
+            {/* The producing agent and the Agent / Preview / Code reading live
+                in this top toolbar, not in a second header inside the record.
+                The summary above stays flex-1 so the right-hand actions keep
+                their place; this group only takes the width its content needs. */}
+            {payloadView ? (
+              <div className="toolbar-payload-head">
+                <span className="payload-surface__agent">
+                  <PlatformIcon
+                    platform={platformId}
+                    width={20}
+                    height={20}
+                  />
+                  <span className="payload-surface__agent-name">
+                    {getAtomPlatformConfig(platformId).label}
+                  </span>
+                </span>
+                <ToggleGroup
+                  aria-label="Payload view"
+                  className="prompt-input__mode"
+                  onValueChange={(value) => {
+                    if (value) {
+                      setPayloadViewMode(value as PayloadViewMode);
+                    }
+                  }}
+                  spacing={0}
+                  type="single"
+                  value={payloadViewMode}
+                  variant="outline"
+                >
+                  <ToggleGroupItem aria-label="Agent data view" value="agent">
+                    <Bot data-icon="inline-start" />
+                    Agent
+                  </ToggleGroupItem>
+                  <ToggleGroupItem aria-label="Preview as markdown" value="preview">
+                    <Eye data-icon="inline-start" />
+                    Preview
+                  </ToggleGroupItem>
+                  <ToggleGroupItem aria-label="View raw code" value="code">
+                    <Code2 data-icon="inline-start" />
+                    Code
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+            ) : null}
             <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
               {/* The picker shows the agent name and a chevron, so "切换智能体平台"
                   was a hover card that only restated the control. */}

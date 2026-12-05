@@ -1,12 +1,9 @@
 import {
-  Bot,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Code2,
   Crosshair,
-  Eye,
   Radio,
   Search,
   X,
@@ -29,13 +26,8 @@ import { AgentTranscript } from "@/components/agent-transcript";
 import { JsonViewer } from "@/components/json-viewer";
 import { useMermaidHtml } from "@/components/mermaid-html";
 import { PairLinkMarker } from "@/components/pair-link-marker";
-import { PlatformIcon } from "@/components/platform-icon";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
 import { cn } from "@/lib/utils";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@/components/ui/toggle-group";
 import {
   InputGroup,
   InputGroupAddon,
@@ -49,7 +41,6 @@ import type {
   PayloadDocument,
   PayloadScope,
 } from "@/lib/payload-document";
-import { getAtomPlatformConfig } from "@/config/atom-platforms";
 import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
 import { renderMarkdownPreview } from "@/lib/markdown-preview";
 import {
@@ -468,7 +459,6 @@ export function PayloadSurface({
   locateRequest = 0,
 }: PayloadSurfaceProps) {
   const {
-    platform,
     atoms,
     agentView,
     questionBinding,
@@ -478,7 +468,6 @@ export function PayloadSurface({
     resolvePayload,
     variantForAtom,
   } = document;
-  const setViewMode = onViewModeChange;
   // The Agent view reports the event at its reading line. The rail marks that
   // atom (and scrolls it into view) so a reader can see which captured atom
   // produced the card they are on — the two panes stay in step while reading.
@@ -1156,43 +1145,17 @@ export function PayloadSurface({
   // the canvas toolbar keeps the app chrome around it.
   return (
     <section aria-label={label} className="payload-surface">
-      <header className="payload-surface__head">
-        <span className="payload-surface__identity">
-          <span className="payload-surface__agent">
-            <PlatformIcon platform={platform} width={20} height={20} />
-            <span className="payload-surface__agent-name">
-              {getAtomPlatformConfig(platform).label}
-            </span>
+      {/* The agent badge and Agent / Preview / Code switch now live in the
+          canvas toolbar above. Only the ‹ n/N › message stepper stays here,
+          beside the chain it navigates, so the head collapses when there is
+          a single message. */}
+      {messageStepper ? (
+        <header className="payload-surface__head">
+          <span className="payload-surface__identity">
+            <MessageStepper {...messageStepper} />
           </span>
-          {messageStepper ? <MessageStepper {...messageStepper} /> : null}
-        </span>
-        <ToggleGroup
-          aria-label="Payload view"
-          className="prompt-input__mode"
-          onValueChange={(value) => {
-            if (value) {
-              setViewMode(value as PayloadViewMode);
-            }
-          }}
-          spacing={0}
-          type="single"
-          value={viewMode}
-          variant="outline"
-        >
-          <ToggleGroupItem aria-label="Agent data view" value="agent">
-            <Bot data-icon="inline-start" />
-            Agent
-          </ToggleGroupItem>
-          <ToggleGroupItem aria-label="Preview as markdown" value="preview">
-            <Eye data-icon="inline-start" />
-            Preview
-          </ToggleGroupItem>
-          <ToggleGroupItem aria-label="View raw code" value="code">
-            <Code2 data-icon="inline-start" />
-            Code
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </header>
+        </header>
+      ) : null}
       <div className="payload-surface__main">
         <nav aria-label="运行的消息链路" className="payload-surface__rail">
             <header className="payload-surface__rail-head">
