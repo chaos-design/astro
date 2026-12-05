@@ -3457,6 +3457,12 @@ pre,
   color: var(--status-waiting);
 }
 
+/* A timed-out run is a warning, not a failure: it stopped because the display
+   budget elapsed, which deserves a second look but not the red of an error. */
+.status-warning {
+  color: var(--status-waiting);
+}
+
 .status-terminated {
   color: var(--status-failed);
 }
@@ -3824,16 +3830,24 @@ pre,
   background: var(--panel);
 }
 
-/* The Agent badge and the Agent / Preview / Code reading live in this top
-   toolbar. The summary keeps flex-1 so the right-hand actions stay pinned to
-   the right edge; this group takes only the width its two controls need and
-   never pushes the existing buttons out of place. */
+/* The Agent badge, message stepper and Agent / Preview / Code reading sit in
+   the dead centre of this top toolbar. Absolutely positioned so the summary
+   on the left and the actions on the right keep their own flow — neither side
+   shifts when this group appears or changes width. */
+.canvas-toolbar:has(.toolbar-payload-head) {
+  position: relative;
+}
+
 .toolbar-payload-head {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  transform: translate(-50%, -50%);
 }
 
 .toolbar-summary strong {
@@ -6744,6 +6758,9 @@ pre,
      height comes from its content plus a 5px inset, so a single value lands
      at ~26px while a wrapped one still breathes. */
   padding: 5px 8px;
+  /* Height comes from the key and value lines only: a short scalar must not
+     inherit spare height from the grid row or a sibling's taller value. */
+  align-content: start;
   border-bottom: 1px solid var(--line);
   border-radius: 5px;
   font-size: var(--text-meta);
@@ -6776,6 +6793,9 @@ pre,
   min-width: 0;
   flex-direction: column;
   align-items: flex-start;
+  /* Shrink to the value's own lines; never stretch a short value to the row's
+     full height (that left a blank band under ids and other one-line values). */
+  align-self: start;
   gap: 3px;
   margin: 0;
   overflow-wrap: anywhere;

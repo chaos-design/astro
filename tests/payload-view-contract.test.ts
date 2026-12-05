@@ -31,6 +31,10 @@ const embeddedImage = readFileSync(
   "utf8",
 );
 const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
+const stepperComponent = readFileSync(
+  new URL("../src/components/message-stepper.tsx", import.meta.url),
+  "utf8",
+);
 const traceModel = readFileSync(
   new URL("../src/lib/trace-model.ts", import.meta.url),
   "utf8",
@@ -1138,19 +1142,18 @@ test("the header leads with the agent identity and no longer repeats it on the r
   assert.match(stylesForOverlay, /\.payload-surface__agent \{\s*\n\s*display: inline-flex/);
 });
 
-/** The message stepper stays in the reading surface's head, beside the chain
- * it navigates; the agent badge and view switch moved up into the canvas
- * toolbar, so the head collapses to just the stepper for multi-message runs. */
-test("the message stepper sits in the reading surface head", () => {
-  const copy = surface.slice(
-    surface.indexOf('<span className="payload-surface__identity">'),
-    surface.indexOf("</header>"),
-  );
-  const stepper = copy.indexOf("<MessageStepper {...messageStepper} />");
-  assert.ok(stepper >= 0, "stepper is the head's only control");
-  assert.doesNotMatch(copy, /payload-surface__agent-name/);
-  assert.match(copy, /<span className="payload-surface__identity">/);
-  assert.match(stylesForOverlay, /\.payload-surface__identity \{[\s\S]*?display: flex/);
+/** The message stepper follows the agent name in the one canvas toolbar: an
+ * independent component mounted right after the badge, before the view switch.
+ * The reading surface no longer carries a second header. */
+test("the message stepper follows the agent name in the canvas toolbar", () => {
+  const copy = app.slice(app.indexOf('className="toolbar-payload-head"'));
+  const badge = copy.indexOf("payload-surface__agent-name");
+  const stepper = copy.indexOf("<MessageStepper");
+  const toggle = copy.indexOf("<ToggleGroup");
+  assert.ok(badge >= 0 && stepper > badge && toggle > stepper,
+    "badge → stepper → view switch in the one header");
+  assert.doesNotMatch(surface, /payload-surface__identity/);
+  assert.match(stepperComponent, /export function MessageStepper/);
   const stepperCss = stylesForOverlay.slice(
     stylesForOverlay.indexOf(".run-stepper {"),
     stylesForOverlay.indexOf(".run-stepper__button {"),

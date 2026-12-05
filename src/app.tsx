@@ -80,6 +80,7 @@ import { InteractionPanel } from "./components/interaction-panel";
 import { PairLinkMarker } from "./components/pair-link-marker";
 import { PayloadSurface, preparePreview } from "./components/payload-surface";
 import { MarkdownView } from "./components/markdown-view";
+import { MessageStepper } from "./components/message-stepper";
 import { RepositoryLink } from "./components/repo-link";
 import { RuntimeCanvas } from "./components/runtime-canvas";
 import { SettingsDialog } from "./components/settings-dialog";
@@ -336,6 +337,7 @@ import {
   getRunHistoryDisplayStatus,
   getRunHistoryParentDuration,
   getRunHistoryTerminalInfo,
+  getRunStatusTone,
   isLiveRunStatus,
   isSparseRunHistoryList,
   isUserQuestionWaitingRun,
@@ -817,23 +819,50 @@ function IconAction({
   );
 }
 
-function StatusIcon({ status }: { status: string }) {
-  if (status === "failed") {
+/**
+ * The row's status icon follows the *outcome*, not the raw status word: a
+ * terminated run that ended normally (host closed the session) reads as a
+ * success, a timeout as a warning, and aborted / interrupted / error as a
+ * failure. `getRunStatusTone` owns that classification; this only picks glyphs.
+ */
+function StatusIcon({
+  status,
+  tone,
+}: {
+  status?: string;
+  tone?: string;
+}) {
+  // A tone is the reason-aware outcome; when absent, derive one from the raw
+  // status so simple callers (the history filter chips) keep their old glyph.
+  const effective =
+    tone ??
+    (status === "active"
+      ? "running"
+      : status === "waiting"
+        ? "waiting"
+        : status === "failed"
+          ? "abnormal"
+          : status === "terminated"
+            ? "idle"
+            : status === "complete"
+              ? "normal"
+              : "idle");
+  if (effective === "abnormal") {
     return <CircleX className="status-failure" aria-hidden="true" />;
   }
-  if (status === "active") {
+  if (effective === "running") {
     return <Activity className="status-running" aria-hidden="true" />;
   }
-  if (status === "waiting") {
+  if (effective === "waiting") {
     return <Clock3 className="status-waiting" aria-hidden="true" />;
   }
-  if (status === "terminated") {
-    return <CircleStop className="status-terminated" aria-hidden="true" />;
+  if (effective === "warning") {
+    return <TriangleAlert className="status-warning" aria-hidden="true" />;
   }
-  if (status === "complete") {
+  if (effective === "normal") {
     return <CheckCircle2 className="status-success" aria-hidden="true" />;
   }
-  return <Clock3 aria-hidden="true" />;
+  return <CircleStop className="status-terminated" aria-hidden="true" />;
 }
 
 function PanelToggle({
@@ -1384,6 +1413,9 @@ type RunHistoryRowDetails = {
    * stays `waiting` for the long freshness window.
    */
   runningStatus?: "demo" | TraceSession["status"];
+  /** Outcome tone (normal / abnormal / warning / running / waiting) for the
+   * status icon; a terminated run is classified by its recorded reason. */
+  tone: string;
   title: string;
   /** LLM model the prompt ran on, when a client recorded one. */
   model?: string;
@@ -1494,12 +1526,13 @@ function RunHistoryRowContent({
   source,
   start,
   status,
+  tone,
   title,
 }: RunHistoryRowDetails) {
   const presentedStatus = runningStatus ?? status;
   return (
     <>
-      <StatusIcon status={presentedStatus} />
+      <StatusIcon tone={tone} />
       <span className="run-history__copy">
         <strong>{title}</strong>
         <RunHistoryPath cwd={cwd} git={git} />
@@ -1930,6 +1963,9 @@ const RunHistoryItem = memo(function RunHistoryItem({
     start: firstPromptRun?.start ?? session.start,
     status: isDemo ? "demo" : status,
     runningStatus: isDemo ? "demo" : presentedStatus,
+    tone: isDemo
+      ? "demo"
+      : getRunStatusTone(presentedStatus, parentTerminal.reason),
     title: session.title,
     // The session row is the only row for single-prompt runs, so it carries
     // the newest prompt's model; multi-prompt rows show it per sub-row.
@@ -2056,6 +2092,12 @@ const RunHistoryItem = memo(function RunHistoryItem({
                 start: promptRun.start,
                 status: isDemo ? "demo" : displayState.status,
                 runningStatus: isDemo ? "demo" : presentedPromptStatus,
+                tone: isDemo
+                  ? "demo"
+                  : getRunStatusTone(
+                      presentedPromptStatus,
+                      promptTerminal.reason,
+                    ),
                 title: promptRun.title,
                 model: promptRun.model,
               };
@@ -8367,6 +8409,11 @@ export default function App() {
                     {getAtomPlatformConfig(platformId).label}
                   </span>
                 </span>
+                <MessageStepper
+                  activeKey={activePromptRun?.key || ""}
+                  onStep={stepPromptRun}
+                  runs={activePromptRuns}
+                />
                 <ToggleGroup
                   aria-label="Payload view"
                   className="prompt-input__mode"
@@ -8609,11 +8656,6 @@ export default function App() {
                   label="AGENT RECORD"
                   loading={!eventsLoaded && !isDemo}
                   locateRequest={payloadLocateRequest}
-                  messageStepper={{
-                    activeKey: activePromptRun?.key || "",
-                    onStep: stepPromptRun,
-                    runs: activePromptRuns,
-                  }}
                   onFollowingChange={handlePayloadFollowingChange}
                   onReturnToBottom={handlePayloadReturnToBottom}
                   onSelectAtom={handlePayloadSelectEvent}

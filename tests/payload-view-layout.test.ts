@@ -88,16 +88,16 @@ test("the payload view hides the EVENTS column and the playback bar", () => {
 });
 
 test("the payload head keeps one balanced row", () => {
-  // identity · view switch · slack: the switch stays dead-centre because the
-  // grid's two outer columns are equal. The chain's search is back in the rail
-  // head, so the view head no longer carries a right-hand control.
-  assert.match(
-    styles,
-    /\.payload-surface__head \{\s*\n\s*display: grid;\s*\n\s*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);/,
-  );
-  assert.match(styles, /\.payload-surface__head > \.prompt-input__mode \{\s*\n\s*justify-self: center;/);
-  assert.match(surface, /className="payload-surface__identity"/);
-  assert.doesNotMatch(surface, /payload-surface__head-actions/);
+  // The agent badge, message stepper and view switch moved into the one canvas
+  // toolbar above, absolutely centred so neither the left summary nor the
+  // right actions shift. The reading surface has no second header of its own;
+  // the chain's search stays in the rail head.
+  assert.match(styles, /\.canvas-toolbar:has\(\.toolbar-payload-head\) \{/);
+  assert.match(styles, /\.toolbar-payload-head \{\s*\n\s*position: absolute;\s*\n\s*left: 50%;/);
+  assert.match(app, /className="toolbar-payload-head"/);
+  assert.match(app, /<MessageStepper/);
+  assert.match(app, /<ToggleGroup/);
+  assert.doesNotMatch(surface, /className="payload-surface__head"/);
   assert.match(surface, /className="payload-surface__rail-search"/);
 });
 

@@ -80,6 +80,41 @@ export const runStatusLabels: Readonly<
   waiting: "等待",
 };
 
+/**
+ * Display tone of a run, for the status icon and capsule colour. A terminal
+ * run is not one undifferentiated "stopped" state: the recorded reason says
+ * whether it ended normally (the host closed the session), timed out (a
+ * warning worth a second look), or ended abnormally (aborted / error). The
+ * underlying `status` stays `terminated` everywhere else — this is a
+ * presentation-only classification, so the state machine and its contracts
+ * are untouched.
+ */
+export type RunStatusTone =
+  | "normal"
+  | "abnormal"
+  | "warning"
+  | "running"
+  | "waiting"
+  | "demo"
+  | "idle";
+
+export function getRunStatusTone(
+  status: string | undefined,
+  reason?: RunTerminalReason | null,
+): RunStatusTone {
+  if (status === "demo") return "demo";
+  if (status === "active") return "running";
+  if (status === "waiting") return "waiting";
+  if (status === "complete") return "normal";
+  if (status === "failed") return "abnormal";
+  if (status === "terminated") {
+    if (reason === "session-end" || reason === "completed") return "normal";
+    if (reason === "timeout") return "warning";
+    return "abnormal";
+  }
+  return "idle";
+}
+
 export type RunFreshness = {
   /** True when an executing run has gone silent past the stale threshold. */
   stale: boolean;
