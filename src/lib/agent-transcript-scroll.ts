@@ -139,7 +139,7 @@ export const PROGRESS_TICK_INSET = 7;
  * pixels. Every turn pair gets at least this much space, so a dense run can
  * never collapse into a dotted line — it overflows the track and pans instead.
  */
-export const PROGRESS_TICK_MIN_GAP_PX = 16;
+export const PROGRESS_TICK_MIN_GAP_PX = 11;
 
 /**
  * Extra space a time gap between two turns buys, per unit of
@@ -148,7 +148,7 @@ export const PROGRESS_TICK_MIN_GAP_PX = 16;
  * the more room their dots get, so a run with long idle gaps reads as a true
  * timeline rather than an even row of beads.
  */
-export const PROGRESS_TICK_SPREAD_PX = 14;
+export const PROGRESS_TICK_SPREAD_PX = 10;
 
 /** How much real time (ms) maps to one extra spread unit between two dots. */
 export const PROGRESS_TICK_REF_GAP_MS = 800;
