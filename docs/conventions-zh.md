@@ -64,10 +64,11 @@
     必须调用 `TraceRepository.forgetMissing()`，不得让已删会话留在内存里；
   - 页面帧率只在 `src/lib/perf-metrics.ts`（`startPageFpsSampler`，1 秒一个窗口，
     `visibilitychange` 隐藏时暂停）；滚动帧率是另一件事，不能互相替代；
-  - 展示用时长只有两条阶梯，都在 `src/lib/duration-label.ts`：
-    `formatDurationMs`（每个量级一个主导单位，给 LOG / rail 徽标）与
+  - 展示用时长只有三个格式器，都在 `src/lib/duration-label.ts`：
+    `formatDurationMs`（每个量级一个主导单位，给 LOG / rail 徽标）、
     `formatPerfDuration`（`ms` → `s` → `01M01s` → `01H01M`，两位补零，给性能
-    面板）；不得在组件里再拼第三套；
+    面板）与 `formatExecutionClock`（父消息的固定 `D/H/M/s`：`H/M/s` 恒补零到两位、
+    `D` 自然计数、满 24h 才出现）；不得在组件里再拼第四套；
   - 预览页「是否打开过」的状态只在 `plugin/trace-recorder.cjs`
     （`readPreviewState` / `markPreviewOpened`，持久化为 `ASTRO_HOME` 下的
     `preview-state.json`）：服务端在控制台页面接入 `/api/stream` 时打点，
@@ -104,9 +105,23 @@
     Code 窗格保留未改动的原始载荷，组件里不得再长第二个 data-URL 渲染器；这些图片（含工具字段、数组条目和相关字段里的直接 `<img>`）统一经 `src/components/image-zoom.tsx` 放大：Markdown 图片在 `MarkdownView` 上做点击委托，直接图片用 `ZoomableImage`，遮罩保持纯色不加背景模糊；
     标题按 em 缩放
     （h2 带下划线），行内代码 0.92em 不撑行高，表格塌陷边框 + 表头底色 +
-    偶数行斑马纹，引用块紫边 + 底色。检查器的 Input/Output/Raw 与全局浮层共用这两个
-    单一来源，浮层组件 `src/components/payload-overlay.tsx` 只负责展示，并用同一个
-    切换提供 `Agent`（默认：把同一事件序列投影为思考块、合并后的回复、工具结果与提问）、
+    偶数行斑马纹，引用块紫边 + 底色。检查器的 Input/Output/Raw 与载荷视图共用这两个
+    单一来源。AGENT RECORD 是**画布的第一视图**（`ActiveView`，由 `.canvas-view-switch`
+    第一项切换，`activeViewOptions` 同一顺序驱动设置里的默认视图），不再是左栏双区、
+    也不再是全局弹窗：它显示时工作区去掉 EVENTS 列
+    （`.studio-workspace.is-payload-view`）、画布去掉底部播放条
+    （`.canvas-column.is-payload-view`），RUN HISTORY 独占左栏整条轨道。其单一投影是纯函数
+    `buildPayloadDocument`（`src/lib/payload-document.ts`）产出的 `PayloadDocument`
+    （atoms / agentView / 事件索引 / 行优先载荷解析 / 提问绑定），门控从「左栏展开」改为
+    `activeView === "payload"`；rail 栏头沿用旧弹窗顺序——搜索框 → 上/下跳转按钮 → Live，
+    搜索仍是 rail 局部状态、按钮常驻且预留宽度。该视图隐藏 EVENTS 列与检查器停靠位，运行/等待中的
+    AskUserQuestion 通过 `effectiveQuestionPanelMode` 回落到浮动卡片，已保存的停靠选择在检查器重新可见后恢复。
+    行 hover 卡按内容自适应、摘要最多三行（无展开/收起）；渲染只有
+    `src/components/payload-surface.tsx`
+    （`PayloadSurface`）一处，视图态 `payloadViewMode` 仍在 App 层单点（持久化键
+    `ASTROX_PAYLOAD_VIEW`，默认 `agent`）。检查器的放大按钮与播放条的花括号按钮都改为
+    切到该视图，不再打开模态。同一个切换提供 `Agent`（默认：把同一事件序列投影为思考块、
+    合并后的回复、工具结果与提问）、
     `Preview`（渲染后的 Markdown：标题、GFM 任务列表、高亮代码、问题/选项/答案）
     与 `Code`（未加工的原始 JSON）三种形态，不再另写一份转换或消毒逻辑；
     仅靠 hook 上报的客户端（WorkBuddy / CodeBuddy / Claude / ZCode）没有思考与
@@ -200,17 +215,19 @@
     当前消息的执行时间显示在 AGENT VIEW 标签
     之后：读根级 display state（与 RUN HISTORY 行同源，Prompt 起算、
     超时封顶），消息执行中由根级 1s `now` tick 推进、结束停在记录的
-    总时长。该头部计时的是**这一条**消息，故用共享的复合时长格式器
-    `formatDuration`（`src/lib/trace-model.ts`，如 `43s`、`1m 50s`、
-    `1h 2m 5s`，高单位有值才显示），而非另写第二套时钟格式器或 LOG 行
-    徽标 / 浮层 rail 徽标共用的阶梯 `formatDurationMs`；头部另显示本轮
+    总时长。该头部计时的是**这一条**消息，故用唯一的父消息格式器
+    `formatExecutionClock`（`src/lib/duration-label.ts`，固定 `H/M/s` 各补零到两位、
+    满 24h 才加一位自然计数 `D`，如 `00H00M43s`、`01H01M01s`、`21H01M01s`、
+    `1D01H01M01s`；单位间无冒号，计时推进时宽度恒定不跳动），而非通用的
+    `formatDuration`（运行时间 / 陈旧提示）或 LOG 行 / rail 徽标共用的阶梯
+    `formatDurationMs`；头部另显示本轮
     跨的轮次数与折叠事件数（`view.stats.turns` / `view.stats.events`）；
     这些计数同时是跳转目标：悬浮显示背后的步骤清单，点击跳到第一条。头部
     以 Agent 品牌的 `PlatformIcon` + 标签（`platformLabel` 经 `getAtomPlatformConfig`）
     及捕获的客户端版本（`sourceVersion`，由当前事件串入）开头，运行身份在
     头部而非原生 title 提示；Agent 视图与浮层 rail 均不保留原生 `title` 悬浮
     提示——全局弹窗的 rail 改为**单个受控** `AtomHoverCardLayer`
-    （`payload-overlay.tsx`）：悬浮 log 原子即锚定一张固定卡片，显示该行的
+    （`payload-surface.tsx`）：悬浮 log 原子即锚定一张固定卡片，显示该行的
     轮次/行号/事件/键/类型/状态/时间/耗时/成对/摘要，指针移到卡上仍保持，
     点击仍跳转。工具步骤的头部同一行内联耗时与成对标记
     （`agent-step__head-row`），不再单占一行；调用渲染成 mac 窗口框
@@ -597,21 +614,20 @@
   `syncStopped` 关闭 `EventSource`，停止追加事件、停止派生、停止内存增长。不要改成
   每秒轮询或 `setInterval`。
 - 预算是「自当前同步窗口起」的墙钟时间，所以**暂停同时停表**：`syncStopped`
-  期间不挂任何计时器，时钟只在恢复时归零。改动「最长同步时长」会按**新上限**重新
-  挂载计时器（从原起点算剩余），把上限调得比已耗时还短会立即停流。
+  期间不挂任何计时器。到点后本次页面内的窗口即**终止**：改「最长同步时长」不会
+  重新打开事件流（含调高或 `off`），顶栏 `paused` 标记也只是状态展示、不再是按钮。
 - 暂停同样作用于**显示出来的时钟**：服务卡片的运行时长在 `paused` 期间冻结在暂停
   开始时的读数，暂停期间服务累计的 uptime 永远不再显示（恢复后从冻结读数继续，
   而不是把暂停时长补放出来）。规则只有一个定义：`sync-budget.ts` 的
   `applyUptimePause` / `resolveDisplayedUptime`，组件只消费结果；服务换新进程
   （pid 变化）时整体归零——重启服务重新计时是有文档的暂停出口。
-- 停止后的恢复入口有三个且必须等价：顶栏 `synced` 变成 `paused`（可点击，
-  `resumeSync`）、服务卡片里的「重启本地服务」、以及在设置里把上限调到仍有剩余
-  （含 `off`）——后两者在暂停中会自动走同一条恢复路径（`capChangeResumesSync`）。
-  三者都会重置 `syncStartedAt`，重新同步时拉**当前快照**
-  （`handleReloadLatestEvents`）而不是补播错过的增量——补播
-  恰好会把预算刚截住的数组重新撑大。重启服务后仍停在 `paused` 属于 bug。
+- 停止后的恢复入口只有两个且必须等价：**刷新页面**（`syncStartedAt` 重新取
+  `Date.now()`）与**重启本地服务**（服务卡片里的「重启本地服务」，会重新拉
+  **当前快照** `handleReloadLatestEvents` 并重置 `syncStartedAt` / `syncStopped`）。
+  两者都会拉当前快照而不是补播错过的增量——补播恰好会把预算刚截住的数组重新撑大。
+  重启服务后仍停在 `paused` 属于 bug。
 - `syncStopped` 与 `connected === false` 是两件事：后者是掉线（`EventSource` 会自动
-  重连），前者是主动停止，只能由用户动作解除。
+  重连），前者是主动停止，且**本次页面内不可解除**，只能靠新窗口或重启服务。
 
 ## 8. 顶栏控件
 

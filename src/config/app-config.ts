@@ -1,7 +1,20 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import type { PlatformId } from "@/types/trace";
 
-export type ActiveView = "topology" | "trajectory";
+/**
+ * What fills the canvas. The three views are peers: the execution topology, the
+ * run trajectory, and the captured payload of the run being read. The payload
+ * used to be a permanent left-column pane plus a global dialog; it is a canvas
+ * view now, so the 240px RUN HISTORY track keeps its full height and the
+ * payload gets the width a tool result needs.
+ */
+export type ActiveView = "topology" | "trajectory" | "payload";
+/**
+ * The reading surface of AGENT RECORD: agent steps, a Markdown preview, or the
+ * raw JSON. One presentation choice, held once in App and persisted; the
+ * record view is the only surface that renders it.
+ */
+export type PayloadViewMode = "agent" | "preview" | "code";
 export type HistoryRangeId =
   | "1h"
   | "3h"
@@ -58,6 +71,12 @@ type AppDefaults = {
    * session never shows it, and it measures without touching captured events.
    */
   perfHud: boolean;
+  /**
+   * Which of the three CAPTURED PAYLOAD readings opens by default. Shared by
+   * the docked panel and the enlarged dialog and persisted across reloads, so
+   * neither surface can drift into a different view.
+   */
+  payloadViewMode: PayloadViewMode;
   /**
    * Whether a short chime plays when a run reaches a terminal state. On by
    * default so the notification works without hunting for a switch; Settings →
@@ -150,6 +169,7 @@ export const appDefaults: AppDefaults = {
   maxSync: "8h",
   menuOpen: false,
   perfHud: false,
+  payloadViewMode: "agent",
   taskCompletionChime: true,
   chimeStyle: "bright",
   platform: "claude",
@@ -217,6 +237,65 @@ export const chimeStyleOptions: ReadonlyArray<{
   { id: "soft", label: "柔和" },
   { id: "pulse", label: "脉冲" },
 ];
+
+/** Mode used until the reader picks another one in the payload panel. */
+export const defaultPayloadViewMode: PayloadViewMode = appDefaults.payloadViewMode;
+
+/**
+ * The canvas views, in switch order. AGENT RECORD leads: reading what the agent
+ * actually said and did is the first question a trace answers, so its switch
+ * sits first, ahead of the graph and the trajectory lanes. One list feeds the
+ * toolbar switch and the Settings default, so a fourth view cannot appear in
+ * one place and be missing from the other.
+ */
+export const activeViewOptions: ReadonlyArray<{
+  id: ActiveView;
+  label: string;
+}> = [
+  { id: "payload", label: "Agent 记录" },
+  { id: "topology", label: "执行拓扑" },
+  { id: "trajectory", label: "运行轨迹" },
+];
+
+export function isActiveView(
+  value: string | null | undefined,
+): value is ActiveView {
+  return activeViewOptions.some((option) => option.id === value);
+}
+
+/** Toolbar eyebrow per view — the canvas always says what it is showing. */
+export const activeViewEyebrows: Readonly<Record<ActiveView, string>> = {
+  topology: "EXECUTION TOPOLOGY",
+  trajectory: "RUN TRAJECTORY",
+  payload: "AGENT RECORD",
+};
+
+export const payloadViewModeOptions: ReadonlyArray<{
+  id: PayloadViewMode;
+  label: string;
+}> = [
+  { id: "agent", label: "Agent" },
+  { id: "preview", label: "Preview" },
+  { id: "code", label: "Code" },
+];
+
+export function isPayloadViewMode(
+  value: string | null | undefined,
+): value is PayloadViewMode {
+  return payloadViewModeOptions.some((option) => option.id === value);
+}
+
+/**
+ * Reads the shared payload reading from storage. An absent or malformed value
+ * falls back to `agent`; there is no legacy key to migrate, so an old stored
+ * value can never silently arm a view the reader never chose.
+ */
+export function resolvePayloadViewMode(storage: {
+  getItem(key: string): string | null;
+}): PayloadViewMode {
+  const raw = storage.getItem(storageKeys.payloadViewMode);
+  return isPayloadViewMode(raw) ? raw : defaultPayloadViewMode;
+}
 
 /** Style used until the user picks another one in Settings. */
 export const defaultChimeStyle: ChimeStyleId = appDefaults.chimeStyle;
@@ -301,7 +380,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.0.9";
+export const appVersion = "0.0.10";
 
 /**
  * Timing values shared by live UI effects.
@@ -366,6 +445,8 @@ export const storageKeys = {
   questionPanelMode: "ASTROX_QUESTION_PANEL_MODE",
   /** The performance HUD toggle (Settings → 性能). */
   perfHud: "ASTROX_PERF_HUD",
+  /** AGENT RECORD's Agent / Preview / Code reading. */
+  payloadViewMode: "ASTROX_PAYLOAD_VIEW",
   /**
    * Retention for captured runs (Settings → 运行历史): `{ enabled, days }`.
    * Default off with a 15-day window — deleting captured evidence is the

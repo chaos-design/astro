@@ -10,6 +10,7 @@ import {
   getRunHistoryDisplayStatus,
   getRunHistoryDuration,
   getRunHistoryTerminalInfo,
+  getRunStatusTone,
   isLiveRunStatus,
   isSparseRunHistoryList,
   isUserQuestionWaitingRun,
@@ -23,6 +24,25 @@ import {
   toggleExpandedRun,
 } from "../src/lib/run-history-state.ts";
 import type { TraceRunStatus } from "../src/types/trace.ts";
+
+test("a terminated run's tone follows its reason: normal / warning / abnormal", () => {
+  // A host closing a session is a normal ending, not a failed one; a timeout
+  // is a warning; aborted / interrupted / error are abnormal. The raw status
+  // stays `terminated` — this is display-only.
+  assert.equal(getRunStatusTone("terminated", "session-end"), "normal");
+  assert.equal(getRunStatusTone("terminated", "completed"), "normal");
+  assert.equal(getRunStatusTone("terminated", "timeout"), "warning");
+  assert.equal(getRunStatusTone("terminated", "aborted"), "abnormal");
+  assert.equal(getRunStatusTone("terminated", "interrupted"), "abnormal");
+  assert.equal(getRunStatusTone("terminated", "error"), "abnormal");
+  assert.equal(getRunStatusTone("terminated", null), "abnormal");
+  // Other statuses keep their familiar tone.
+  assert.equal(getRunStatusTone("complete"), "normal");
+  assert.equal(getRunStatusTone("failed"), "abnormal");
+  assert.equal(getRunStatusTone("active"), "running");
+  assert.equal(getRunStatusTone("waiting"), "waiting");
+  assert.equal(getRunStatusTone("demo"), "demo");
+});
 
 test("derives the parent row status from the last Prompt run", () => {
   const cases = [

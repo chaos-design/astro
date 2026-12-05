@@ -75,6 +75,11 @@
   --log-row-gap: 6px;
   --muted: #69758a;
   --muted-soft: #8996aa;
+  /* Progress-strip dots read against the near-black bed, so the resting
+     marker stays a soft slate and the active ring keeps contrast on the
+     dark fill. The light theme swaps these for a warm neutral. */
+  --progress-dot: #7c8aa3;
+  --progress-dot-ring: rgba(11, 15, 24, 0.85);
   --text: #dbe5f2;
   --text-strong: #f8fafc;
   --violet: #a78bfa;
@@ -177,6 +182,11 @@
   --chrome-line: #e3e8ee;
   --muted: #68758a;
   --muted-soft: #526176;
+  /* Light theme: the resting dot is a warm slate (the old gray read as a
+     smudge on white), and the ring is a crisp deep ink so the dot separates
+     cleanly from the pale fill. */
+  --progress-dot: #4b5a72;
+  --progress-dot-ring: rgba(255, 255, 255, 0.9);
   --text: #243043;
   --text-strong: #07111f;
   --violet: #7458d6;
@@ -319,7 +329,7 @@ button:not([data-variant="console"]):not([data-variant="playback"]):not([data-sl
     [data-slot="tabs-trigger"]
   ):not(.run-history__live-jump):not(.service-card__restart):not(.settings-footer__button):not(.pair-link-marker):not(
     .question-options__option
-  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle) {
+  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle) {
   border: 0;
 }
 
@@ -327,7 +337,7 @@ button:not([data-variant="console"]):not([data-variant="playback"]):not([data-sl
     [data-slot="tabs-trigger"]
   ):not(.run-history__live-jump):not(.service-card__restart):not(.settings-footer__button):not(.pair-link-marker):not(
     .question-options__option
-  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):focus-visible,
+  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):focus-visible,
 input:not([data-slot="input-group-control"]):focus-visible {
   outline: 1px solid var(--selection-border);
   outline-offset: 2px;
@@ -2890,11 +2900,37 @@ pre,
 
 .history-column {
   grid-column: 1;
+  display: grid;
+  /* RUN HISTORY owns the whole left track. CAPTURED PAYLOAD is a canvas view,
+   * not a second pane here: 240px is narrower than a tool result, and sharing
+   * the column cost the run list half its height. */
+  grid-template-rows: minmax(0, 1fr);
   border-right: 1px solid var(--line);
+}
+
+.history-column > .history-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .canvas-column {
   grid-column: 2;
+}
+
+/* CAPTURED PAYLOAD is a reading surface, not a picture: while it is on screen
+ * the EVENTS column and the playback bar step aside, and the payload takes the
+ * width and height they held. RUN HISTORY stays — it is how a run is picked. */
+.studio-workspace.is-payload-view {
+  grid-template-columns: var(--left-panel-width) minmax(0, 1fr);
+}
+
+.studio-workspace.is-payload-view .log-column {
+  display: none;
+}
+
+.canvas-column.is-payload-view {
+  grid-template-rows: 48px minmax(0, 1fr);
 }
 
 .log-column {
@@ -3421,6 +3457,12 @@ pre,
   color: var(--status-waiting);
 }
 
+/* A timed-out run is a warning, not a failure: it stopped because the display
+   budget elapsed, which deserves a second look but not the red of an error. */
+.status-warning {
+  color: var(--status-waiting);
+}
+
 .status-terminated {
   color: var(--status-failed);
 }
@@ -3780,164 +3822,32 @@ pre,
 
 /* Trajectory view's block hover card: one fixed layer per list, following the
    hovered block (same mechanics as the RUN HISTORY hover card). */
-.trajectory-hover__layer {
-  position: fixed;
-  z-index: 60;
-  top: 0;
-  left: 0;
-  visibility: hidden;
-  animation: run-history-hovercard-in 120ms ease-out;
-}
-
-/* Hover-card type scale: exactly one size each for the title, every field
-   value, every field label and the meta subtitle. The card used to mix
-   12/11/9/8/9px hard-coded sizes, so two values on adjacent lines read as
-   different kinds of information. Colour now separates fields, not size. */
-.trajectory-hover__card {
-  --hover-title-size: var(--text-label);
-  --hover-value-size: var(--text-body);
-  --hover-label-size: var(--text-caption);
-  --hover-meta-size: var(--text-overline);
-
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 180px;
-  max-width: 320px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-bright);
-  border-radius: 6px;
-  color: var(--text);
-  background: var(--panel-raised);
-  box-shadow: 0 10px 28px rgb(0 0 0 / 38%);
-  font-size: var(--hover-value-size);
-  line-height: 1.5;
-}
-
-.trajectory-hover__card strong {
-  color: var(--text-strong);
-  font-size: var(--hover-title-size);
-  font-weight: var(--weight-medium);
-}
-
-.trajectory-hover__card .trajectory-hover__subtitle {
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--hover-meta-size);
-}
-
-.trajectory-hover__card .trajectory-hover__field {
-  font-size: var(--hover-value-size);
-}
-
-.trajectory-hover__card .trajectory-hover__label {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--hover-label-size);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.trajectory-hover__card .trajectory-hover__value,
-.trajectory-hover__card .trajectory-hover__pair {
-  font-size: var(--hover-value-size, var(--text-body));
-  font-style: normal;
-}
-
-.trajectory-hover__card b + * {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Field colours: category violet, event blue, tool amber, pair rows violet
-   (matching the row marker), duration heat, status semantic. Labels stay
-   muted so the coloured values are the only thing drawing the eye. */
-.trajectory-hover__card .trajectory-hover__value.is-type,
-.trajectory-hover__card .trajectory-hover__pair {
-  color: var(--violet);
-  font-family: var(--font-mono);
-  font-weight: var(--weight-medium);
-}
-
-.trajectory-hover__card .trajectory-hover__value.is-event {
-  color: var(--blue);
-  font-family: var(--font-mono);
-}
-
-/* The tool a tool atom runs, only shown when the title does not already name
-   it. Amber keeps it distinct from the blue event name on the same line. */
-.trajectory-hover__card .trajectory-hover__tool {
-  color: var(--amber);
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: var(--hover-value-size, var(--text-body));
-}
-
-/* The duration value in the card carries the same heat class as the row, so a
-   number and its colour are one unit the reader already understands. */
-.trajectory-hover__duration {
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: var(--hover-value-size, var(--text-body));
-}
-
-.trajectory-hover__duration.heat-idle {
-  color: var(--muted);
-}
-
-.trajectory-hover__duration.heat-fast {
-  color: var(--status-completed);
-}
-
-.trajectory-hover__duration.heat-normal {
-  color: var(--text);
-}
-
-.trajectory-hover__duration.heat-slow {
-  color: var(--amber);
-}
-
-.trajectory-hover__duration.heat-very-slow {
-  color: var(--status-failed);
-}
-
-/* Status in the card keeps its own semantic colour, deliberately not the
-   duration heat colour, so "how long" and "how it ended" never read as one. */
-.trajectory-hover__status {
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: var(--hover-value-size, var(--text-body));
-  font-weight: var(--weight-medium);
-}
-
-.trajectory-hover__status.status-complete {
-  color: var(--status-completed);
-}
-
-.trajectory-hover__status.status-running,
-.trajectory-hover__status.status-active {
-  color: var(--status-running);
-}
-
-.trajectory-hover__status.status-waiting {
-  color: var(--status-waiting);
-}
-
-.trajectory-hover__status.status-failed {
-  color: var(--status-failed);
-}
-
-.trajectory-hover__status.status-idle {
-  color: var(--muted);
-}
-
 .canvas-column {
   background: var(--bg);
 }
 
 .canvas-toolbar {
   background: var(--panel);
+}
+
+/* The Agent badge, message stepper and Agent / Preview / Code reading sit in
+   the dead centre of this top toolbar. Absolutely positioned so the summary
+   on the left and the actions on the right keep their own flow — neither side
+   shifts when this group appears or changes width. */
+.canvas-toolbar:has(.toolbar-payload-head) {
+  position: relative;
+}
+
+.toolbar-payload-head {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  transform: translate(-50%, -50%);
 }
 
 .toolbar-summary strong {
@@ -6174,6 +6084,54 @@ pre,
   max-width: 100%;
   height: auto;
   border-radius: 6px;
+  cursor: zoom-in;
+}
+
+/* Mermaid fences arrive as escaped source placeholders and are replaced by
+   an inline SVG after mount. The placeholder reads as source while rendering
+   (or if Mermaid rejects the definition), so a diagram never leaves a blank
+   hole in a captured answer. */
+.markdown-preview pre.md-mermaid {
+  margin: 4px 0 18px;
+  padding: 14px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+  color: var(--muted-soft);
+  white-space: pre-wrap;
+}
+
+.markdown-preview .mermaid-diagram {
+  margin: 4px 0 18px;
+  padding: 14px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+  text-align: center;
+}
+
+.markdown-preview .mermaid-diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.markdown-preview .mermaid-diagram.md-mermaid--error {
+  border-color: color-mix(in srgb, var(--amber) 48%, var(--line));
+  color: var(--amber);
+}
+
+.markdown-preview .md-mermaid--error pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  white-space: pre-wrap;
 }
 
 /* One zoom surface for every captured image. The scrim stays flat — the
@@ -6347,69 +6305,63 @@ pre,
   color: var(--text);
 }
 
-/* Global payload layer: the same data as the inspector tab, but large enough
-   to read a whole tool result. Header and mode switch stay put; only the body
-   scrolls, so toggling Preview / Code never reflows the controls. */
-.payload-overlay {
+/* CAPTURED PAYLOAD's one shell: the canvas view. It replaces the topology or
+   the trajectory in place — no dialog, no second window — so it owns the same
+   cell they do and keeps one header row of its own. */
+.payload-surface {
   display: flex;
-  width: min(1440px, calc(100vw - 64px));
-  height: min(920px, calc(100dvh - 48px));
-  max-width: none;
-  max-height: calc(100dvh - 48px);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
   flex-direction: column;
   gap: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line-bright);
-  border-radius: 10px;
   background: color-mix(in srgb, var(--panel) 97%, transparent);
-  box-shadow:
-    0 32px 90px rgb(0 0 0 / 58%),
-    0 0 0 1px color-mix(in srgb, var(--selection-border) 12%, transparent);
 }
 
-.payload-overlay__head {
+.payload-surface__empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.payload-surface__empty .eyebrow {
+  color: var(--muted-soft);
+}
+
+.payload-surface__empty p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-body);
+}
+
+.payload-surface__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   flex: none;
   align-items: center;
   gap: 12px;
-  /* Reserve the dialog's own close button slot at the right edge. */
-  padding: 14px 56px 14px 18px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--chrome-line);
 }
 
-.payload-overlay__copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-
-/* The view switch anchors dead-center between the title copy (left) and the
-   agent badge (right); the grid columns above give each side equal slack. */
-.payload-overlay__head > .prompt-input__mode {
+/* The view switch anchors dead-center: the equal side columns keep it put
+   without a right-hand control in the canvas shell. */
+.payload-surface__head > .prompt-input__mode {
   justify-self: center;
 }
 
-.payload-overlay__copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.payload-overlay__copy .eyebrow {
-  color: var(--muted);
-  font-size: 8px;
-  letter-spacing: 0.16em;
-}
-
-/* The producing agent replaces the former title block on the left: a small
-   surface caption plus one row holding the icon-and-name badge and the
-   message stepper. Icon + name only — the recorder's client version is
-   envelope data and is never printed here. */
-.payload-overlay__identity {
+/* The producing agent names the document on the left: one row holding the
+   icon-and-name badge and the message stepper. Icon + name only — the
+   recorder's client version is envelope data and is never printed here. */
+.payload-surface__identity {
   display: flex;
   min-width: 0;
   flex: 0 1 auto;
@@ -6417,7 +6369,7 @@ pre,
   gap: 8px;
 }
 
-.payload-overlay__agent {
+.payload-surface__agent {
   display: inline-flex;
   align-self: flex-start;
   flex: 0 0 auto;
@@ -6429,38 +6381,21 @@ pre,
   background: color-mix(in srgb, var(--teal) 10%, var(--panel-raised));
 }
 
-.payload-overlay__agent .platform-icon {
+.payload-surface__agent .platform-icon {
   width: 20px;
   height: 20px;
   flex: 0 0 20px;
   object-fit: contain;
 }
 
-.payload-overlay__agent-name {
+.payload-surface__agent-name {
   color: var(--text-strong);
   font-size: 0.8125rem;
   font-weight: var(--weight-semibold, 650);
   letter-spacing: 0.01em;
 }
 
-.payload-overlay [data-slot="dialog-title"] {
-  overflow: hidden;
-  color: var(--text-strong);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.payload-overlay [data-slot="dialog-description"] {
-  color: var(--muted-soft);
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.payload-overlay__body {
+.payload-surface__body {
   flex: 1;
   min-height: 0;
   padding: 16px 18px 20px;
@@ -6470,7 +6405,7 @@ pre,
   scrollbar-color: var(--line-bright) transparent;
 }
 
-.payload-overlay__body--code {
+.payload-surface__body--code {
   display: flex;
   padding: 0;
   overflow: hidden;
@@ -6480,7 +6415,7 @@ pre,
    reader opened the layer), and the related data — time, path, annotations —
    sits beside it. Both scroll on their own so a long message never buries the
    metadata, and neither pane fights the fixed header above. */
-.payload-overlay__preview-grid {
+.payload-surface__preview-grid {
   display: grid;
   flex: 1;
   min-height: 0;
@@ -6490,7 +6425,7 @@ pre,
 
 /* The pane's title stays pinned while its body scrolls: the section header
    (「原子内容」 / 「相关数据」) must not drift away with the content. */
-.payload-overlay__pane {
+.payload-surface__pane {
   display: flex;
   min-height: 0;
   min-width: 0;
@@ -6502,17 +6437,17 @@ pre,
    flush at the pane edge while the content it scrolls keeps its own inset on
    every side. Folding padding into the pane (with a 0-padding body) made text
    scroll right up against the divider and the outer edge. */
-.payload-overlay__pane--content {
+.payload-surface__pane--content {
   min-width: 0;
   border-right: 1px solid var(--chrome-line);
 }
 
-.payload-overlay__pane--related {
+.payload-surface__pane--related {
   min-width: 0;
   background: color-mix(in srgb, var(--panel) 46%, transparent);
 }
 
-.payload-overlay__pane-title {
+.payload-surface__pane-title {
   display: flex;
   flex: none;
   align-items: center;
@@ -6530,7 +6465,7 @@ pre,
 
 /* A short accent rule anchors the section title: the two panes are read as
    sections, not as floating labels over a scroll area. */
-.payload-overlay__pane-title::before {
+.payload-surface__pane-title::before {
   content: "";
   width: 12px;
   height: 1px;
@@ -6539,7 +6474,7 @@ pre,
 
 /* The related pane's head row carries the title and its fold toggle; the
    title keeps its spacing through the wrapper instead. */
-.payload-overlay__pane-head {
+.payload-surface__pane-head {
   display: flex;
   flex: none;
   align-items: center;
@@ -6550,7 +6485,7 @@ pre,
   padding: 14px 18px 12px;
 }
 
-.payload-overlay__pane-head .payload-overlay__pane-title {
+.payload-surface__pane-head .payload-surface__pane-title {
   margin: 0;
   padding: 0;
 }
@@ -6562,7 +6497,7 @@ pre,
    相关数据 pane was the scroll region. */
 /* Each scroll region carries its own padding so its content keeps an inset on
    all four sides while the scroll bar hugs the pane's outer edge. */
-.payload-overlay__pane .payload-overlay__body {
+.payload-surface__pane .payload-surface__body {
   flex: 1;
   min-height: 0;
   padding: 12px 18px 22px;
@@ -6572,15 +6507,15 @@ pre,
   scrollbar-color: var(--line-bright) transparent;
 }
 
-.payload-overlay__pane--related .payload-overlay__body {
+.payload-surface__pane--related .payload-surface__body {
   padding: 8px 18px 22px;
 }
 
-.payload-overlay__pane .payload-overlay__body::-webkit-scrollbar {
+.payload-surface__pane .payload-surface__body::-webkit-scrollbar {
   width: 8px;
 }
 
-.payload-overlay__pane .payload-overlay__body::-webkit-scrollbar-thumb {
+.payload-surface__pane .payload-surface__body::-webkit-scrollbar-thumb {
   border-radius: 99px;
   background: var(--line-bright);
 }
@@ -6675,7 +6610,7 @@ pre,
   border-radius: 6px;
 }
 
-.payload-overlay__field-images {
+.payload-surface__field-images {
   display: flex;
   min-width: 0;
   flex-flow: row wrap;
@@ -6683,7 +6618,7 @@ pre,
   gap: 6px;
 }
 
-.payload-overlay__field-image {
+.payload-surface__field-image {
   display: block;
   width: 96px;
   height: 72px;
@@ -6693,7 +6628,7 @@ pre,
   object-fit: cover;
 }
 
-.payload-overlay__field-image-note {
+.payload-surface__field-image-note {
   color: var(--muted);
   font-size: var(--text-caption);
 }
@@ -6706,7 +6641,7 @@ pre,
   margin-top: 0;
 }
 
-.preview-mac-frame .payload-overlay__empty {
+.preview-mac-frame .payload-surface__empty {
   margin: 10px 12px 12px;
 }
 
@@ -6793,7 +6728,7 @@ pre,
   padding: 9px 12px 10px;
 }
 
-.preview-mac-frame__scroll .payload-overlay__empty {
+.preview-mac-frame__scroll .payload-surface__empty {
   margin: 8px 4px;
 }
 
@@ -6805,21 +6740,27 @@ pre,
 /* Related data reads as a compact definition list: one label/value pair per
    row, with long paths wrapping instead of being clipped. Annotations carry
    the violet accent so an explanation is distinguishable from a timestamp. */
-.payload-overlay__fields {
+.payload-surface__fields {
   display: flex;
   flex-direction: column;
   gap: 0;
   margin: 0;
 }
 
-.payload-overlay__field {
+.payload-surface__field {
   display: grid;
   min-width: 0;
   /* A quarter-width key gutter wasted half a wide pane on labels: bound it
      to a readable max and let the value own the rest of the row. */
   grid-template-columns: minmax(96px, 168px) minmax(0, 1fr);
   gap: 12px;
-  padding: 8px 8px;
+  /* One line of text should read as one line, not as a 32px band: the row's
+     height comes from its content plus a 5px inset, so a single value lands
+     at ~26px while a wrapped one still breathes. */
+  padding: 5px 8px;
+  /* Height comes from the key and value lines only: a short scalar must not
+     inherit spare height from the grid row or a sibling's taller value. */
+  align-content: start;
   border-bottom: 1px solid var(--line);
   border-radius: 5px;
   font-size: var(--text-meta);
@@ -6829,15 +6770,15 @@ pre,
 /* A 17-field inventory must scan as a table, not a wall of dashes: alternate
    rows tint and any row highlights on hover, so the key/value columns read
    down the list without a hard divider on every line. */
-.payload-overlay__field:nth-child(odd):not(.payload-overlay__field--group) {
+.payload-surface__field:nth-child(odd):not(.payload-surface__field--group) {
   background: color-mix(in srgb, var(--panel-raised, var(--panel)) 55%, transparent);
 }
 
-.payload-overlay__field:hover:not(.payload-overlay__field--group) {
+.payload-surface__field:hover:not(.payload-surface__field--group) {
   background: color-mix(in srgb, var(--panel-raised, var(--panel)) 92%, var(--line-bright));
 }
 
-.payload-overlay__field dt {
+.payload-surface__field dt {
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
@@ -6847,11 +6788,14 @@ pre,
   white-space: nowrap;
 }
 
-.payload-overlay__field dd {
+.payload-surface__field dd {
   display: flex;
   min-width: 0;
   flex-direction: column;
   align-items: flex-start;
+  /* Shrink to the value's own lines; never stretch a short value to the row's
+     full height (that left a blank band under ids and other one-line values). */
+  align-self: start;
   gap: 3px;
   margin: 0;
   overflow-wrap: anywhere;
@@ -6861,7 +6805,7 @@ pre,
 /* A scalar array (`["a", "b", "c"]`) is a list-shaped value: render it one
    item per line rather than a comma-joined string, so the data reads as the
    list it is. */
-.payload-overlay__field-list ul {
+.payload-surface__field-list ul {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -6870,7 +6814,7 @@ pre,
   list-style: none;
 }
 
-.payload-overlay__field-list li {
+.payload-surface__field-list li {
   display: flex;
   align-items: baseline;
   gap: 5px;
@@ -6879,16 +6823,37 @@ pre,
   overflow-wrap: anywhere;
 }
 
-.payload-overlay__field-list li::before {
+.payload-surface__field-list li::before {
   content: "–";
   flex: 0 0 auto;
   color: var(--violet);
   font-size: 0.625rem;
 }
 
+/* An expanded list grows to fit its rows but scrolls past a capped height
+   instead of pushing the pane off the page: the fold reveals the rest of a
+   long captured blob, not a wall that swallows the whole reading surface. */
+.payload-surface__field-list ul.is-scrollable {
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-bright) transparent;
+  padding-right: 6px;
+}
+
+.payload-surface__field-list ul.is-scrollable::-webkit-scrollbar {
+  width: 6px;
+}
+
+.payload-surface__field-list ul.is-scrollable::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: var(--line-bright);
+}
+
+
 /* A long value folds to its first 200 characters with its own 展开 control;
    the short fields around it are never hidden by a pane-wide fold. */
-.payload-overlay__field-text.is-folded {
+.payload-surface__field-text.is-folded {
   /* A folded value is already shortened to the first N characters. Clamping
      it to four more lines cut that preview a second time, so a long hook
      field read as three lines and an ellipsis with no way to tell what was
@@ -6897,12 +6862,12 @@ pre,
   overflow-wrap: anywhere;
 }
 
-.payload-overlay__field-text {
+.payload-surface__field-text {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.payload-overlay__field-more {
+.payload-surface__field-more {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -6916,20 +6881,20 @@ pre,
   background: transparent;
 }
 
-.payload-overlay__field-more svg {
+.payload-surface__field-more svg {
   width: 9px;
   height: 9px;
 }
 
-.payload-overlay__field-more:hover {
+.payload-surface__field-more:hover {
   color: var(--text-strong);
 }
 
-.payload-overlay__field.is-annotation {
+.payload-surface__field.is-annotation {
   border-bottom-color: color-mix(in srgb, var(--violet) 38%, var(--line));
 }
 
-.payload-overlay__field.is-annotation dt {
+.payload-surface__field.is-annotation dt {
   color: var(--violet);
 }
 
@@ -6937,7 +6902,7 @@ pre,
    `options[1]`) and its members indent beneath it — a repeated bare key
    (`description`, `label`) only reads once its element is visible. The
    indent itself is per-row inline padding set by the renderer. */
-.payload-overlay__field--group {
+.payload-surface__field--group {
   grid-template-columns: minmax(0, 1fr);
   margin-top: 6px;
   padding: 5px 8px 5px 10px;
@@ -6947,7 +6912,7 @@ pre,
   background: color-mix(in srgb, var(--violet) 8%, var(--panel-raised));
 }
 
-.payload-overlay__field--group dt {
+.payload-surface__field--group dt {
   overflow-wrap: anywhere;
   color: var(--text-strong);
   font-family: var(--font-mono, monospace);
@@ -6956,25 +6921,25 @@ pre,
   white-space: normal;
 }
 
-.payload-overlay__field--group-index::before {
+.payload-surface__field--group-index::before {
   margin-inline-end: 6px;
   color: var(--violet);
   content: "▸";
 }
 
 @media (max-width: 860px) {
-  .payload-overlay__preview-grid {
+  .payload-surface__preview-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1.4fr) minmax(0, 1fr);
   }
 
-  .payload-overlay__pane--content {
+  .payload-surface__pane--content {
     border-right: 0;
     border-bottom: 1px solid var(--chrome-line);
   }
 }
 
-.payload-overlay__empty {
+.payload-surface__empty {
   margin: 0;
   color: var(--muted-soft);
   font-size: 11px;
@@ -6985,7 +6950,7 @@ pre,
    code stays readable in the wide pane. Code sizes are em-based inside
    `.markdown-preview`, so inline chips and fenced blocks scale with this
    step on their own — no per-context bump needed here. */
-.payload-overlay .markdown-preview {
+.payload-surface .markdown-preview {
   font-size: var(--text-label);
 }
 
@@ -7008,14 +6973,14 @@ pre,
    content scroll independently so a long run never moves the controls or vice
    versa. The width carries a full event key and a two-line summary without
    truncating the names the reader needs to identify a step. */
-.payload-overlay__main {
+.payload-surface__main {
   display: flex;
   flex: 1;
   min-height: 0;
   min-width: 0;
 }
 
-.payload-overlay__rail {
+.payload-surface__rail {
   display: flex;
   flex: none;
   width: clamp(236px, 26%, 384px);
@@ -7028,7 +6993,7 @@ pre,
 /* The head is one row: the search box (which grows), the two jump-to-edge
    buttons and the Live toggle — the chain's controls never stack into two
    rows that resize as the query changes. */
-.payload-overlay__rail-head {
+.payload-surface__rail-head {
   display: flex;
   flex: none;
   align-items: center;
@@ -7039,7 +7004,7 @@ pre,
 /* The rail's own search box (rail-local state, like the LOG's): a keystroke
    filters the chain without re-rendering the studio. It sits before the jump
    buttons and the Live toggle and carries its own clear button. */
-.payload-overlay__rail-search {
+.payload-surface__rail-search {
   flex: 1;
   min-width: 0;
   inline-size: auto;
@@ -7048,7 +7013,7 @@ pre,
 /* The search box is the quiet middle control of the rail head: its text sits
    one step below the enlarged counter and Live pill so those anchors read as
    the controls and the search stays a background affordance. */
-.payload-overlay__rail-search input {
+.payload-surface__rail-search input {
   font-size: var(--text-overline);
 }
 
@@ -7058,7 +7023,7 @@ pre,
    them never shifts while the list scrolls or a live event lands. A solid
    selection fill and ink make them unmistakable controls at a glance; the
    disabled edge keeps a dimmer surface and the plain arrow. */
-.payload-overlay__rail-scroll-controls {
+.payload-surface__rail-scroll-controls {
   display: flex;
   flex: 0 0 48px;
   width: 48px;
@@ -7067,7 +7032,7 @@ pre,
   gap: 4px;
 }
 
-.payload-overlay__rail-scroll-button {
+.payload-surface__rail-scroll-button {
   display: inline-flex;
   width: 22px;
   height: 22px;
@@ -7087,26 +7052,26 @@ pre,
     box-shadow 120ms ease;
 }
 
-.payload-overlay__rail-scroll-button:disabled {
+.payload-surface__rail-scroll-button:disabled {
   color: var(--muted);
   border-color: var(--line);
   background: color-mix(in srgb, var(--panel-raised) 72%, transparent);
   cursor: default;
 }
 
-.payload-overlay__rail-scroll-button > svg {
+.payload-surface__rail-scroll-button > svg {
   width: 12px;
   height: 12px;
 }
 
-.payload-overlay__rail-scroll-button:not(:disabled):hover {
+.payload-surface__rail-scroll-button:not(:disabled):hover {
   border-color: var(--selection-border);
   color: var(--selection-text);
   background: color-mix(in srgb, var(--selection-border) 22%, var(--selection-bg));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--selection-border) 18%, transparent);
 }
 
-.payload-overlay__rail-empty {
+.payload-surface__rail-empty {
   margin: 4px 6px;
   color: var(--muted-soft);
   font-size: var(--text-meta);
@@ -7118,7 +7083,7 @@ pre,
    a breathing halo, disarmed it stays a quiet outlined control. Disabled only
    when the open run is not executing at all — a finished run has nothing to
    follow. The label is the console's own Live mark. */
-.payload-overlay__follow {
+.payload-surface__follow {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -7135,12 +7100,12 @@ pre,
   background: color-mix(in srgb, var(--panel-raised) 70%, transparent);
 }
 
-.payload-overlay__follow svg {
+.payload-surface__follow svg {
   width: 13px;
   height: 13px;
 }
 
-.payload-overlay__follow:hover:not(:disabled) {
+.payload-surface__follow:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--status-running) 80%, var(--line));
   color: var(--text-strong);
   background: color-mix(in srgb, var(--status-running) 22%, var(--panel-raised));
@@ -7148,7 +7113,7 @@ pre,
   transform: translateY(-1px);
 }
 
-.payload-overlay__follow.is-armed {
+.payload-surface__follow.is-armed {
   border-color: color-mix(in srgb, var(--status-running) 52%, transparent);
   color: color-mix(in srgb, var(--status-running) 78%, var(--text-strong));
   background: color-mix(in srgb, var(--status-running) 20%, var(--bg));
@@ -7165,12 +7130,12 @@ pre,
   }
 }
 
-.payload-overlay__follow:disabled {
+.payload-surface__follow:disabled {
   cursor: default;
   opacity: 0.55;
 }
 
-.payload-overlay__atom-list {
+.payload-surface__atom-list {
   --log-row-gap: 10px;
 
   display: flex;
@@ -7193,49 +7158,49 @@ pre,
    overrides give the chain room to be read: a wider grid, one step larger
    type than the LOG panel, and a wrapping key/summary so a name is never cut
    into `trajectory.pr…`. */
-.payload-overlay__rail .atomic-log__row {
+.payload-surface__rail .atomic-log__row {
   grid-template-columns: 34px 6px minmax(0, 1fr) 72px;
   gap: 4px;
   padding: 7px 6px;
 }
 
-.payload-overlay__rail .log-sequence {
+.payload-surface__rail .log-sequence {
   font-size: var(--text-meta);
 }
 
-.payload-overlay__rail .atomic-log__row strong.atomic-log__name {
+.payload-surface__rail .atomic-log__row strong.atomic-log__name {
   flex-wrap: wrap;
   font-size: var(--text-body);
   line-height: 1.4;
   white-space: normal;
 }
 
-.payload-overlay__rail .atomic-log__row .atomic-log__key {
+.payload-surface__rail .atomic-log__row .atomic-log__key {
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
-.payload-overlay__rail .atomic-log__type {
+.payload-surface__rail .atomic-log__type {
   padding: 0 3px;
 }
 
-.payload-overlay__rail .atomic-log__row time {
+.payload-surface__rail .atomic-log__row time {
   font-size: var(--text-meta);
   line-height: 1.4;
 }
 
-.payload-overlay__rail .atomic-log__row time span {
+.payload-surface__rail .atomic-log__row time span {
   font-size: var(--text-caption);
 }
 
-.payload-overlay__rail .atomic-log__row small {
+.payload-surface__rail .atomic-log__row small {
   flex-wrap: wrap;
   font-size: var(--text-meta);
   line-height: 1.45;
   white-space: normal;
 }
 
-.payload-overlay__rail .atomic-log__row .atomic-log__summary {
+.payload-surface__rail .atomic-log__row .atomic-log__summary {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -7246,12 +7211,12 @@ pre,
 
 /* The turn separators are the LOG's own chips, one step larger here so the
    split of the chain reads without squinting. */
-.payload-overlay__turn {
+.payload-surface__turn {
   margin-top: 2px;
   font-size: 9px;
 }
 
-.payload-overlay__turn:first-child {
+.payload-surface__turn:first-child {
   margin-top: 4px;
 }
 
@@ -7259,7 +7224,7 @@ pre,
    selected step, but the pointer shows which row is under it (a subtle
    background wash and an inset tone bar). Selected / running / partner rows
    keep their stronger state, which the base :hover rule must not out-rank. */
-.payload-overlay__rail
+.payload-surface__rail
   .atomic-log__row:hover:not(.is-selected):not(.is-running):not(.is-pair-partner) {
   border-color: color-mix(in srgb, var(--log-tone) 42%, var(--line-bright));
   background: color-mix(in srgb, var(--log-tone) 8%, var(--panel-hover));
@@ -7269,7 +7234,7 @@ pre,
 /* The selected row is the reason the reader opened the layer: one more step
    of type than the neighbouring rows and a clearly brighter selection
    treatment, so the step being inspected is unmistakable at a glance. */
-.payload-overlay__rail .atomic-log__row.is-selected {
+.payload-surface__rail .atomic-log__row.is-selected {
   border-color: var(--selection-border);
   background: var(--selection-bg);
   box-shadow:
@@ -7277,7 +7242,7 @@ pre,
     0 0 10px color-mix(in srgb, var(--selection-glow) 82%, transparent);
 }
 
-.payload-overlay__rail .atomic-log__row.is-selected strong.atomic-log__name {
+.payload-surface__rail .atomic-log__row.is-selected strong.atomic-log__name {
   color: var(--text-strong);
   font-size: 12px;
 }
@@ -7285,51 +7250,51 @@ pre,
 /* The atom behind the Agent pane's current reading line: a quiet marker,
    clearly below the selection treatment so it never competes with the atom
    the reader actually picked. It moves with scroll, not with selection. */
-.payload-overlay__rail .atomic-log__row.is-content-active {
+.payload-surface__rail .atomic-log__row.is-content-active {
   border-color: color-mix(in srgb, var(--log-tone) 78%, var(--line-bright));
   background: color-mix(in srgb, var(--log-tone) 22%, var(--panel-hover));
   box-shadow: inset 3px 0 var(--log-tone);
 }
 
-.payload-overlay__rail .atomic-log__row.is-content-active strong.atomic-log__name,
-.payload-overlay__rail .atomic-log__row.is-content-active .log-sequence {
+.payload-surface__rail .atomic-log__row.is-content-active strong.atomic-log__name,
+.payload-surface__rail .atomic-log__row.is-content-active .log-sequence {
   color: var(--text-strong);
 }
 
 /* Same tone map as the LOG row, so a tool atom and a question atom keep their
    colours across the canvas, the LOG and this rail. */
-.payload-overlay__atom.tone-prompt {
+.payload-surface__atom.tone-prompt {
   --log-tone: var(--blue);
 }
 
-.payload-overlay__atom.tone-agent,
-.payload-overlay__atom.tone-complete,
-.payload-overlay__atom.tone-session {
+.payload-surface__atom.tone-agent,
+.payload-surface__atom.tone-complete,
+.payload-surface__atom.tone-session {
   --log-tone: var(--teal);
 }
 
-.payload-overlay__atom.tone-reasoning,
-.payload-overlay__atom.tone-signal,
-.payload-overlay__atom.tone-gate {
+.payload-surface__atom.tone-reasoning,
+.payload-surface__atom.tone-signal,
+.payload-surface__atom.tone-gate {
   --log-tone: var(--violet);
 }
 
-.payload-overlay__atom.tone-tool {
+.payload-surface__atom.tone-tool {
   --log-tone: var(--amber);
 }
 
 /* PreToolUse is the call going out, PostToolUse the observation coming back.
    They share the tool tone in the LOG but carry different phase colours in
    the chain and the rail, so a call and its result read apart at a glance. */
-.payload-overlay__atom.hook-pre {
+.payload-surface__atom.hook-pre {
   --log-tone: var(--cyan);
 }
 
-.payload-overlay__atom.hook-post {
+.payload-surface__atom.hook-post {
   --log-tone: var(--teal);
 }
 
-.payload-overlay__atom.tone-failed {
+.payload-surface__atom.tone-failed {
   --log-tone: var(--red);
 }
 
@@ -7337,7 +7302,7 @@ pre,
    under the pointer and shows that log atom's own data (turn, key, type,
    status, time, paired duration and summary), replacing the native `title`
    tooltip that could neither be styled nor read in full. */
-.payload-overlay__atom-hover {
+.payload-surface__atom-hover {
   position: fixed;
   z-index: 70;
   top: 0;
@@ -7351,8 +7316,12 @@ pre,
   animation: run-history-hovercard-in 120ms ease-out;
 }
 
-.payload-overlay__atom-hover-card {
-  max-width: min(420px, calc(100vw - 24px));
+.payload-surface__atom-hover-card {
+  /* Bounded width: a short atom should not shrink the card to a sliver, and a
+     long KEY must not let it swallow the console. Grows with content between
+     the two caps — kept compact so a hover glance does not blanket the rail. */
+  min-width: 200px;
+  max-width: min(340px, calc(100vw - 24px));
   /* A hover card must not blanket the console: it stays under a fixed cap,
      the long summary folds inside it, and the expanded text scrolls here. */
   max-height: min(360px, calc(100vh - 24px));
@@ -7374,16 +7343,16 @@ pre,
   transition: max-height 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.payload-overlay__atom-hover-card::-webkit-scrollbar {
+.payload-surface__atom-hover-card::-webkit-scrollbar {
   width: 6px;
 }
 
-.payload-overlay__atom-hover-card::-webkit-scrollbar-thumb {
+.payload-surface__atom-hover-card::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: color-mix(in srgb, var(--violet) 62%, var(--line));
 }
 
-.payload-overlay__atom-hover-head {
+.payload-surface__atom-hover-head {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -7392,119 +7361,111 @@ pre,
   border-bottom: 1px solid var(--line);
 }
 
-.payload-overlay__atom-hover-sequence {
+.payload-surface__atom-hover-sequence {
   color: var(--violet);
   font-family: var(--font-mono, monospace);
   font-weight: var(--weight-medium, 600);
 }
 
-.payload-overlay__atom-hover-turn {
+.payload-surface__atom-hover-turn {
   color: var(--muted);
   font-family: var(--font-mono, monospace);
 }
 
-.payload-overlay__atom-hover-event {
+.payload-surface__atom-hover-event {
   color: var(--text-strong);
   font-weight: var(--weight-medium, 600);
   overflow-wrap: anywhere;
 }
 
-.payload-overlay__atom-hover-fields {
+.payload-surface__atom-hover-fields {
   display: grid;
   gap: 4px;
   margin: 8px 0 0;
 }
 
-.payload-overlay__atom-hover-fields > div {
+.payload-surface__atom-hover-fields > div {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
   gap: 8px;
 }
 
-.payload-overlay__atom-hover-fields dt {
+.payload-surface__atom-hover-fields dt {
   color: var(--muted);
   font-family: var(--font-mono, monospace);
 }
 
-.payload-overlay__atom-hover-fields dd {
+.payload-surface__atom-hover-fields dd {
   min-width: 0;
   margin: 0;
   color: var(--text);
   overflow-wrap: anywhere;
 }
 
-.payload-overlay__atom-hover-summary {
-  margin: 9px 0 0;
-  padding-top: 7px;
+.payload-surface__atom-hover-summary {
+  margin: 5px 0 0;
+  padding-top: 4px;
   border-top: 1px solid var(--line);
-  color: var(--text);
-  line-height: 1.5;
+  /* Footer prose reads as a de-emphasized preview, not a second body: one
+     step under the fields' colour and a tighter leading so three clamped
+     lines stay compact. The block grows with its text and caps at three
+     lines (line-clamp below); the height is content-driven, never reserved. */
+  color: var(--muted-soft, var(--muted));
+  line-height: 1.3;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-/* A captured response can be thousands of characters: clamp the resting
-   summary to a readable slice and let the explicit toggle reveal the rest. */
-.payload-overlay__atom-hover-summary.is-clamped {
+/* A captured response can be thousands of characters. The card is a glance:
+   it grows with its content and the summary stops at three lines, with no
+   fold to hunt for — the click lands the reader on the atom and the full text. */
+.payload-surface__atom-hover-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 8;
-  line-clamp: 8;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
 }
 
-/* Expanded, the summary owns the scroll: the fold toggle and the jump hint
-   stay visible at the bottom of the card while the long text scrolls above
-   them. Wheel and keyboard scrolling both stay inside the card. */
-.payload-overlay__atom-hover-summary.is-expanded {
-  /* 150px leaves the head, fields, toggle and jump hint inside the 360px card
-     cap; only the long body scrolls, so the controls never fall below it. */
-  max-height: 150px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 8px;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--violet) 62%, var(--line)) transparent;
-}
-
-.payload-overlay__atom-hover-summary.is-expanded::-webkit-scrollbar {
-  width: 6px;
-}
-
-.payload-overlay__atom-hover-summary.is-expanded::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--violet) 62%, var(--line));
-}
-
-.payload-overlay__atom-hover-toggle {
-  margin-top: 6px;
-  padding: 2px 8px;
-  border: 1px solid var(--line-bright);
-  border-radius: 5px;
-  background: transparent;
+.payload-surface__atom-hover-hint {
+  margin: 4px 0 0;
+  /* The footer affordance stays a quiet footnote at the card's own caption
+     scale (not a larger 0.6875rem), so it never outshouts the fields above. */
   color: var(--muted);
-  cursor: pointer;
-  font-family: inherit;
-  font-size: var(--text-overline);
+  font-size: var(--text-caption);
 }
 
-.payload-overlay__atom-hover-toggle:hover {
-  border-color: var(--violet);
-  color: var(--text-strong);
-}
-
-.payload-overlay__atom-hover-hint {
-  margin: 7px 0 0;
-  color: var(--muted);
-  font-size: 0.6875rem;
-}
-
-.payload-overlay__content {
+.payload-surface__content {
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+}
+
+/* Switching Agent / Preview / Code swaps the reading; the new one fades in
+   from a 4px lift so the swap reads as a change of surface rather than a
+   flicker. The class is armed by the mode change (and by opening the view),
+   then disarmed, so a still pane never keeps an animation attached. */
+.payload-surface__content.is-entering {
+  animation: payload-surface-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes payload-surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payload-surface__content.is-entering {
+    animation: none;
+  }
 }
 
 
@@ -8180,7 +8141,9 @@ pre,
   grid-template-columns: minmax(72px, max-content) 1fr;
   gap: 10px;
   align-items: start;
-  padding: 6px 8px;
+  /* Same rule as the related-data rows: a one-line field is a line, not a
+     band — 3px inset keeps the pair tight without cropping a wrapped value. */
+  padding: 3px 8px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--panel-raised, var(--panel)) 58%, transparent);
   font-size: 0.75rem;
@@ -8439,7 +8402,7 @@ pre,
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 72%, var(--line));
+  background: var(--progress-dot);
   transform: translateX(-50%);
   transition: background 140ms ease, transform 140ms ease;
 }
@@ -8453,7 +8416,7 @@ pre,
   /* Passed turns read as completed: the app's success green, ringed against
      the bar so a marker never disappears into the teal → violet fill. */
   background: var(--green);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 28%, var(--bg));
+  box-shadow: 0 0 0 2px var(--progress-dot-ring);
 }
 
 /* The turn the reader's position has just reached breathes: a soft pulse
@@ -8465,7 +8428,7 @@ pre,
   /* The turn being executed reads as in progress: the deeper blue keeps the
      dot legible on the pale end of the teal → violet fill. */
   background: var(--blue-deep);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue-deep) 30%, var(--bg));
+  box-shadow: 0 0 0 2px var(--progress-dot-ring);
   animation: agent-progress-breathe 1.6s ease-in-out infinite;
 }
 
@@ -9229,7 +9192,7 @@ pre,
 
 /* The global layer is a reading surface, not the narrow inspector: the raw
    payload gets the same step up as its Markdown sibling. */
-.payload-overlay .json-viewer__rows {
+.payload-surface .json-viewer__rows {
   font-size: var(--text-label);
 }
 
@@ -11595,6 +11558,51 @@ pre,
   color: var(--muted);
 }
 
+/* A live AskUserQuestion is the one card that must stay reachable while the
+   reader scrolls through collapsed history. The header never scrolls, so the
+   chip carries the question text (not just a count) and one click lands on
+   the inline answer surface. It is deliberately distinct from the muted stat
+   chips: amber marks a request that is still holding the run open. */
+.agent-transcript__question-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(420px, 100%);
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--amber) 52%, var(--line-bright));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 12%, var(--panel));
+  color: var(--amber);
+  cursor: pointer;
+  letter-spacing: 0;
+}
+
+.agent-transcript__question-chip:hover {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 20%, var(--panel));
+}
+
+.agent-transcript__question-chip svg {
+  flex: 0 0 auto;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.agent-transcript__question-chip-label {
+  flex: 0 0 auto;
+  font-weight: var(--weight-medium, 600);
+}
+
+.agent-transcript__question-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .agent-transcript__stat {
   display: inline-flex;
   align-items: center;
@@ -11637,6 +11645,32 @@ pre,
 
 .agent-transcript__stat-text {
   min-width: 0;
+}
+
+/* The hero execution clock: the digits read first (full chip size, medium
+   weight) while the unit letters — M / H / s / D — are set noticeably smaller
+   and lighter, so `1M28s` reads as "one minute, twenty-eight seconds" rather
+   than a single run-on token. A small gap separates each `value+unit` part,
+   and a tighter gap separates the value from its own unit. */
+.agent-transcript__clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+  font-weight: var(--weight-medium, 600);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-transcript__clock-part {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.05em;
+}
+
+.agent-transcript__clock-unit {
+  font-size: 0.7em;
+  font-weight: var(--weight-regular, 400);
+  letter-spacing: 0.04em;
+  opacity: 0.82;
 }
 
 /* A count is also a jump target: hover names the steps behind it, click lands
@@ -11776,10 +11810,15 @@ pre,
      scrolls inside instead. */
   max-height: min(34vh, 288px);
   overflow-y: auto;
-  /* No right gutter: the thin scrollbar hugs the card's border directly. The
-     rows keep their own right inset, so the turn column never touches the
-     thumb. A visible thin scrollbar keeps the affordance readable on any
-     platform (macOS overlay scrollbars included). */
+  /* The card pads 14px on the right, so a plain child list would leave its
+     scrollbar stranded 14px in from the border. Bleed the list to the card's
+     right edge (negative margin) and re-inset its own content, so the thin
+     scrollbar hugs the border while the rows stay clear of the thumb. */
+  margin-right: -14px;
+  padding-right: 14px;
+  /* No left gutter is needed: the list keeps the card's left padding. The
+     visible thin scrollbar keeps the affordance readable on any platform
+     (macOS overlay scrollbars included). */
   scrollbar-width: thin;
   scrollbar-color: var(--line-bright) transparent;
 }
@@ -11797,10 +11836,11 @@ pre,
   border-radius: 4px;
 }
 
-/* The rows reach the list's inner right edge (no card gutter), so give them
-   their own right inset to keep the turn label clear of the scrollbar. */
+/* The rows span the list's content box, which the list's 14px right padding
+   already trims clear of the scrollbar, so the sequence (left) and turn
+   (right) columns sit symmetric against the card's padding. */
 .agent-transcript__stat-card-row {
-  padding-right: 4px;
+  padding-right: 0;
 }
 
 /* A run-level clock has two readings and two treatments: teal while it is
@@ -12720,6 +12760,65 @@ pre,
  * question reads as answered. Teal (the answer / live tone) sets it apart
  * from the amber execution block; a finished run lights it up so the
  * recorded answer is unmistakable against the still-executing steps. */
+/* AGENT RECORD answers a live question inline. With no floating card, the
+   step itself announces the wait — a quiet teal line above the shared answer
+   surface, mounted only while the request is genuinely answerable. */
+.agent-step__question-live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 9px;
+  color: var(--teal);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* The Stop's own closing note sits inside the card, next to the exception
+   badge. It is a compact labelled pair, not a second body: `mode` is a token
+   and `response` is the one OR-chain the projection already resolved. */
+.agent-step__stop-summary {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 11px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--amber) 34%, var(--line-bright));
+  border-left: 3px solid var(--amber);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--panel) 84%, var(--amber) 16%);
+}
+
+.agent-step__stop-field {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.agent-step__stop-field b {
+  flex: 0 0 auto;
+  color: var(--amber);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.agent-step__stop-field code {
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.agent-step__stop-response {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .agent-step__answers {
   margin: 0 0 10px;
   padding: 9px 12px 10px;
@@ -12791,7 +12890,7 @@ pre,
   color: var(--text-strong);
 }
 
-.agent-step__related .payload-overlay__fields {
+.agent-step__related .payload-surface__fields {
   margin-top: 8px;
 }
 

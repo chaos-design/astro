@@ -501,6 +501,33 @@ test("a subscript call is code, but a plan sketching a type stays a document", (
   assert.equal(contentToMarkdown(plan), plan);
 });
 
+test("a document that fences its own diagram keeps the fence renderable", () => {
+  // An agent reply that is a table + a ```mermaid block + one sketched
+  // `const …;` line. Before the fix, the sketch's punctuation fired the
+  // typescript codeWins branch and the WHOLE document fenced into a single
+  // language block, escaping the inner ``` fences so the diagram never
+  // rendered. Self-fenced text is a document, not an unnamed code field.
+  const document = [
+    "要点：先补全派生层。",
+    "",
+    "| 列 | 职责 |",
+    "| --- | --- |",
+    "| 中列 | canvas · ActiveView |",
+    "",
+    "```mermaid",
+    "flowchart TB",
+    '  EVENTS["live"] --> TOP["topology"]',
+    "```",
+    "",
+    "const view = buildAgentView(events); // 只读投影",
+  ].join("\n");
+  const markdown = contentToMarkdown(document);
+  assert.equal(markdown, document);
+  // The inner mermaid fence survives so the renderer can draw the diagram.
+  assert.match(markdown, /```mermaid/);
+  assert.doesNotMatch(markdown, /^```\s*typescript/m);
+});
+
 test("a bare string tool response is content, not metadata", () => {
   const split = splitPayloadPreview({ tool_response: "pnpm build" });
   assert.equal(split.content, "pnpm build");

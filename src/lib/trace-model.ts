@@ -435,36 +435,24 @@ export function formatDuration(milliseconds: number) {
     return "--";
   }
   const totalSeconds = Math.max(0, Math.round(milliseconds / 1000));
+  const pad2 = (value: number) => String(value).padStart(2, "0");
   if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
+    return `${pad2(totalSeconds)}s`;
   }
   const seconds = totalSeconds % 60;
   const totalMinutes = Math.floor(totalSeconds / 60);
   if (totalMinutes < 60) {
-    const minutes = totalMinutes;
-    return `${minutes}m ${seconds}s`;
+    return `${pad2(totalMinutes)}m ${pad2(seconds)}s`;
   }
-  const hours = Math.floor(totalMinutes / 60);
+  // From an hour up the reading is fixed-shape: H / M / S are always printed,
+  // each padded to two digits so a ticking value never reflows. Once a run
+  // reaches a full 24h a day tier is prefixed — its count is a single natural
+  // digit (never padded), so `43h 02m 32s` reads `1D 19h 02m 32s`.
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
   const minutes = totalMinutes % 60;
-  return `${hours}h ${minutes}m ${seconds}s`;
-}
-
-/**
- * The Agent header's execution clock: a fixed `HH:MM:SS` with two digits per
- * unit and leading zeros. Unlike the stepped `formatDuration`, the string is
- * always the same eight characters, so a live run ticking each second never
- * shifts the chip — the header row stays put while the number advances.
- */
-export function formatExecutionClock(milliseconds: number) {
-  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
-    return "--:--:--";
-  }
-  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  const hms = `${pad2(hours)}h ${pad2(minutes)}m ${pad2(seconds)}s`;
+  return days > 0 ? `${days}D ${hms}` : hms;
 }
 
 type SessionDisplayStateSource = {

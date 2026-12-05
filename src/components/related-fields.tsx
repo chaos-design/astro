@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { ZoomableImage } from "@/components/image-zoom";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,51 @@ import {
   type RelatedField,
 } from "@/lib/payload-preview";
 import { findDataImages, replaceDataImages } from "@/lib/embedded-image";
+
+/** A scalar-array value longer than this folds behind a 展开 control. */
+const LIST_COLLAPSE_AT = 5;
+
+/**
+ * A scalar-array value shown one item per line. Such a value is often a long
+ * captured blob (a `tool_response` file list, a multi-line match dump) that,
+ * rendered in full, pushes the pane down and leaves a large empty band under
+ * it. It therefore folds to its first few rows: the 展开 control reveals the
+ * rest, which then grows to fit its content but scrolls past a capped height
+ * instead of running off the pane. Short lists (at most the threshold) render
+ * in full with no control, so the fold never hides a small value.
+ */
+function RelatedItemList({ items }: { items: readonly string[] }) {
+  const collapsible = items.length > LIST_COLLAPSE_AT;
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded || !collapsible ? items : items.slice(0, LIST_COLLAPSE_AT);
+  return (
+    <>
+      <ul className={cn(expanded && collapsible && "is-scrollable")}>
+        {shown.map((item, index) => (
+          <li key={index} title={item}>
+            {item || "—"}
+          </li>
+        ))}
+      </ul>
+      {collapsible ? (
+        <button
+          aria-expanded={expanded}
+          className="payload-surface__field-more"
+          onClick={() => setExpanded((current) => !current)}
+          title={expanded ? "收起列表" : `展开全部 ${items.length} 项`}
+          type="button"
+        >
+          {expanded ? "收起" : `展开 ${items.length} 项`}
+          {expanded ? (
+            <ChevronUp aria-hidden="true" />
+          ) : (
+            <ChevronDown aria-hidden="true" />
+          )}
+        </button>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * One related-data value. Long values fold behind their own control so a
@@ -27,22 +72,22 @@ export function RelatedValue({ value }: { value: string }) {
   const images = findDataImages(value);
   if (images.length) {
     return (
-      <span className="payload-overlay__field-images">
+      <span className="payload-surface__field-images">
         {images.map((src, index) => (
           <ZoomableImage
             alt={`内嵌图片 ${index + 1}`}
-            className="payload-overlay__field-image"
+            className="payload-surface__field-image"
             key={src}
             loading="lazy"
             src={src}
           />
         ))}
-        <span className="payload-overlay__field-image-note">
+        <span className="payload-surface__field-image-note">
           {images.length} 张内嵌图片
         </span>
         <button
           aria-expanded={expanded}
-          className="payload-overlay__field-more"
+          className="payload-surface__field-more"
           onClick={() => setExpanded((current) => !current)}
           title={expanded ? "收起原始字段" : "查看原始字段"}
           type="button"
@@ -61,7 +106,7 @@ export function RelatedValue({ value }: { value: string }) {
     <>
       <span
         className={cn(
-          "payload-overlay__field-text",
+          "payload-surface__field-text",
           !expanded && "is-folded",
         )}
       >
@@ -69,7 +114,7 @@ export function RelatedValue({ value }: { value: string }) {
       </span>
       <button
         aria-expanded={expanded}
-        className="payload-overlay__field-more"
+        className="payload-surface__field-more"
         onClick={() => setExpanded((current) => !current)}
         title={expanded ? "收起该值" : "展开该值全文"}
         type="button"
@@ -89,7 +134,7 @@ export function RelatedValue({ value }: { value: string }) {
  * The complete captured-field inventory, shared by the overlay's Preview pane
  * and every Agent view step. `orderRelated` stays the one ordering source.
  */
-export function RelatedFields({
+export const RelatedFields = memo(function RelatedFields({
   fields,
   resetToken = "",
 }: {
@@ -98,10 +143,10 @@ export function RelatedFields({
   resetToken?: string;
 }) {
   if (!fields.length) {
-    return <p className="payload-overlay__empty">没有关联数据。</p>;
+    return <p className="payload-surface__empty">没有关联数据。</p>;
   }
   return (
-    <dl className="payload-overlay__fields">
+    <dl className="payload-surface__fields">
       {fields.map((field) => {
         // Array elements open with their own indexed row (`questions[0]`,
         // `options[1]`) and their members indent beneath it, so a repeated
@@ -115,8 +160,8 @@ export function RelatedFields({
         return (
           <div
             className={cn(
-              "payload-overlay__field",
-              field.groupHeader && "payload-overlay__field--group",
+              "payload-surface__field",
+              field.groupHeader && "payload-surface__field--group",
               field.annotation && "is-annotation",
             )}
             key={`${resetToken}\u0000${field.key}`}
@@ -128,7 +173,7 @@ export function RelatedFields({
           >
             <dt title={field.key}>
               {field.groupHeader ? (
-                <span className="payload-overlay__field--group-index">
+                <span className="payload-surface__field--group-index">
                   {field.label}
                 </span>
               ) : (
@@ -136,14 +181,8 @@ export function RelatedFields({
               )}
             </dt>
             {field.groupHeader ? null : field.items ? (
-              <dd className="payload-overlay__field-list">
-                <ul>
-                  {field.items.map((item, index) => (
-                    <li key={index} title={item}>
-                      {item || "—"}
-                    </li>
-                  ))}
-                </ul>
+              <dd className="payload-surface__field-list">
+                <RelatedItemList items={field.items} />
               </dd>
             ) : (
               <dd>
@@ -155,4 +194,4 @@ export function RelatedFields({
       })}
     </dl>
   );
-}
+});

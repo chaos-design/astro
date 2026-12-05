@@ -11,6 +11,7 @@ import {
   isLatestStepVisible,
   latestStepHiddenOutside,
   progressPanToNewestTick,
+  progressTickLayout,
   PROGRESS_TICK_INSET,
   shouldDisarmProgressFollow,
   shouldRearmProgressFollow,
@@ -186,6 +187,36 @@ test("the progress pan lands the newest dot inside the window and holds still", 
   assert.equal(center - pan, trackWidth - PROGRESS_TICK_INSET);
   // A sub-pixel growth must not restart the 420ms slide.
   assert.equal(progressPanToNewestTick(1, layerWidth + 0.6, trackWidth, pan), pan);
+});
+
+test("progress dots lay out on a time axis with a per-segment minimum", () => {
+  const t0 = 1_000_000;
+  // Three turns: near-instant between 1→2 (floor only), a big idle gap
+  // 2→3 (full capped extra). The natural width must grow with that gap.
+  const { fracs, natural } = progressTickLayout([t0, t0 + 200, t0 + 40_000]);
+  // First and last dots always pin the layer's ends.
+  assert.equal(fracs[0], 0);
+  assert.equal(fracs[fracs.length - 1], 1);
+  // Two near-instant turns get only the floor; the wide gap gets floor + the
+  // capped spread, so the middle dot sits left of centre.
+  assert.ok(fracs[1] < 0.5, `fracs[1]=${fracs[1]} should sit before the middle`);
+  // The natural width exceeds the two insets by the total inner span.
+  assert.ok(natural > 2 * PROGRESS_TICK_INSET);
+});
+
+test("a run with no time gaps fills the track evenly instead of piling left", () => {
+  // All timestamps identical → zero wall-clock span → dots spread evenly and
+  // the natural width is driven by the caller's minimum, not by a 0px total.
+  const { fracs, natural } = progressTickLayout([5, 5, 5], 300);
+  assert.equal(fracs[0], 0);
+  assert.equal(fracs[1], 0.5);
+  assert.equal(fracs[2], 1);
+  assert.equal(natural, 300);
+});
+
+test("an empty or single turn degrades to the minimum layout", () => {
+  assert.deepEqual(progressTickLayout([]), { fracs: [], natural: 14 });
+  assert.deepEqual(progressTickLayout([7], 400), { fracs: [0], natural: 400 });
 });
 
 test("the progress strip follows only at the absolute bottom of the message", () => {

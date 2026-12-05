@@ -101,6 +101,54 @@ test("a run with no AgentMessage projects its Stop final message as a reply", ()
   assert.match(reply.text, /Implementation complete/);
 });
 
+test("a Stop step reads mode and the response OR chain beside its status", () => {
+  // The response is one OR chain — preview, full text, legacy message — so
+  // each producer spelling reads and an empty value never shadows the next.
+  const cases: Array<[string, Record<string, string>, string]> = [
+    ["preview", { responsePreview: "short", responseText: "long", last_assistant_message: "legacy" }, "short"],
+    ["text", { responseText: "long", last_assistant_message: "legacy" }, "long"],
+    ["legacy", { last_assistant_message: "legacy" }, "legacy"],
+    ["empty preview", { responsePreview: "", responseText: "long" }, "long"],
+  ];
+  for (const [name, fields, expected] of cases) {
+    const events = copyEvents((event) => {
+      if (event.eventName === "Stop") {
+        event.payload = { ...event.payload, mode: "yolo", ...fields };
+      }
+    });
+    const view = buildAgentView(events, "chatgpt");
+    const stop = view.steps.find((step) => step.eventId === events.find((event) => event.eventName === "Stop")!.id);
+    assert.ok(stop, `${name}: a Stop step exists`);
+    assert.deepEqual(
+      stop!.stop,
+      { mode: "yolo", response: expected },
+      `${name}: the mode and first non-empty response are carried`,
+    );
+  }
+});
+
+test("only a Stop with captured closing fields opens a note", () => {
+  const events = createDemoEvents(NOW);
+  const stopId = events.find((event) => event.eventName === "Stop")!.id;
+  const view = buildAgentView(events);
+  const noted = view.steps.filter((step) => step.stop !== null);
+  assert.ok(noted.length > 0, "the demo Stop still reads");
+  assert.ok(
+    noted.every((step) => step.eventId === stopId),
+    "no non-Stop step invents a closing note",
+  );
+
+  const bare = copyEvents((event) => {
+    if (event.eventName === "Stop") {
+      event.payload = {};
+    }
+  });
+  assert.ok(
+    buildAgentView(bare).steps.every((step) => step.stop === null),
+    "an empty Stop payload opens no note",
+  );
+});
+
 test("parses the question once and binds it to the blocking start event", () => {
   const view = buildAgentView(createDemoEvents(NOW));
   const question = view.steps.find((step) => step.kind === "question");
