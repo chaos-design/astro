@@ -96,11 +96,35 @@ async function run() {
     // below instead of being silently dropped.
     const payload = JSON.parse(input || "{}");
     const payloads = adaptZcodePayload(payload);
-    const events = payloads.length
-      ? recorder.appendTraceEvents(payloads, runtimeConfig.environment, {
-          source: getCliOption("source") || "zcode",
+    const source = getCliOption("source") || "zcode";
+    // ZCode's hook names a transcript on every event, but its thinking and
+    // intermediate replies never appear in the hook payload itself. This
+    // adapter bypasses the recorder's `run()` (which recovers those artifacts
+    // for the other hook-only clients), so recover them here before writing
+    // the host event: the reasoning steps land in the LOG in the order the
+    // model produced them, not after the tool record that happened to close
+    // the transcript tail. Read with the host's own event name so the reader
+    // armed by PostToolUse / Stop actually runs.
+    const recovered = payloads.length
+      ? recorder.recoverTranscriptEvents(payload, runtimeConfig.environment, {
+          source,
+          eventName: payloads[0]?.eventName,
         })
       : [];
+    let events = [];
+    if (recovered.length > 0) {
+      events = recorder.appendTraceEvents(recovered, runtimeConfig.environment, {
+        source,
+      });
+    }
+    if (payloads.length) {
+      events = [
+        ...events,
+        ...recorder.appendTraceEvents(payloads, runtimeConfig.environment, {
+          source,
+        }),
+      ];
+    }
     recorded = events.length > 0;
     for (const diagnostic of runtimeConfig.diagnostics) {
       process.stderr.write(`${formatRuntimeConfigDiagnostic(diagnostic)}\n`);

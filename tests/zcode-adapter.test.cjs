@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
 const test = require("node:test");
 const {
   adaptZcodePayload,
@@ -132,4 +134,25 @@ test("UserPromptSubmit payloads keep their prompt text", () => {
 
   assert.equal(event.eventName, "UserPromptSubmit");
   assert.equal(adapted.prompt, "Run the test suite");
+});
+
+test("the ZCode adapter recovers transcript thinking before the host event", () => {
+  // ZCode's thinking lives in the transcript its hook names, never in the
+  // hook payload. The adapter bypasses the recorder's run(), so it must call
+  // the same recovery the other hook-only clients get — before writing the
+  // host event, so the LOG reads in the order the model produced it. Both the
+  // canonical recorder and the portable plugin mirror must carry it.
+  for (const file of [
+    "plugin/zcode-adapter.cjs",
+    "zcode-plugin/plugin/zcode-adapter.cjs",
+  ]) {
+    const source = readFileSync(join(__dirname, "..", file), "utf8");
+    assert.match(source, /recorder\.recoverTranscriptEvents\(/);
+    const recoverAt = source.indexOf("recorder.recoverTranscriptEvents(");
+    const hostWriteAt = source.indexOf("appendTraceEvents(payloads");
+    assert.ok(
+      recoverAt >= 0 && hostWriteAt > recoverAt,
+      `${file}: recovery must precede the host event write`,
+    );
+  }
 });
