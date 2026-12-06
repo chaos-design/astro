@@ -1394,6 +1394,13 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   assert.match(agentTranscript, /第 \{hoveredTick\.tick\.turn\} 轮/);
   assert.doesNotMatch(agentTranscript, /<span className="agent-transcript__progress-tip"/);
   assert.match(stylesForOverlay, /\.agent-transcript__progress-tip \{[\s\S]*?width: 148px[\s\S]*?pointer-events: none/);
+  // The tip opens below the strip: above it sit the header's stat chips and
+  // the canvas toolbar, whose opaque rows clipped the tip's title line.
+  assert.match(stylesForOverlay, /\.agent-transcript__progress-tip \{[\s\S]*?top: calc\(100% \+ 6px\)/);
+  assert.doesNotMatch(stylesForOverlay, /\.agent-transcript__progress-tip \{[\s\S]*?bottom: calc\(100%/);
+  // A one-line field value must not inherit the markdown paragraph's bottom
+  // margin as a blank band under a scalar like `Bash`.
+  assert.match(stylesForOverlay, /\.payload-item__field dd \.markdown-preview > :last-child \{[\s\S]*?margin-bottom: 0/);
   // The bed casts a soft shadow downward so the strip reads above the list;
   // the hidden strip has no height and no visible shadow of its own.
   assert.match(progressCss, /box-shadow:[\s\S]*?0 2px 5px -3px rgb\(0 0 0 \/ 55%\)[\s\S]*?0 8px 16px -8px rgb\(0 0 0 \/ 45%\)/);
@@ -1659,4 +1666,13 @@ test("the payload view stays truthful in its loading and empty states", () => {
   assert.match(surface, /payload-surface__empty/);
   // A first snapshot in flight shows the loading copy, never "0 runs".
   assert.match(payloadViewBinding, /loading=\{!eventsLoaded && !isDemo\}/);
+});
+
+test("the toolbar view-switch glyphs are legible and centre-aligned", () => {
+  // A 14px icon next to the small mono caption; centred so it shares the
+  // label's vertical midline instead of riding high on a 16px box.
+  assert.match(
+    stylesForOverlay,
+    /\.prompt-input__mode \[data-slot="toggle-group-item"\] svg \{[\s\S]*?width: 14px;[\s\S]*?height: 14px;[\s\S]*?align-self: center/,
+  );
 });

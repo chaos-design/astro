@@ -5701,13 +5701,12 @@ pre,
   font-weight: var(--weight-medium);
 }
 
-/* The inline glyph scales with the label instead of a fixed 16px: at the
-   small meta font a 16px icon sat on a higher optical centre than the text,
-   so the pair read as off-axis. Tying the icon to 0.95em puts glyph and
-   caption on the same baseline and the same vertical midline. */
+/* A clear 14px glyph with the small mono caption: large enough to read as an
+   icon, and centre-aligned so it shares the label's vertical midline instead
+   of riding high on a 16px box against meta-sized text. */
 .prompt-input__mode [data-slot="toggle-group-item"] svg {
-  width: 0.95em;
-  height: 0.95em;
+  width: 14px;
+  height: 14px;
   flex: 0 0 auto;
   align-self: center;
 }
@@ -8191,6 +8190,15 @@ pre,
   white-space: pre-wrap;
 }
 
+/* A one-line field value is rendered through MarkdownView, whose paragraphs
+   carry an 8px bottom margin for prose. Inside a label/value row that margin
+   becomes a blank band under a scalar like `Bash`, making the row look twice
+   its content. Drop it for the last block only so multi-paragraph values keep
+   their spacing. */
+.payload-item__field dd .markdown-preview > :last-child {
+  margin-bottom: 0;
+}
+
 /* The Agent chain's scroll progress: a hairline under the message list.
    The fill is the completion; each turn puts a tick at its own position, and
    the tick's card states the turn on hover. Ticks sit above the bar so they
@@ -8481,11 +8489,15 @@ pre,
   transform: translateX(-50%) scale(1.3);
 }
 
-/* The tip is mounted on the strip, above the track's overflow window, and
-   positioned from the hovered dot; a tip inside a tick used to be clipped. */
+/* The tip is mounted on the strip, outside the track's overflow window, and
+   positioned from the hovered dot; a tip inside a tick used to be clipped.
+   It opens *below* the strip: above it is the header's stat chips and the
+   canvas toolbar, whose opaque rows clipped the tip's title line no matter
+   how high its z-index. Below is the reading surface, where a floating tip is
+   expected to cover a card. */
 .agent-transcript__progress-tip {
   position: absolute;
-  bottom: calc(100% + 6px);
+  top: calc(100% + 6px);
   z-index: 40;
   display: grid;
   width: 148px;
