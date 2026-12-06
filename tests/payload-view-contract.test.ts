@@ -1676,3 +1676,18 @@ test("the toolbar view-switch glyphs are legible and centre-aligned", () => {
     /\.prompt-input__mode \[data-slot="toggle-group-item"\] svg \{[\s\S]*?width: 14px;[\s\S]*?height: 14px;[\s\S]*?align-self: center/,
   );
 });
+
+test("the stat card paints above the progress strip and view glyphs are centred", () => {
+  // The card opens down onto the strip and must clear its stacking context
+  // (z-index 30), or the bar's hairline is drawn across the card.
+  assert.match(
+    stylesForOverlay,
+    /\.agent-transcript__stat-card \{[\s\S]*?z-index: 40/,
+  );
+  // Symmetric inline padding keeps the icon+label group centred in each
+  // toggle instead of pushed left by the base toggle's inline-start inset.
+  assert.match(
+    stylesForOverlay,
+    /\.prompt-input__mode \[data-slot="toggle-group-item"\] \{[\s\S]*?padding-inline: 8px/,
+  );
+});
