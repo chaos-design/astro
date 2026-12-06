@@ -156,3 +156,76 @@ test("the ZCode adapter recovers transcript thinking before the host event", () 
     );
   }
 });
+
+test("ZCode rollout recovery yields reasoning, dedupes, and is incremental", () => {
+  const { recoverZcodeRollout, payloadsFromEntry } = require("../plugin/zcode-rollout.cjs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const fs = require("node:fs");
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astro-rollout-"));
+  const rollDir = path.join(tmp, "rollout");
+  fs.mkdirSync(rollDir);
+  const target = path.join(rollDir, "model-io-sess_test.jsonl");
+  fs.writeFileSync(target, [
+    JSON.stringify({
+      type: "model_io",
+      requestId: "req-1",
+      attempt: 1,
+      completedAt: "2026-12-06T10:00:00.000Z",
+      response: { reasoningText: "thinking one", text: "reply one" },
+    }),
+    JSON.stringify({
+      type: "model_io",
+      requestId: "req-2",
+      attempt: 2,
+      completedAt: "2026-12-06T10:01:00.000Z",
+      response: { reasoningText: "thinking two", text: "" },
+    }),
+    JSON.stringify({ type: "other", response: {} }),
+  ].join("\n") + "\n");
+  const env = { ASTRO_ZCODE_ROLLOUT_DIR: rollDir };
+  const stateDir = path.join(tmp, "state");
+
+  const first = recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir });
+  assert.deepEqual(first.map((p) => p.eventName), [
+    "Reasoning", "AgentMessage", "Reasoning",
+  ]);
+  assert.equal(first[0].payload.text, "thinking one");
+  assert.equal(first[1].payload.message, "reply one");
+  assert.equal(first[0].payload.recoveredFrom, "zcode-rollout");
+  assert.ok(first[0].payload.messageId);
+
+  // A second read of the unchanged file adds nothing.
+  assert.deepEqual(
+    recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir }),
+    [],
+  );
+
+  // A newly appended call is picked up incrementally.
+  fs.appendFileSync(target, JSON.stringify({
+    type: "model_io",
+    requestId: "req-3",
+    attempt: 1,
+    completedAt: "2026-12-06T10:02:00.000Z",
+    response: { reasoningText: "thinking three", text: "" },
+  }) + "\n");
+  const appended = recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir });
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].payload.text, "thinking three");
+
+  // A non-model_io entry and one with no artifacts yield nothing.
+  assert.deepEqual(payloadsFromEntry({ type: "other", response: {} }, {
+    sessionId: "s", cwd: null, source: "zcode", now: new Date().toISOString(),
+  }), []);
+});
+
+test("both ZCode adapter copies recover from the durable rollout", () => {
+  for (const file of [
+    "plugin/zcode-adapter.cjs",
+    "zcode-plugin/plugin/zcode-adapter.cjs",
+  ]) {
+    const source = readFileSync(join(__dirname, "..", file), "utf8");
+    assert.match(source, /recoverZcodeRollout\(/);
+  }
+});

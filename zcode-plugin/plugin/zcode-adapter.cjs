@@ -1,8 +1,10 @@
+const path = require("node:path");
 const recorder = require("./trace-recorder.cjs");
 const {
   formatRuntimeConfigDiagnostic,
   loadRuntimeConfig,
 } = require("./runtime-config.cjs");
+const { recoverZcodeRollout } = require("./zcode-rollout.cjs");
 
 // ZCode fires exactly seven hook events; anything else on stdin is not a
 // traceable ZCode lifecycle moment.
@@ -111,9 +113,28 @@ async function run() {
           eventName: payloads[0]?.eventName,
         })
       : [];
+    // ZCode's hook transcript path is a temp file that is already gone when
+    // the hook reads it, so transcript recovery alone yields nothing. Its
+    // durable thinking lives in ~/.zcode/cli/rollout/model-io-<session>.jsonl;
+    // recover that too. Both are idempotent (byte-offset + seen-key cursors),
+    // so overlapping sources never duplicate a step.
+    const sessionId = String(
+      payload.sessionId || payload.session_id || "",
+    ).trim();
+    const stateDirectory = path.join(
+      recorder.resolveAstroHome(runtimeConfig.environment),
+      "transcript-state",
+    );
+    const rollout = recoverZcodeRollout({
+      sessionId,
+      environment: runtimeConfig.environment,
+      source,
+      stateDirectory,
+    });
+    const allRecovered = [...recovered, ...rollout];
     let events = [];
-    if (recovered.length > 0) {
-      events = recorder.appendTraceEvents(recovered, runtimeConfig.environment, {
+    if (allRecovered.length > 0) {
+      events = recorder.appendTraceEvents(allRecovered, runtimeConfig.environment, {
         source,
       });
     }
