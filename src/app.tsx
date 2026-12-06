@@ -2305,6 +2305,13 @@ const RunHistory = memo(function RunHistory({
   const activePromptRunRef = useRef<HTMLDivElement | null>(null);
   const hoverCardRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  // Widening the window ("load earlier") re-subscribes for a superset of the
+  // current list. The reader is mid-scroll when they ask for it, so remember
+  // where they were and restore that offset when the snapshot lands — jumping
+  // to the live row or the top would yank them out of the history they were
+  // reading. An explicit "reload latest" clears this and keeps the old
+  // point-at-newest behaviour.
+  const loadMoreScrollRef = useRef<number | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const hoverAnchorRef = useRef<HTMLElement | null>(null);
   const liveItemRef = useRef<HTMLElement | null>(null);
@@ -2440,6 +2447,15 @@ const RunHistory = memo(function RunHistory({
     if (!finished) {
       return;
     }
+    // A widened window is a superset of what was on screen: put the reader
+    // back at the offset they were reading instead of yanking them to the
+    // live row / top. Only an explicit "reload latest" points at the newest.
+    if (loadMoreScrollRef.current !== null) {
+      const offset = loadMoreScrollRef.current;
+      loadMoreScrollRef.current = null;
+      listRef.current?.scrollTo({ top: offset });
+      return;
+    }
     if (liveSummary.firstLiveKey) {
       jumpToLiveRun();
     } else {
@@ -2487,6 +2503,7 @@ const RunHistory = memo(function RunHistory({
         // load, so a still-armed observer would immediately load the next.
         loadArmedRef.current = false;
         setLoadArmed(false);
+        loadMoreScrollRef.current = list.scrollTop;
         onLoadMore();
       },
       { root: list, rootMargin: "120px" },
@@ -2511,6 +2528,7 @@ const RunHistory = memo(function RunHistory({
   const requestMore = useCallback(() => {
     loadArmedRef.current = false;
     setLoadArmed(false);
+    loadMoreScrollRef.current = listRef.current?.scrollTop ?? 0;
     onLoadMore();
   }, [onLoadMore]);
 
@@ -2715,7 +2733,10 @@ const RunHistory = memo(function RunHistory({
                 )}
                 disabled={reloading || isDemo}
                 aria-label="重新加载最新消息列表"
-                onClick={onReloadLatest}
+                onClick={() => {
+                  loadMoreScrollRef.current = null;
+                  onReloadLatest();
+                }}
               >
                 <RefreshCw aria-hidden="true" />
               </button>

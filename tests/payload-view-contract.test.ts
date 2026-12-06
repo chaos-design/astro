@@ -1341,7 +1341,9 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
     /\.agent-transcript__progress\.is-hidden \{[\s\S]*?height: 0[\s\S]*?opacity: 0/,
   );
   assert.match(progressCss, /\.agent-transcript__progress-ticks \{[\s\S]*?width 320ms/);
-  assert.match(progressCss, /\.agent-transcript__progress-fill \{[\s\S]*?width 180ms/);
+  assert.match(progressCss, /\.agent-transcript__progress-fill \{[\s\S]*?width 320ms/);
+  // Stepping between messages slides the dots on the shared time axis.
+  assert.match(stylesForOverlay, /\.agent-transcript__progress-tick \{[\s\S]*?transition: left 320ms/);
   // The bed lives on the track, so the reading starts between the buttons.
   assert.match(stylesForOverlay, /\.agent-transcript__progress-track::before \{[\s\S]*?inset: 4px 0 auto/);
   assert.doesNotMatch(stylesForOverlay, /\.agent-transcript__progress::before/);

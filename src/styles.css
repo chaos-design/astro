@@ -5701,6 +5701,17 @@ pre,
   font-weight: var(--weight-medium);
 }
 
+/* The inline glyph scales with the label instead of a fixed 16px: at the
+   small meta font a 16px icon sat on a higher optical centre than the text,
+   so the pair read as off-axis. Tying the icon to 0.95em puts glyph and
+   caption on the same baseline and the same vertical midline. */
+.prompt-input__mode [data-slot="toggle-group-item"] svg {
+  width: 0.95em;
+  height: 0.95em;
+  flex: 0 0 auto;
+  align-self: center;
+}
+
 .prompt-input__mode [data-slot="toggle-group-item"]:hover {
   color: var(--text);
   background: var(--panel-hover);
@@ -6761,6 +6772,7 @@ pre,
   /* Height comes from the key and value lines only: a short scalar must not
      inherit spare height from the grid row or a sibling's taller value. */
   align-content: start;
+  min-height: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 5px;
   font-size: var(--text-meta);
@@ -6904,12 +6916,16 @@ pre,
    indent itself is per-row inline padding set by the renderer. */
 .payload-surface__field--group {
   grid-template-columns: minmax(0, 1fr);
-  margin-top: 6px;
-  padding: 5px 8px 5px 10px;
+  /* A group header is a label, not a value row: keep it to one tight line so
+     it never reads as a blank band between the last field of one element and
+     the first of the next. */
+  margin-top: 4px;
+  padding: 2px 8px 2px 10px;
   border: 1px solid color-mix(in srgb, var(--violet) 26%, var(--line));
   border-bottom: 0;
   border-radius: 6px 6px 0 0;
   background: color-mix(in srgb, var(--violet) 8%, var(--panel-raised));
+  align-content: center;
 }
 
 .payload-surface__field--group dt {
@@ -8183,11 +8199,15 @@ pre,
   flex: none;
   /* Under the header, riding over its border edge to edge: the bed spans the
      whole strip, so the header's bottom hairline is covered for its entire
-     run. Lifted a little further into the header than a plain -1px overlap. */
+     run. Lifted a little further into the header than a plain -1px overlap.
+     This element creates its own stacking context, so its z-index bounds the
+     tick tooltip's: the strip must sit above the header's stat drop-downs
+     (z-index 20, which share the root context because the header has none)
+     or their open cards clip the tip's top edge. */
   margin-top: -3px;
   padding: 0 2px 2px;
   position: relative;
-  z-index: 1;
+  z-index: 30;
   /* A soft drop under the bed: the hairline alone let the strip merge into the
      message list below it. Spread is negative so the shadow stays under the
      bar instead of haloing the edge buttons. Hidden strips cast none. */
@@ -8372,7 +8392,7 @@ pre,
     color-mix(in srgb, var(--teal) 70%, transparent),
     var(--violet)
   );
-  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .agent-transcript__progress-tick {
@@ -8388,6 +8408,10 @@ pre,
   background: none;
   cursor: pointer;
   transform: translateX(-50%);
+  /* Stepping between messages rebuilds the ticks on the same time axis; the
+     dots slide to their new positions instead of snapping, matching the
+     layer's pan and the fill's own easing. */
+  transition: left 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .agent-transcript__progress-tick.is-active {
