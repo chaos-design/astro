@@ -1665,6 +1665,13 @@ test("the payload view stays truthful in its loading and empty states", () => {
   // payload is blank still renders its rail and reading.
   assert.match(surface, /if \(!atoms\.length\) \{/);
   assert.match(surface, /payload-surface__empty/);
+  // The empty canvas carries one large record glyph as its focal point.
+  assert.match(surface, /payload-surface__empty-icon/);
+  assert.match(surface, /<Bot \/>/);
+  assert.match(
+    stylesForOverlay,
+    /\.payload-surface__empty-icon \{[\s\S]*?width: 72px;[\s\S]*?height: 72px/,
+  );
   // A first snapshot in flight shows the loading copy, never "0 runs".
   assert.match(payloadViewBinding, /loading=\{!eventsLoaded && !isDemo\}/);
 });

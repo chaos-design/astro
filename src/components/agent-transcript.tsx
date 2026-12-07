@@ -672,6 +672,18 @@ function StepStatusBadge({
 /** Keep the pan highlight up for the whole slide, not just the click frame. */
 const PROGRESS_PAN_FEEDBACK_MS = 420;
 
+/**
+ * One edge-button click slides the tick window by this fraction of the
+ * *visible* track width, not of the total overflow. The old step was
+ * `0.6 * max` (max = layerWidth − trackWidth), so a long run leapt 60% of the
+ * whole timeline in a single click — a jump — while a barely-overflowing strip
+ * moved almost nothing. A steady page-per-click keeps every slide the same
+ * readable distance, so the dots visibly glide across the window one page at
+ * a time instead of teleporting. The step is clamped to `max` so the last
+ * click simply lands on the end without overshooting.
+ */
+const PROGRESS_PAN_PAGE_RATIO = 0.7;
+
 type ProgressTick = {
   /** The turn's first step, for the click-to-jump. */
   firstStepId: string;
@@ -796,8 +808,14 @@ function ChainProgress({
     if (max <= 0) {
       return;
     }
+    // One steady page of the *visible* track per click, not a fraction of the
+    // whole overflow. The old `0.6 * max` leapt 60% of the timeline on a long
+    // run (a jump) or barely moved on a tight strip; a fixed page-per-click
+    // makes every slide the same readable distance, so the dots glide across
+    // the window one page at a time. Clamped to `max` so the last click lands
+    // on the end without overshooting.
     onManualNavigate();
-    const next = Math.min(max, Math.max(0, panRef.current + direction * max * 0.6));
+    const next = Math.min(max, Math.max(0, panRef.current + direction * parentWidth * PROGRESS_PAN_PAGE_RATIO));
     panRef.current = next;
     setPan(next);
     setHoveredTick(null);

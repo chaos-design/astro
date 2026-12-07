@@ -6350,6 +6350,29 @@ pre,
   text-align: center;
 }
 
+/* A large record glyph anchors the empty canvas. Kept quiet — muted violet
+   on a soft badge — so it reads as "Agent record" without competing with the
+   caption, and grows to a readable focal point on the otherwise bare pane. */
+.payload-surface__empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 8px;
+  border: 1px solid color-mix(in srgb, var(--violet) 26%, var(--line));
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--violet) 9%, var(--panel-raised));
+  box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--violet) 35%, transparent);
+  color: var(--violet);
+}
+
+.payload-surface__empty-icon svg {
+  width: 36px;
+  height: 36px;
+  stroke-width: 1.5;
+}
+
 .payload-surface__empty .eyebrow {
   color: var(--muted-soft);
 }

@@ -1,4 +1,5 @@
 import {
+  Bot,
   ChevronDown,
   ChevronUp,
   Crosshair,
@@ -1061,6 +1062,11 @@ export function PayloadSurface({
     return (
       <section aria-label={label} className="payload-surface">
         <div className="payload-surface__empty" role="status">
+          {/* A large record glyph gives the empty canvas a focal point: the
+              single icon reads as "Agent record" before the caption does. */}
+          <span className="payload-surface__empty-icon" aria-hidden="true">
+            <Bot />
+          </span>
           <span className="eyebrow">AGENT RECORD</span>
           <p>{loading ? "正在载入捕获事件…" : "选择一条运行查看 Agent 记录"}</p>
         </div>
