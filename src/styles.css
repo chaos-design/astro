@@ -5454,6 +5454,31 @@ pre,
   box-shadow: 0 0 8px var(--selection-glow);
 }
 
+/* A locate flashes the target row after the smooth scroll lands, so the
+   reader sees *which* atom was picked even in a dense list. The animation
+   rides on top of the persistent selected state and fades back to it. */
+.trajectory-row.is-locating {
+  animation: trajectory-locate-flash 900ms ease-out;
+}
+
+@keyframes trajectory-locate-flash {
+  0%,
+  100% {
+    background: transparent;
+  }
+  15%,
+  55% {
+    background: color-mix(in srgb, var(--selection-bg) 72%, var(--panel-raised));
+    box-shadow: inset 3px 0 var(--selection-border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trajectory-row.is-locating {
+    animation: none;
+  }
+}
+
 .trajectory-row__toggle {
   position: relative;
   z-index: 2;

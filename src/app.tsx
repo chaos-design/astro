@@ -485,6 +485,7 @@ function scrollRowWithinContainer(
   container: HTMLElement | null,
   row: HTMLElement | null,
   center: boolean,
+  smooth = false,
 ) {
   if (!container || !row) {
     return;
@@ -495,11 +496,19 @@ function scrollRowWithinContainer(
   }
   const containerBounds = container.getBoundingClientRect();
   const rowBounds = row.getBoundingClientRect();
-  container.scrollTop =
+  const top =
     container.scrollTop +
     rowBounds.top -
     containerBounds.top -
     (container.clientHeight - rowBounds.height) / 2;
+  // An explicit locate (e.g. clicking an atom) animates the window so the
+  // travel reads as a slide. Live jumps keep the instant assignment — a
+  // streamed batch must not fight an in-flight animation.
+  if (smooth) {
+    container.scrollTo({ top, behavior: "smooth" });
+  } else {
+    container.scrollTop = top;
+  }
 }
 
 /**
@@ -3790,20 +3799,30 @@ function TraceInspector({
                 ) : tab === "output" ? (
                   <div className="inspector-output">
                     <div className="inspector-output__bar">
-                      <Button
-                        onClick={() => setOutputView("preview")}
-                        size="sm"
-                        variant={outputView === "preview" ? "secondary" : "ghost"}
+                      {/* The same pill switch the canvas and prompt panes use:
+                          one segmented control, not two loose buttons. */}
+                      <ToggleGroup
+                        aria-label="Output view"
+                        className="prompt-input__mode"
+                        onValueChange={(value) => {
+                          if (value) {
+                            setOutputView(value as "preview" | "code");
+                          }
+                        }}
+                        spacing={0}
+                        type="single"
+                        value={outputView}
+                        variant="outline"
                       >
-                        Preview
-                      </Button>
-                      <Button
-                        onClick={() => setOutputView("code")}
-                        size="sm"
-                        variant={outputView === "code" ? "secondary" : "ghost"}
-                      >
-                        Code
-                      </Button>
+                        <ToggleGroupItem aria-label="Preview output" value="preview">
+                          <Eye data-icon="inline-start" />
+                          Preview
+                        </ToggleGroupItem>
+                        <ToggleGroupItem aria-label="View output code" value="code">
+                          <Code2 data-icon="inline-start" />
+                          Code
+                        </ToggleGroupItem>
+                      </ToggleGroup>
                     </div>
                     {outputView === "preview" ? (
                       <MarkdownView source={outputPreview.source} />
@@ -3857,6 +3876,7 @@ function TrajectoryRow({
   depth,
   expandable = false,
   expanded = false,
+  locating = false,
   onActivate,
   onLocatePartner,
   onToggle,
@@ -3869,6 +3889,8 @@ function TrajectoryRow({
   depth: number;
   expandable?: boolean;
   expanded?: boolean;
+  /** Brief flash while this row is the target of an explicit locate. */
+  locating?: boolean;
   onActivate: () => void;
   onLocatePartner?: (eventId: string) => void;
   onToggle?: () => void;
@@ -3889,6 +3911,7 @@ function TrajectoryRow({
         "trajectory-row",
         expandable && "is-loop",
         selected && "is-selected",
+        locating && "is-locating",
         partnerSelected && !selected && "is-pair-partner",
       )}
       style={{ "--depth": depth } as CSSProperties}
@@ -4055,6 +4078,19 @@ const TrajectoryView = memo(function TrajectoryView({
   );
   const listRef = useRef<HTMLDivElement | null>(null);
   const locateRequestRef = useRef(locateRequest);
+  // A locate briefly lights the target row so a smooth scroll that lands in a
+  // dense list still says *which* atom was picked. Cleared on a timer so a
+  // later selection re-arms the flash even for the same atom.
+  const [locatingAtomId, setLocatingAtomId] = useState("");
+  const locateFlashTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (locateFlashTimerRef.current !== null) {
+        window.clearTimeout(locateFlashTimerRef.current);
+      }
+    },
+    [],
+  );
   const allAtoms = useMemo(
     () => [
       ...model.context,
@@ -4138,7 +4174,18 @@ const TrajectoryView = memo(function TrajectoryView({
       list,
       list?.querySelector<HTMLElement>(".trajectory-row.is-selected") ?? null,
       explicitLocate,
+      true,
     );
+    // Flash the row we just brought into view; the timer re-arms on every
+    // locate, so picking the same atom twice still lights it up.
+    setLocatingAtomId(selectedTrajectoryAtomId);
+    if (locateFlashTimerRef.current !== null) {
+      window.clearTimeout(locateFlashTimerRef.current);
+    }
+    locateFlashTimerRef.current = window.setTimeout(() => {
+      locateFlashTimerRef.current = null;
+      setLocatingAtomId("");
+    }, 900);
     return undefined;
   }, [
     locateRequest,
@@ -4392,6 +4439,7 @@ const TrajectoryView = memo(function TrajectoryView({
                     <TrajectoryRow
                       depth={1}
                       key={atom.id}
+                      locating={atom.id === locatingAtomId}
                       onActivate={() => onSelect(atom.event.id, atom.atomId)}
                       onLocatePartner={onLocatePartner}
                       partnerSelected={
@@ -4419,6 +4467,7 @@ const TrajectoryView = memo(function TrajectoryView({
               <TrajectoryRow
                 depth={0}
                 key={atom.id}
+                locating={atom.id === locatingAtomId}
                 onActivate={() => onSelect(atom.event.id, atom.atomId)}
                 onLocatePartner={onLocatePartner}
                 partnerSelected={

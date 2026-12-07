@@ -1685,6 +1685,23 @@ test("the toolbar view-switch glyphs are legible and centre-aligned", () => {
   );
 });
 
+test("the inspector Output switch is the shared pill toggle, and a trajectory locate slides + flashes", () => {
+  // The Output pane's Preview / Code switch is one segmented control, not two
+  // loose buttons: it reuses the canvas switch's pill class and icons.
+  assert.match(app, /className="inspector-output__bar"/);
+  assert.match(app, /aria-label="Output view"/);
+  assert.match(app, /className="prompt-input__mode"[\s\S]{0,400}aria-label="Output view"|aria-label="Output view"[\s\S]{0,100}className="prompt-input__mode"/);
+  // An explicit atom locate centers with a smooth scroll and flashes the row;
+  // live jumps keep the instant assignment.
+  assert.match(app, /container\.scrollTo\(\{ top, behavior: "smooth" \}\)/);
+  assert.match(app, /setLocatingAtomId\(selectedTrajectoryAtomId\)/);
+  assert.match(app, /locating && "is-locating"/);
+  assert.match(
+    stylesForOverlay,
+    /\.trajectory-row\.is-locating \{[\s\S]*?animation: trajectory-locate-flash 900ms/,
+  );
+});
+
 test("the stat card paints above the progress strip and view glyphs are centred", () => {
   // The card opens down onto the strip and must clear its stacking context
   // (z-index 30), or the bar's hairline is drawn across the card.
