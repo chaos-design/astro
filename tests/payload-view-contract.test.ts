@@ -1369,7 +1369,7 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
     /PROGRESS_TICK_INSET \+ tick\.frac \* \(layerWidth - 2 \* PROGRESS_TICK_INSET\)/,
   );
   assert.match(agentTranscript, /tick\.turn < activeTurn && "is-passed"/);
-  assert.match(agentTranscript, /PROGRESS_PAN_FEEDBACK_MS = 420/);
+  assert.match(agentTranscript, /PROGRESS_PAN_FEEDBACK_MS = 560/);
   assert.match(agentTranscript, /panning && "is-panning"/);
   // A transform on the ticks layer creates a stacking context: the layer, not
   // just the dots, must be lifted over the later-painted fill.
@@ -1667,7 +1667,7 @@ test("the payload view stays truthful in its loading and empty states", () => {
   assert.match(surface, /payload-surface__empty/);
   // The empty canvas carries one large record glyph as its focal point.
   assert.match(surface, /payload-surface__empty-icon/);
-  assert.match(surface, /<Bot \/>/);
+  assert.match(surface, /<BotMessageSquare \/>/);
   assert.match(
     stylesForOverlay,
     /\.payload-surface__empty-icon \{[\s\S]*?width: 72px;[\s\S]*?height: 72px/,

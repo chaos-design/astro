@@ -669,8 +669,9 @@ function StepStatusBadge({
   );
 }
 
-/** Keep the pan highlight up for the whole slide, not just the click frame. */
-const PROGRESS_PAN_FEEDBACK_MS = 420;
+/** Keep the pan highlight up for the whole slide, not just the click frame.
+ *  Matches the 560ms transform glide on the tick layer. */
+const PROGRESS_PAN_FEEDBACK_MS = 560;
 
 /**
  * One edge-button click slides the tick window by this fraction of the
