@@ -214,9 +214,13 @@ test("a run with no time gaps fills the track evenly instead of piling left", ()
   assert.equal(natural, 300);
 });
 
-test("an empty or single turn degrades to the minimum layout", () => {
+test("an empty run degrades to the minimum layout; a single turn sits at the far right", () => {
   assert.deepEqual(progressTickLayout([]), { fracs: [], natural: 14 });
-  assert.deepEqual(progressTickLayout([7], 400), { fracs: [0], natural: 400 });
+  // A lone turn is the newest turn, so it pins the layer's right edge
+  // (frac 1) — the same place the multi-turn layout gives its last tick. The
+  // reader is usually at the bottom (progress 100%) when a run has one turn,
+  // so a far-left dot sat on the opposite side of the bar and read as gone.
+  assert.deepEqual(progressTickLayout([7], 400), { fracs: [1], natural: 400 });
 });
 
 test("the progress strip follows only at the absolute bottom of the message", () => {

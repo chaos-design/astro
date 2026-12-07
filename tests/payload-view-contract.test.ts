@@ -558,14 +558,15 @@ test("the canvas mounts the payload view with the shared document, view state an
   assert.doesNotMatch(app, /CapturedPayloadPanel/);
 });
 
-test("AGENT RECORD answers a running or waiting question inline, not in a floating card", () => {
-  // The canvas is its own answer surface: the Agent sub-mode renders the
-  // shared QuestionContent in the question step, and a new live question is
-  // revealed once. The floating card belongs only to topology / trajectory;
-  // the stored dock preference still decides where the inspector's card sits.
+test("AGENT RECORD answers a running question inline in the Agent sub-mode, floating otherwise", () => {
+  // Only the Agent sub-mode renders the live question inline in its step card,
+  // so the floating card is suppressed there; the read-only Preview / Code
+  // sub-modes (and topology / trajectory) keep the floating card so a running
+  // question stays answerable. The stored dock preference still decides where
+  // the inspector's card sits.
   assert.match(app, /const effectiveQuestionPanelMode = questionPanelMode/);
   assert.match(app, /isDockedQuestionPanelMode\(effectiveQuestionPanelMode\) && consoleOpen/);
-  assert.match(app, /const questionFloats = !payloadView && !questionDocked/);
+  assert.match(app, /!\(payloadView && payloadViewMode === "agent"\) && !questionDocked/);
   assert.match(app, /mode=\{effectiveQuestionPanelMode\}/);
   assert.match(app, /questionActionable && activeInteraction && questionFloats/);
   assert.match(app, /questionBinding: payloadQuestionBinding/);

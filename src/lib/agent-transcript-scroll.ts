@@ -187,7 +187,13 @@ export function progressTickLayout(
     return { fracs: [], natural: Math.max(minNatural, 2 * PROGRESS_TICK_INSET) };
   }
   if (n === 1) {
-    return { fracs: [0], natural: Math.max(minNatural, 2 * PROGRESS_TICK_INSET) };
+    // A lone turn is the newest turn: it sits at the far right (frac 1), the
+    // same edge the multi-turn layout gives its last tick. The reader is
+    // almost always at the bottom (progress 100%) when a run has just one
+    // turn, so a far-left dot sat on the opposite side of the bar from where
+    // the fill had reached and read as "the dot vanished". As turns
+    // accumulate, the earlier ones spread left from this edge.
+    return { fracs: [1], natural: Math.max(minNatural, 2 * PROGRESS_TICK_INSET) };
   }
   // Per-segment gap: floor + capped, time-scaled extra.
   const gaps: number[] = [];

@@ -8019,6 +8019,22 @@ pre,
   white-space: nowrap;
 }
 
+/* The trailing cluster — paired duration chip plus the atom link (原子关联
+   #N) — is one right-pinned group. On the main LOG row it is already the last
+   flex item after the ellipsized summary, so it sits at the right edge. In the
+   wrapping rail a long summary takes its own two lines, and the tail would
+   otherwise drop to that line's left; `margin-left:auto` pulls the group back
+   to the right edge of whichever line it lands on. One group, not two, so the
+   duration chip and the link never split across the wrap. */
+.atomic-log__row small .atomic-log__tail {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+}
+
 /* Paired-event duration badge: both halves of a *closed* pair map to the
    same span (see buildPairDurations), so the badge only ever appears on
    events that actually took time; unpaired events render no badge. */

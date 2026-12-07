@@ -2987,18 +2987,22 @@ const AtomicLogRow = memo(function AtomicLogRow({
         <span className="atomic-log__summary">
           {getEventSummary(event)}
         </span>
-        {durationLabel !== null ? (
-          <span
-            className={`atomic-log__duration heat-${durationHeatClass(
-              pairDuration as number,
-            )}`}
-            title={`成对耗时 ${durationLabel}`}
-          >
-            {durationLabel}
+        {durationLabel !== null || pairLink ? (
+          <span className="atomic-log__tail">
+            {durationLabel !== null ? (
+              <span
+                className={`atomic-log__duration heat-${durationHeatClass(
+                  pairDuration as number,
+                )}`}
+                title={`成对耗时 ${durationLabel}`}
+              >
+                {durationLabel}
+              </span>
+            ) : null}
+            {pairLink ? (
+              <PairLinkMarker link={pairLink} onLocate={onLocatePartner} />
+            ) : null}
           </span>
-        ) : null}
-        {pairLink ? (
-          <PairLinkMarker link={pairLink} onLocate={onLocatePartner} />
         ) : null}
       </small>
     </div>
@@ -7011,15 +7015,19 @@ export default function App() {
   // question with nowhere to land inside its synchronous window, so the card
   // takes over until the column is reopened.
   //
-  // AGENT RECORD is the exception: its whole canvas is the answer surface.
-  // The Agent sub-mode renders the live question inline in its step card and
-  // Preview / Code render the same binding in the content pane, so a floating
-  // card would only cover the record the reader is answering from. Topology
-  // and trajectory have no such inline surface and keep the floating card.
+  // AGENT RECORD's *Agent* sub-mode is the exception: it renders the live
+  // question inline in its step card, so a floating card would only cover the
+  // record the reader is answering from. The Preview / Code sub-modes have no
+  // such inline surface — their content pane is read-only — so when the atom is
+  // still running and a question is open, the floating card is the only place
+  // to answer it and must keep showing. Topology and trajectory never have an
+  // inline surface either. One predicate: float everywhere except the Agent
+  // sub-mode, and never when the reader has chosen the docked layout.
   const effectiveQuestionPanelMode = questionPanelMode;
   const questionDocked =
     isDockedQuestionPanelMode(effectiveQuestionPanelMode) && consoleOpen;
-  const questionFloats = !payloadView && !questionDocked;
+  const questionFloats =
+    !(payloadView && payloadViewMode === "agent") && !questionDocked;
   // The floating card is a live answer affordance, not a history preview. It
   // only floats while the task being inspected is actually executing — active
   // (running) or waiting — and the reader is not replaying a snapshot. A

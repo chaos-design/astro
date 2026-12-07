@@ -1020,18 +1020,22 @@ export function PayloadSurface({
                 <span className="atomic-log__summary">
                   {atom.summary}
                 </span>
-                {atom.durationLabel !== null ? (
-                  <span
-                    className={`atomic-log__duration heat-${atom.durationHeat}`}
-                  >
-                    {atom.durationLabel}
+                {atom.durationLabel !== null || atom.pairLink ? (
+                  <span className="atomic-log__tail">
+                    {atom.durationLabel !== null ? (
+                      <span
+                        className={`atomic-log__duration heat-${atom.durationHeat}`}
+                      >
+                        {atom.durationLabel}
+                      </span>
+                    ) : null}
+                    {atom.pairLink ? (
+                      <PairLinkMarker
+                        link={atom.pairLink}
+                        onLocate={handleLocatePartner}
+                      />
+                    ) : null}
                   </span>
-                ) : null}
-                {atom.pairLink ? (
-                  <PairLinkMarker
-                    link={atom.pairLink}
-                    onLocate={handleLocatePartner}
-                  />
                 ) : null}
               </small>
             </button>
