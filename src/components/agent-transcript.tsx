@@ -1034,6 +1034,37 @@ function ChainProgress({
   const updateReadingRef = useRef(updateReading);
   updateReadingRef.current = updateReading;
 
+  // A chain can settle taller than the frame in which `measureTicks` first
+  // ran (streamed bodies, late images, fonts), and the scroll box's own size
+  // is fixed so its ResizeObserver never sees the `scrollHeight` growth. Watch
+  // the step cards: any height change re-measures, so a strip hidden by a
+  // transient zero-overflow layout comes back once the chain really overflows.
+  useEffect(() => {
+    const elements = steps
+      .map((step) => stepRefs.get(step.id))
+      .filter((element): element is HTMLElement => Boolean(element));
+    if (!elements.length) {
+      return;
+    }
+    let frame: number | null = null;
+    const observer = new ResizeObserver(() => {
+      if (frame !== null) {
+        return;
+      }
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        measureTicksRef.current();
+      });
+    });
+    elements.forEach((element) => observer.observe(element));
+    return () => {
+      observer.disconnect();
+      if (frame !== null) {
+        window.cancelAnimationFrame(frame);
+      }
+    };
+  }, [steps, stepRefs]);
+
   useEffect(() => {
     const container = scrollRef.current;
     if (!container) {

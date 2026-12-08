@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
+  LoaderCircle,
   Radio,
   Search,
   X,
@@ -1061,7 +1062,13 @@ export function PayloadSurface({
   if (!atoms.length) {
     return (
       <section aria-label={label} className="payload-surface">
-        <div className="payload-surface__empty" role="status">
+        <div
+          className={cn(
+            "payload-surface__empty",
+            loading && "is-loading",
+          )}
+          role="status"
+        >
           {/* A large AI-message glyph gives the empty canvas a focal point:
               the icon reads as "no Agent messages yet" before the caption. */}
           <span className="payload-surface__empty-icon" aria-hidden="true">
@@ -1069,6 +1076,11 @@ export function PayloadSurface({
           </span>
           <span className="eyebrow">AGENT RECORD</span>
           <p>{loading ? "正在载入捕获事件…" : "选择一条运行查看 Agent 记录"}</p>
+          {loading ? (
+            <span className="payload-surface__empty-loader" aria-hidden="true">
+              <LoaderCircle className="animate-spin" />
+            </span>
+          ) : null}
         </div>
       </section>
     );

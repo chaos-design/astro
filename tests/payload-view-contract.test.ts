@@ -1465,6 +1465,12 @@ test("the progress strip yields to manual panning until the reader returns to th
   assert.match(agentTranscript, /chainIdRef\.current = chainId;\s*\n\s*panRef\.current = 0;\s*\n\s*setPan\(0\)/);
   assert.match(agentTranscript, /const maxPan = natural > trackWidth \? natural - trackWidth : 0/);
   assert.match(agentTranscript, /if \(panRef\.current > maxPan\) \{\s*\n\s*panRef\.current = maxPan;\s*\n\s*setPan\(maxPan\);/);
+  // A chain can settle taller than the frame `measureTicks` first saw. The
+  // scroll box has a fixed height, so watch the step cards themselves: their
+  // resize re-measures and restores a strip hidden by a transient zero-overflow.
+  assert.match(agentTranscript, /const elements = steps\s*\n\s*\.map\(\(step\) => stepRefs\.get\(step\.id\)\)/);
+  assert.match(agentTranscript, /elements\.forEach\(\(element\) => observer\.observe\(element\)\)/);
+  assert.match(agentTranscript, /new ResizeObserver\(\(\) => \{\s*\n\s*if \(frame !== null\)/);
 });
 
 /** A delegated step is marked from the one attribution helper, not a second
@@ -1678,6 +1684,20 @@ test("the payload view stays truthful in its loading and empty states", () => {
   assert.match(
     stylesForOverlay,
     /\.payload-surface__empty-icon \{[\s\S]*?width: 72px;[\s\S]*?height: 72px/,
+  );
+  // While the first snapshot is in flight the blank pane animates: the badge
+  // breathes and a spinner sits under the loading caption. Both stop once the
+  // chain arrives so the settled empty state stays quiet.
+  assert.match(surface, /loading && "is-loading"/);
+  assert.match(surface, /loading \? \(\s*\n\s*<span className="payload-surface__empty-loader"/);
+  assert.match(surface, /<LoaderCircle className="animate-spin" \/>/);
+  assert.match(
+    stylesForOverlay,
+    /@keyframes payload-empty-breathe \{[\s\S]*?opacity: 0\.55;[\s\S]*?transform: scale\(0\.96\)/,
+  );
+  assert.match(
+    stylesForOverlay,
+    /\.payload-surface__empty\.is-loading \.payload-surface__empty-icon \{[\s\S]*?animation: payload-empty-breathe 1\.8s ease-in-out infinite/,
   );
   // A first snapshot in flight shows the loading copy, never "0 runs".
   assert.match(payloadViewBinding, /loading=\{!eventsLoaded && !isDemo\}/);

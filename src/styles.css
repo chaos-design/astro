@@ -6428,6 +6428,41 @@ pre,
   font-size: var(--text-body);
 }
 
+/* A first snapshot in flight: breathe the badge and spin a small loader under
+   the caption so the blank pane reads as "loading", not "nothing here". */
+.payload-surface__empty.is-loading .payload-surface__empty-icon {
+  animation: payload-empty-breathe 1.8s ease-in-out infinite;
+}
+
+.payload-surface__empty-loader {
+  display: inline-flex;
+  margin-top: 4px;
+  color: var(--violet);
+}
+
+.payload-surface__empty-loader svg {
+  width: 16px;
+  height: 16px;
+}
+
+@keyframes payload-empty-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payload-surface__empty.is-loading .payload-surface__empty-icon {
+    animation: none;
+  }
+}
+
 .payload-surface__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
