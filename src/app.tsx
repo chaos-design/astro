@@ -3803,7 +3803,7 @@ function TraceInspector({
                           one segmented control, not two loose buttons. */}
                       <ToggleGroup
                         aria-label="Output view"
-                        className="prompt-input__mode"
+                        className="prompt-input__mode prompt-input__mode--compact"
                         onValueChange={(value) => {
                           if (value) {
                             setOutputView(value as "preview" | "code");

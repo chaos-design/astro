@@ -1690,12 +1690,19 @@ test("the inspector Output switch is the shared pill toggle, and a trajectory lo
   // loose buttons: it reuses the canvas switch's pill class and icons.
   assert.match(app, /className="inspector-output__bar"/);
   assert.match(app, /aria-label="Output view"/);
-  assert.match(app, /className="prompt-input__mode"[\s\S]{0,400}aria-label="Output view"|aria-label="Output view"[\s\S]{0,100}className="prompt-input__mode"/);
+  assert.match(app, /className="prompt-input__mode[^"]*"[\s\S]{0,400}aria-label="Output view"|aria-label="Output view"[\s\S]{0,100}className="prompt-input__mode/);
   // An explicit atom locate centers with a smooth scroll and flashes the row;
   // live jumps keep the instant assignment.
   assert.match(app, /container\.scrollTo\(\{ top, behavior: "smooth" \}\)/);
   assert.match(app, /setLocatingAtomId\(selectedTrajectoryAtomId\)/);
   assert.match(app, /locating && "is-locating"/);
+  // The Output bar is a slim strip, so its pill runs a compact size that is
+  // scoped to that bar — the prompt / canvas switches keep the base sizing.
+  assert.match(app, /prompt-input__mode prompt-input__mode--compact/);
+  assert.match(
+    stylesForOverlay,
+    /\.inspector-output__bar \.prompt-input__mode--compact \[data-slot="toggle-group-item"\] \{[\s\S]*?height: 19px;[\s\S]*?min-width: 58px;[\s\S]*?font-size: var\(--text-caption\);/,
+  );
   assert.match(
     stylesForOverlay,
     /\.trajectory-row\.is-locating \{[\s\S]*?animation: trajectory-locate-flash 900ms/,
