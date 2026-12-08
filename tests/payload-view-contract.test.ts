@@ -1458,6 +1458,13 @@ test("the progress strip yields to manual panning until the reader returns to th
   );
   assert.match(agentTranscript, /if \(isLastStep\) \{\s*\n\s*armProgress\(\);/);
   assert.match(agentTranscript, /armProgress\(\);\s*\n\s*explicitLocateTargetRef\.current = null/);
+  // The pan window belongs to one chain: switching message / agent resets it,
+  // and a stale offset can never exceed the current layer's overflow (a shorter
+  // chain would otherwise slide every dot off the left edge).
+  assert.match(agentTranscript, /const chainId = steps\[0\]\?\.id \?\? ""/);
+  assert.match(agentTranscript, /chainIdRef\.current = chainId;\s*\n\s*panRef\.current = 0;\s*\n\s*setPan\(0\)/);
+  assert.match(agentTranscript, /const maxPan = natural > trackWidth \? natural - trackWidth : 0/);
+  assert.match(agentTranscript, /if \(panRef\.current > maxPan\) \{\s*\n\s*panRef\.current = maxPan;\s*\n\s*setPan\(maxPan\);/);
 });
 
 /** A delegated step is marked from the one attribution helper, not a second

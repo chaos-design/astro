@@ -777,6 +777,27 @@ function ChainProgress({
   // a real switch between windows instead of a no-op on a static bar.
   const [panning, setPanning] = useState(false);
   const panTimerRef = useRef<number | null>(null);
+  // The pan window belongs to one chain's geometry. Switching messages or
+  // agents swaps `steps` for a shorter (or longer) chain; a stale offset would
+  // slide the new chain's dots off the left edge and, with the new overflow
+  // smaller, leave the idle edge buttons unable to correct it. Reset to the
+  // left edge on every switch — the first step's id names the chain.
+  const chainId = steps[0]?.id ?? "";
+  const chainIdRef = useRef(chainId);
+  useEffect(() => {
+    if (chainIdRef.current === chainId) {
+      return;
+    }
+    chainIdRef.current = chainId;
+    panRef.current = 0;
+    setPan(0);
+    setPanning(false);
+    if (panTimerRef.current !== null) {
+      window.clearTimeout(panTimerRef.current);
+      panTimerRef.current = null;
+    }
+    setHoveredTick(null);
+  }, [chainId]);
   // One tooltip lives on the strip, outside the track's overflow window: a
   // tooltip nested in a tick used to be clipped away before it could be read.
   const [hoveredTick, setHoveredTick] = useState<{
@@ -984,6 +1005,14 @@ function ChainProgress({
     // track, and its width eases there instead of snapping.
     setLayerWidth((previous) => (previous === natural ? previous : natural));
     setCanShift(natural > trackWidth + 4);
+    // The pan window may never reach past the layer: on a chain switch the
+    // offset is reset to 0, but clamp it too so a stale value can never slide
+    // the dots off the left edge of the track.
+    const maxPan = natural > trackWidth ? natural - trackWidth : 0;
+    if (panRef.current > maxPan) {
+      panRef.current = maxPan;
+      setPan(maxPan);
+    }
     updateReading();
   }, [scrollRef, steps, stepRefs, updateReading]);
 
