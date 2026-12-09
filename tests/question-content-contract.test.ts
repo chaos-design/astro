@@ -147,11 +147,15 @@ test("the dock hands its whole height to the merged surface", () => {
 test("floating card and inspector answers are gated by the executing task", () => {
   assert.match(app, /questionActionable && activeInteraction && questionFloats/);
   assert.match(app, /questionActionable &&\s+settlingInteraction &&\s+settlingMatchesView/);
-  // AGENT RECORD answers inline in its step card, so the floating card is
-  // suppressed there; topology / trajectory keep the stored dock choice. The
-  // stored preference is untouched either way.
+  // AGENT RECORD (the Agent sub-mode of the payload view) answers inline in its
+  // step card, so the floating card is suppressed there; the other payload
+  // views, topology and trajectory float the card instead. The stored
+  // preference is untouched either way.
   assert.match(app, /const effectiveQuestionPanelMode = questionPanelMode/);
-  assert.match(app, /const questionFloats = !payloadView && !questionDocked/);
+  assert.match(
+    app,
+    /const questionFloats =\s*\n\s*!\(payloadView && payloadViewMode === "agent"\) && !questionDocked/,
+  );
   assert.match(app, /isDockedQuestionPanelMode\(effectiveQuestionPanelMode\) && consoleOpen/);
   assert.match(app, /mode=\{effectiveQuestionPanelMode\}/);
   const binding = app.slice(
