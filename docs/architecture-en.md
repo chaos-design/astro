@@ -496,7 +496,7 @@ failure > stop > recovery**):
 
 | Scope | Event or condition | Status | Notes |
 | --- | --- | --- | --- |
-| Turn | `StopFailure` | `failed` | stop-level failure ends the run; progress noise afterwards (e.g. `SubagentStop`) never resurrects the status to `active` |
+| Turn | `StopFailure` | `failed` | stop-level failure ends the run; progress noise afterwards (e.g. `SubagentStop`) never resurrects the status to `active`, and a waiting signal from an in-flight sub-agent or already-dispatched request (a retried `Notification`, a sub-agent `PermissionRequest`) never flips it back to a live `waiting` either |
 | Turn | `Stop` + `status=failed` | `failed` | client folds the failure (ChatGPT `turn.failed`); also terminal |
 | Tool | `PostToolUseFailure`, `PostToolUse` with `tool_response.error` / non-zero `exitCode` | `failed` | mid-run failure; if execution progress follows, the run is considered recoverable and returns to `active` |
 | Interaction | `PermissionDenied` | `failed` | user decision, recoverable; `waiting` when `payload.retry=true` |

@@ -950,7 +950,7 @@ function stepRunState(
       resumedFromFailure: state.resumedFromFailure,
     };
   }
-  if (isWaitingTraceEvent(event, waitingEvents)) {
+  if (!state.runEnded && isWaitingTraceEvent(event, waitingEvents)) {
     return { ...state, status: "waiting", reason: null, detail: readStatusDetail(event) };
   }
   if (event.eventName === "Stop") {

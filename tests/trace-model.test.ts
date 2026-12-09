@@ -1291,6 +1291,148 @@ test("a stop-level failure stays failed when progress noise follows it", () => {
   assert.equal(promptRun.events.at(-1)?.eventName, "StopFailure");
 });
 
+test("waiting signals from in-flight sub-agents do not revive a failed run", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const mk = (waitingEvent: Record<string, unknown>) =>
+    buildSessions(
+      [
+        {
+          ...base,
+          id: "prompt",
+          sessionId: "s-wait",
+          eventName: "UserPromptSubmit",
+          capturedAt: "2026-09-08T08:00:00.000Z",
+          payload: { prompt: "Run the task" },
+        },
+        {
+          ...base,
+          id: "fail",
+          sessionId: "s-wait",
+          eventName: "StopFailure",
+          capturedAt: "2026-09-08T08:00:10.000Z",
+        },
+        {
+          ...base,
+          sessionId: "s-wait",
+          capturedAt: "2026-09-08T08:00:12.000Z",
+          ...waitingEvent,
+        },
+      ],
+    )[0];
+
+  // A sub-agent that was already in flight answers its own waiting signal
+  // (a retried request, a permission prompt) after the turn failed. Those
+  // signals describe the sub-agent, not the dead run: the status must stay
+  // `failed` instead of flipping back to a live `waiting` row.
+  const retried = mk({
+    id: "retry",
+    eventName: "Notification",
+    payload: {
+      notification_type: "retry",
+      message: "rate limited, retrying in 30s",
+    },
+  });
+  assert.equal(retried.status, "failed");
+
+  const prompted = mk({
+    id: "sub-prompt",
+    eventName: "PermissionRequest",
+    payload: { questions: [{ question: "may I continue?" }] },
+  });
+  assert.equal(prompted.status, "failed");
+
+  // The folded Stop variant (ChatGPT) is equally terminal.
+  const folded = buildSessions(
+    [
+      {
+        ...base,
+        id: "prompt-2",
+        sessionId: "s-wait-2",
+        eventName: "UserPromptSubmit",
+        capturedAt: "2026-09-08T08:00:00.000Z",
+        payload: { prompt: "Run the task" },
+      },
+      {
+        ...base,
+        id: "fail-2",
+        sessionId: "s-wait-2",
+        eventName: "Stop",
+        status: "failed",
+        payload: { reason: "server_error" },
+        capturedAt: "2026-09-08T08:00:10.000Z",
+      },
+      {
+        ...base,
+        id: "retry-2",
+        sessionId: "s-wait-2",
+        eventName: "Notification",
+        payload: { notification_type: "retry", message: "backoff" },
+        capturedAt: "2026-09-08T08:00:12.000Z",
+      },
+    ],
+  )[0];
+  assert.equal(folded.status, "failed");
+});
+
+test("a recoverable failure or a live run still revives on waiting signals", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const prompt = {
+    ...base,
+    id: "prompt",
+    sessionId: "s-wait-live",
+    eventName: "UserPromptSubmit",
+    capturedAt: "2026-09-08T08:00:00.000Z",
+    payload: { prompt: "Run the task" },
+  };
+  // An in-flight run that hits a blocking prompt waits — the gate is only
+  // meaningful once a terminal failure froze the run.
+  const liveWaiting = buildSessions([
+    prompt,
+    {
+      ...base,
+      id: "prompt-req",
+      sessionId: "s-wait-live",
+      eventName: "PermissionRequest",
+      payload: { questions: [{ question: "proceed?" }] },
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+  ])[0];
+  assert.equal(liveWaiting.status, "waiting");
+
+  // A tool-scoped failure never ends the run, so a later waiting signal
+  // still parks it in `waiting`.
+  const recoverable = buildSessions([
+    { ...prompt, sessionId: "s-wait-recover", id: "prompt-r" },
+    {
+      ...base,
+      id: "tool-fail",
+      sessionId: "s-wait-recover",
+      eventName: "PostToolUseFailure",
+      payload: { tool_response: { error: "boom" } },
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+    {
+      ...base,
+      id: "retry-sig",
+      sessionId: "s-wait-recover",
+      eventName: "Notification",
+      payload: { notification_type: "retry", message: "rate limit, backoff" },
+      capturedAt: "2026-09-08T08:00:06.000Z",
+    },
+  ])[0];
+  assert.equal(recoverable.status, "waiting");
+});
+
 test("marks a run that failed and was re-awoken as resumed-from-failure", () => {
   const base = {
     source: "workbuddy",

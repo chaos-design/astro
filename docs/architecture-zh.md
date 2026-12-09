@@ -426,7 +426,7 @@ Run History 行的状态必须与运行的真实结局一致：运行一旦真�
 
 | 作用域 | 事件或条件 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 轮次 | `StopFailure` | `failed` | stop 级失败，运行结束；其后到达的进度噪声（如 `SubagentStop`）不会把状态复活为 `active` |
+| 轮次 | `StopFailure` | `failed` | stop 级失败，运行结束；其后到达的进度噪声（如 `SubagentStop`）不会把状态复活为 `active`，在途 sub-agent 或已派发请求发出的等待信号（重试的 `Notification`、sub-agent 的 `PermissionRequest`）也不会把状态翻回 live 的 `waiting` |
 | 轮次 | `Stop` + `status=failed` | `failed` | 客户端折叠失败（ChatGPT `turn.failed`）；同样按终态处理 |
 | 工具 | `PostToolUseFailure`、`PostToolUse` 的 `tool_response.error` / 非零 `exitCode` | `failed` | 运行中途失败；若随后仍有执行进度事件，则视为可恢复，状态回到 `active` |
 | 交互 | `PermissionDenied` | `failed` | 用户决定，可恢复；`payload.retry=true` 时为 `waiting` |
