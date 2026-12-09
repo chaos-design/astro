@@ -495,3 +495,35 @@ test("a cached step rebuilds its turn when the index switches to authoritative n
   assert.equal(beforeTurn, 1);
   assert.equal(afterTurn, 9, "the cached step must not keep the structural turn");
 });
+
+test("a streamed append reuses prefix steps and matches a full rebuild", () => {
+  const events = createDemoEvents(NOW);
+  const full = buildAgentView(events, "chatgpt");
+  // Prime the fold with the prefix, then hand it a fresh array carrying the
+  // same objects plus a tail (exactly what a streamed batch does).
+  const cut = 17;
+  buildAgentView(events.slice(0, cut), "chatgpt");
+  const grown = [...events.slice(0, cut), ...events.slice(cut)];
+  const appended = buildAgentView(grown, "chatgpt");
+
+  assert.deepEqual(appended, full);
+  assert.equal(
+    appended.steps[0],
+    full.steps[0],
+    "the prefix step object must be reused, not rebuilt",
+  );
+});
+
+test("a pair closing across the append boundary rebuilds the affected prefix", () => {
+  const events = createDemoEvents(NOW);
+  const full = buildAgentView(events, "chatgpt");
+  // demo-4 closes demo-3's tool call; the prefix must not keep an unpaired
+  // duration when the result arrives in a later batch.
+  const cut = 4;
+  buildAgentView(events.slice(0, cut), "chatgpt");
+  const grown = [...events.slice(0, cut), ...events.slice(cut)];
+  const appended = buildAgentView(grown, "chatgpt");
+
+  assert.deepEqual(appended, full);
+  assert.notEqual(appended.steps[0], full.steps[0]);
+});

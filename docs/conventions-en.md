@@ -77,7 +77,9 @@
   - the page frame rate lives only in `src/lib/perf-metrics.ts`
     (`startPageFpsSampler`, one 1-second window, paused while the document is
     hidden); the scroll-gesture tracker answers a different question and is
-    not a substitute;
+    not a substitute; sample rings belong to a `PerfMetrics` instance, the
+    exported functions and `window.__astroPerf` use the `perfMetrics`
+    singleton, and tests instantiate isolated collectors;
   - display durations have three formatters, all in
     `src/lib/duration-label.ts`: `formatDurationMs` (one dominant unit per
     tier, for LOG / rail badges), `formatPerfDuration`
@@ -205,6 +207,9 @@
     sharing a `messageId` merge with the final message into one counted
     ReplyStep, a broken prefix records a diagnostic while every step survives,
     and id-less legacy captures only fold time-adjacent `startsWith` chains.
+    Streamed batches resume a prefix matched by the event-content hashes in
+    `src/lib/event-prefix.ts` and project only the new tail; a pair, reply group
+    or id-less chain crossing the boundary forces a full rebuild.
     Each Reasoning event stays its own block and shows the real captured text
     by default; `extractText` folds the fields hooks actually write (`message`,
     nested `summary`, `text`, `content`) without a per-client parser. Tool

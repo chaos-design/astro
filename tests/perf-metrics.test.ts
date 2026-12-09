@@ -9,6 +9,7 @@ import {
   getPerfSnapshot,
   installPerfMetrics,
   isApiRequest,
+  PerfMetrics,
   markAppReady,
   recordListRender,
   recordPageFpsSample,
@@ -232,4 +233,26 @@ test("getHudTiles tone-codes the three headline numbers", () => {
     degraded.map((tile) => tile.tone),
     ["bad", "bad", "bad"],
   );
+});
+
+test("PerfMetrics instances keep independent sample rings and marks", () => {
+  const first = new PerfMetrics();
+  const second = new PerfMetrics();
+
+  first.recordListRender(4, 10);
+  first.recordPageFpsSample(58, 17.2);
+  first.recordScrollSample({ durationMs: 1_000, fps: 58, frames: 58 });
+  first.markAppReady(321);
+
+  const firstSnapshot = first.snapshot();
+  const secondSnapshot = second.snapshot();
+  assert.equal(firstSnapshot.listRender.count, 1);
+  assert.equal(firstSnapshot.pageFps.samples, 1);
+  assert.equal(firstSnapshot.scrollFps.samples, 1);
+  assert.equal(firstSnapshot.appReadyMs, 321);
+  assert.equal(secondSnapshot.listRender.count, 0);
+  assert.equal(secondSnapshot.pageFps.samples, 0);
+  assert.equal(secondSnapshot.scrollFps.samples, 0);
+  assert.equal(secondSnapshot.appReadyMs, null);
+  assert.equal(typeof first.install(), "function");
 });
