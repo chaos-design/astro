@@ -3152,6 +3152,34 @@ pre,
   animation: run-history-live-pulse 1.6s ease-in-out infinite;
 }
 
+/* A run that hit a recoverable failure and was later re-awoken: the live
+ * status alone would read as a clean run, so this quiet chip carries the
+ * "it failed and resumed" history without stealing the row's live affordances.
+ * Amber (the warning tone) distinguishes it from the running/waiting chips. */
+.run-history__resumed-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border: 1px solid color-mix(in srgb, var(--status-waiting) 52%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--status-waiting) 88%, var(--text));
+  background: color-mix(in srgb, var(--status-waiting) 14%, transparent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.run-history__resumed-tag > svg {
+  width: 10px;
+  height: 10px;
+}
+
+.run-history__row.is-selected .run-history__resumed-tag {
+  color: var(--selection-text);
+  border-color: var(--selection-border);
+  background: color-mix(in srgb, var(--selection-border) 22%, transparent);
+}
+
 /* The chip is a filter toggle. Disarmed it is a light, quiet pill — muted
  * text, hairline border, no fill; armed it is a dark, saturated pill with
  * light accent text. The previous polarity was inverted (the armed state was

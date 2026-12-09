@@ -372,6 +372,14 @@ export type TraceSession = {
   terminalReason?: RunTerminalReason | null;
   /** Short recorded cause (payload reason / error text) for failed runs. */
   statusDetail?: string | null;
+  /**
+   * Sticky history: the run hit a *recoverable* failure and was later re-awoken
+   * by execution progress before its final outcome. A run that simply failed
+   * (and stays failed) or one that ran cleanly both read `false`; only a run
+   * that failed and then continued carries the flag. Presentation-only — the
+   * recorded `status` / `terminalReason` are untouched.
+   */
+  resumedFromFailure?: boolean;
   toolCount: number;
 };
 
@@ -393,6 +401,12 @@ export type TracePromptRun = {
   status: TraceRunStatus;
   terminalReason?: RunTerminalReason | null;
   statusDetail?: string | null;
+  /**
+   * Sticky history of a recoverable failure that was re-awoken before this
+   * prompt's final outcome. Same definition as the session's flag; absent on
+   * runs that never failed-then-resumed. Presentation-only.
+   */
+  resumedFromFailure?: boolean;
   toolCount: number;
   /**
    * LLM model the run executed on, read from the events that report it

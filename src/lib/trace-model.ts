@@ -894,6 +894,13 @@ export type RunFoldState = {
   reason: RunTerminalReason | null;
   detail: string | null;
   runEnded: boolean;
+  /**
+   * Sticky: a *recoverable* failure was later revived by an execution-progress
+   * event. A run that failed and got re-awoken is not the same as a clean run
+   * that never failed, but the live status alone (`active` / `complete`) cannot
+   * tell the two apart — this flag carries that history so the reader can.
+   */
+  resumedFromFailure: boolean;
 };
 
 const INITIAL_RUN_STATE: RunFoldState = {
@@ -901,6 +908,7 @@ const INITIAL_RUN_STATE: RunFoldState = {
   reason: null,
   detail: null,
   runEnded: false,
+  resumedFromFailure: false,
 };
 
 function stepRunState(
@@ -937,20 +945,33 @@ function stepRunState(
       // run: later progress noise must not resurrect it to "active" in the
       // run history.
       runEnded: exception.terminal,
+      // A terminal stop still carries the run's earlier recoverable-failure
+      // history: it failed, was re-awoken, and only now stopped for good.
+      resumedFromFailure: state.resumedFromFailure,
     };
   }
   if (isWaitingTraceEvent(event, waitingEvents)) {
     return { ...state, status: "waiting", reason: null, detail: readStatusDetail(event) };
   }
   if (event.eventName === "Stop") {
-    return { status: "complete", reason: "completed", detail: null, runEnded: true };
+    return { status: "complete", reason: "completed", detail: null, runEnded: true, resumedFromFailure: state.resumedFromFailure };
   }
   if (
     !state.runEnded &&
     (state.status === "waiting" || state.status === "failed") &&
     isExecutionProgressEvent(event)
   ) {
-    return { status: "active", reason: null, detail: null, runEnded: state.runEnded };
+    return {
+      status: "active",
+      reason: null,
+      detail: null,
+      runEnded: state.runEnded,
+      // Reviving a *failed* run is what the marker names: it did not end
+      // cleanly — it failed and was re-awoken. A pure `waiting` revival (the
+      // user just answered a blocking prompt) is not a failure recovery, so it
+      // does not set the flag.
+      resumedFromFailure: state.resumedFromFailure || state.status === "failed",
+    };
   }
   return state;
 }
@@ -974,9 +995,15 @@ function getTraceRunState(
   status: TraceRunStatus;
   reason: RunTerminalReason | null;
   detail: string | null;
+  resumedFromFailure: boolean;
 } {
   const state = foldRunState(events, waitingEvents);
-  return { status: state.status, reason: state.reason, detail: state.detail };
+  return {
+    status: state.status,
+    reason: state.reason,
+    detail: state.detail,
+    resumedFromFailure: state.resumedFromFailure,
+  };
 }
 
 /**
@@ -1230,6 +1257,7 @@ export function buildSessionPromptRuns(
           ? null
           : observed.reason,
       statusDetail: superseded ? null : observed.detail,
+      resumedFromFailure: observed.resumedFromFailure,
       toolCount: events.filter(
         (event) => event.eventName === "PreToolUse",
       ).length,
@@ -1328,6 +1356,7 @@ function createSession(key: string, events: TraceEvent[]): TraceSession {
     status: state.status,
     terminalReason: state.reason,
     statusDetail: state.detail,
+    resumedFromFailure: state.resumedFromFailure,
     toolCount: events.filter((event) => event.eventName === "PreToolUse")
       .length,
   };
@@ -1468,6 +1497,7 @@ function appendSessionMeta(
       status: fold.status,
       terminalReason: fold.reason,
       statusDetail: fold.detail,
+      resumedFromFailure: fold.resumedFromFailure,
       toolCount,
     },
     meta: { fold, titleLocked },

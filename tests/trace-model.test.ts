@@ -1291,6 +1291,135 @@ test("a stop-level failure stays failed when progress noise follows it", () => {
   assert.equal(promptRun.events.at(-1)?.eventName, "StopFailure");
 });
 
+test("marks a run that failed and was re-awoken as resumed-from-failure", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const reviveTo = (terminal: boolean) =>
+    buildSessions([
+      {
+        ...base,
+        id: "prompt",
+        sessionId: "s-resume",
+        eventName: "UserPromptSubmit",
+        capturedAt: "2026-09-08T08:00:00.000Z",
+        payload: { prompt: "Run" },
+      },
+      {
+        ...base,
+        id: "denied",
+        sessionId: "s-resume",
+        eventName: "PermissionDenied",
+        capturedAt: "2026-09-08T08:00:05.000Z",
+      },
+      // Progress revives the recoverable failure.
+      {
+        ...base,
+        id: "progress",
+        sessionId: "s-resume",
+        eventName: "PostToolUse",
+        capturedAt: "2026-09-08T08:00:08.000Z",
+      },
+      ...(terminal
+        ? [
+            {
+              ...base,
+              id: "stop",
+              sessionId: "s-resume",
+              eventName: "Stop",
+              capturedAt: "2026-09-08T08:00:10.000Z",
+            },
+          ]
+        : []),
+    ])[0];
+
+  // A run that failed (rejection) and was re-awoken, then completed, carries
+  // the sticky marker so it is not mistaken for a clean run.
+  const revived = reviveTo(true);
+  assert.equal(revived.status, "complete");
+  assert.equal(revived.resumedFromFailure, true);
+  const [revivedRun] = buildSessionPromptRuns(revived);
+  assert.equal(revivedRun?.resumedFromFailure, true);
+
+  // Same history, still live (no terminal event yet): the marker is set even
+  // though the status reads `active` again.
+  const stillLive = buildSessions([
+    {
+      ...base,
+      id: "prompt-2",
+      sessionId: "s-resume-live",
+      eventName: "UserPromptSubmit",
+      capturedAt: "2026-09-08T08:00:00.000Z",
+      payload: { prompt: "Run" },
+    },
+    {
+      ...base,
+      id: "denied-2",
+      sessionId: "s-resume-live",
+      eventName: "PermissionDenied",
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+    {
+      ...base,
+      id: "progress-2",
+      sessionId: "s-resume-live",
+      eventName: "AgentMessage",
+      capturedAt: "2026-09-08T08:00:08.000Z",
+    },
+  ])[0];
+  assert.equal(stillLive.status, "active");
+  assert.equal(stillLive.resumedFromFailure, true);
+});
+
+test("a clean or terminally-failed run does not mark resumed-from-failure", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const mk = (sessionId: string, events: Array<Record<string, unknown>>) =>
+    buildSessions(
+      [
+        {
+          ...base,
+          id: `${sessionId}-prompt`,
+          sessionId,
+          eventName: "UserPromptSubmit",
+          capturedAt: "2026-09-08T08:00:00.000Z",
+          payload: { prompt: "Run" },
+        },
+        ...events.map((event, index) => ({
+          ...base,
+          sessionId,
+          ...event,
+          capturedAt: `2026-09-08T08:00:0${index + 1}.000Z`,
+        })),
+      ],
+    )[0];
+
+  // A clean run never failed: no marker.
+  const clean = mk("s-clean", [{ id: "stop", eventName: "Stop" }]);
+  assert.equal(clean.status, "complete");
+  assert.equal(clean.resumedFromFailure, false);
+
+  // A terminal turn failure stays failed; it was never re-awoken, so no marker.
+  const failed = mk("s-fail", [{ id: "stop-failure", eventName: "StopFailure" }]);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.resumedFromFailure, false);
+
+  // A pure waiting revival (the user just answered) is not a failure recovery.
+  const waiting = mk("s-wait", [
+    { id: "elicit", eventName: "Elicitation" },
+    { id: "answer", eventName: "ElicitationResult" },
+  ]);
+  assert.equal(waiting.status, "active");
+  assert.equal(waiting.resumedFromFailure, false);
+});
+
 test("a mid-run tool failure still recovers to complete after progress", () => {
   const base = {
     source: "claude",

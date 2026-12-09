@@ -328,7 +328,7 @@ test("the parent display terminates when its newest Prompt went stale", () => {
   // The terminal info explains the flip as a timeout, not a recorded reason.
   assert.deepEqual(
     getRunHistoryTerminalInfo(session, activePrompt, staleAt, timeout),
-    { detail: null, reason: "timeout" },
+    { detail: null, reason: "timeout", resumedFromFailure: false },
   );
 });
 
@@ -526,7 +526,7 @@ test("reports why a run ended, including the display-timeout case", () => {
       [{ duration: 4_000, start: 1_000, status: "terminated" }],
       10_000,
     ),
-    { detail: "user abort", reason: "interrupted" },
+    { detail: "user abort", reason: "interrupted", resumedFromFailure: false },
   );
 
   // A live run that only looks terminated because the display timeout elapsed
@@ -545,11 +545,11 @@ test("reports why a run ended, including the display-timeout case", () => {
       live.start + timeout + 1,
       timeout,
     ),
-    { detail: null, reason: "timeout" },
+    { detail: null, reason: "timeout", resumedFromFailure: false },
   );
   assert.deepEqual(
     getRunHistoryTerminalInfo(live, livePrompt, live.start + 10, timeout),
-    { detail: null, reason: null },
+    { detail: null, reason: null, resumedFromFailure: false },
   );
 });
 

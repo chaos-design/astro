@@ -20,6 +20,7 @@ import {
   FileInput,
   Focus,
   Folder,
+  History,
   ListTree,
   LocateFixed,
   Loader2,
@@ -343,6 +344,8 @@ import {
   isUserQuestionWaitingRun,
   RUN_HISTORY_COARSE_REFRESH_MS,
   runTerminalReasonLabels,
+  RUN_RESUMED_MARKER,
+  RUN_RESUMED_MARKER_TITLE,
   quantizeTimestamp,
   toggleExpandedRun,
 } from "./lib/run-history-state";
@@ -1411,6 +1414,12 @@ type RunHistoryRowDetails = {
   live?: boolean;
   /** Recorded cause of a terminal state (`interrupted`, `error`, …). */
   reason?: string | null;
+  /**
+   * The run failed (recoverably) and was later re-awoken before it ended. The
+   * row carries the RESUMED chip so that history is not hidden behind the live
+   * status.
+   */
+  resumedFromFailure?: boolean;
   /** Milliseconds of silence for an executing run, when it looks dead. */
   staleFor?: number;
   source: string;
@@ -1530,6 +1539,7 @@ function RunHistoryRowContent({
   live = false,
   model,
   reason,
+  resumedFromFailure,
   runningStatus,
   staleFor,
   source,
@@ -1556,6 +1566,15 @@ function RunHistoryRowContent({
             ) : (
               <RunHistoryLiveTag status={presentedStatus} />
             )
+          ) : null}
+          {resumedFromFailure ? (
+            <span
+              className="run-history__resumed-tag"
+              title={RUN_RESUMED_MARKER_TITLE}
+            >
+              <History aria-hidden="true" />
+              {RUN_RESUMED_MARKER}
+            </span>
           ) : null}
           <span>
             AGENT <b>{source}</b>
@@ -1591,6 +1610,7 @@ function RunHistoryDetailsCard({
   git,
   model,
   reason,
+  resumedFromFailure,
   runningStatus,
   source,
   staleFor,
@@ -1616,6 +1636,9 @@ function RunHistoryDetailsCard({
   const lines: Array<[string, string]> = [
     ["AGENT", source],
     ["STATUS", reason ? `${presentedStatus} · ${reason}` : presentedStatus],
+    ...(resumedFromFailure
+      ? ([["NOTE", RUN_RESUMED_MARKER_TITLE]] as Array<[string, string]>)
+      : []),
     ["DURATION", formatDuration(duration)],
     [extraLabel, String(extraValue)],
     ["WORKING DIR", path.full || "not recorded"],
@@ -1967,6 +1990,7 @@ const RunHistoryItem = memo(function RunHistoryItem({
       parentTerminal.reason,
       parentTerminal.detail,
     ),
+    resumedFromFailure: parentTerminal.resumedFromFailure,
     staleFor: parentFreshness.stale ? parentFreshness.idleFor : undefined,
     source: session.source,
     start: firstPromptRun?.start ?? session.start,
@@ -2094,6 +2118,7 @@ const RunHistoryItem = memo(function RunHistoryItem({
                   promptTerminal.reason,
                   promptTerminal.detail,
                 ),
+                resumedFromFailure: promptTerminal.resumedFromFailure,
                 staleFor: promptFreshness.stale
                   ? promptFreshness.idleFor
                   : undefined,
