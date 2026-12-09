@@ -1067,36 +1067,44 @@ export function PayloadSurface({
           className="payload-surface__empty"
           role="status"
         >
-          {/* A large AI-message glyph gives the empty canvas a focal point:
-              the icon reads as "no Agent messages yet" before the caption. */}
-          <span className="payload-surface__empty-icon" aria-hidden="true">
-            <BotMessageSquare />
-          </span>
-          <span className="eyebrow">AGENT RECORD</span>
-          <p>{loading ? "正在载入捕获事件…" : "选择一条运行查看 Agent 记录"}</p>
-          {/* While the first snapshot is in flight, a phased skeleton of the
-              step chain — the same staggered pulse the topology and RUN
-              HISTORY loading states use — stands in for the message cards. */}
+          {/* A first snapshot in flight: only the staggered skeleton of the
+              step chain — the same phased pulse the topology and RUN HISTORY
+              loaders use. No badge, eyebrow or caption: the pulse alone says
+              "loading". */}
           {loading ? (
-            <div
-              aria-hidden="true"
-              className="payload-surface__empty-skeleton"
-            >
-              {[0, 1, 2].map((index) => (
-                <span
-                  className="payload-surface__empty-skeleton-row"
-                  key={index}
-                  style={{ "--skeleton-index": index } as CSSProperties}
-                >
-                  <i className="payload-surface__empty-skeleton-dot" />
-                  <span className="payload-surface__empty-skeleton-lines">
-                    <i />
-                    <i />
+            <>
+              <span className="sr-only">正在载入捕获事件…</span>
+              <div
+                aria-hidden="true"
+                className="payload-surface__empty-skeleton"
+              >
+                {[0, 1, 2].map((index) => (
+                  <span
+                    className="payload-surface__empty-skeleton-row"
+                    key={index}
+                    style={{ "--skeleton-index": index } as CSSProperties}
+                  >
+                    <i className="payload-surface__empty-skeleton-dot" />
+                    <span className="payload-surface__empty-skeleton-lines">
+                      <i />
+                      <i />
+                    </span>
                   </span>
-                </span>
-              ))}
-            </div>
-          ) : null}
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* A large AI-message glyph gives the empty canvas a focal
+                  point: the icon reads as "no Agent messages yet" before the
+                  caption. */}
+              <span className="payload-surface__empty-icon" aria-hidden="true">
+                <BotMessageSquare />
+              </span>
+              <span className="eyebrow">AGENT RECORD</span>
+              <p>选择一条运行查看 Agent 记录</p>
+            </>
+          )}
         </div>
       </section>
     );

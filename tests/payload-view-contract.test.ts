@@ -1685,9 +1685,10 @@ test("the payload view stays truthful in its loading and empty states", () => {
     stylesForOverlay,
     /\.payload-surface__empty-icon \{[\s\S]*?width: 72px;[\s\S]*?height: 72px/,
   );
-  // While the first snapshot is in flight the blank pane shows a staggered
-  // skeleton of message rows — the same phased pulse the topology and RUN
-  // HISTORY loaders use — and it disappears once the chain arrives.
+  // While the first snapshot is in flight only the staggered skeleton of the
+  // step chain shows — the same phased pulse the topology and RUN HISTORY
+  // loaders use, with no badge or caption — and it disappears once the chain
+  // arrives, when the settled empty state (glyph + caption) returns.
   assert.match(surface, /aria-busy=\{loading \|\| undefined\}/);
   assert.match(surface, /\[0, 1, 2\]\.map\(\(index\) =>/);
   assert.match(surface, /className="payload-surface__empty-skeleton-row"/);

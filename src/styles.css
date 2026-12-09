@@ -6436,7 +6436,6 @@ pre,
   flex-direction: column;
   gap: 8px;
   width: min(420px, 100%);
-  margin-top: 14px;
 }
 
 .payload-surface__empty-skeleton-row {
