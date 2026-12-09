@@ -267,7 +267,7 @@ Hook 命令使用 `${CODEBUDDY_PLUGIN_ROOT}`，并保留权限、Elicitation、�
 
 ### 6.6 ZCode
 
-`zcode-plugin/` 是便携插件与本地市场目录；`plugin/zcode-adapter.cjs` 把 ZCode 的 camelCase 载荷归一为规范事件名与字段（`toolCallId→toolUseId`、`toolInput→tool_input`、`toolResponse→tool_response`），只登记宿主实际支持的 7 类 hook。采集器的 stdout 契约在 ZCode 下同样固定；宿主日志中的 `hook.run.failed` 是验收依据，当前只完成干净会话日志项，不代表交互闭环已验收。
+`zcode-plugin/` 是便携插件与本地市场目录；`plugin/zcode-adapter.cjs` 把 ZCode 的 camelCase 载荷归一为规范事件名与字段（`toolCallId→toolUseId`、`toolInput→tool_input`、`toolResponse→tool_response`），只登记宿主实际支持的 7 类 hook。hook 载荷里没有思考与中间回复，ZCode 自己的 `transcript_path` 又是 hook 读取时已消失的临时文件，因此适配器在写入宿主事件前自行完成两级补采：转录尾 + 宿主的持久 rollout 文件 `~/.zcode/cli/rollout/model-io-<session>.jsonl`（`plugin/zcode-rollout.cjs`，增量、幂等、fail-open），按模型产出顺序发出规范 `Reasoning` / `AgentMessage`。采集器的 stdout 契约在 ZCode 下同样固定；宿主日志中的 `hook.run.failed` 是验收依据，当前只完成干净会话日志项，不代表交互闭环已验收。
 
 ### 6.7 OpenCode
 
@@ -433,6 +433,17 @@ Run History 行的状态必须与运行的真实结局一致：运行一旦真�
 | 轮次 | `Stop` | `complete` | 正常收尾；带 `failed` 时按上行处理 |
 | 会话/轮次 | `SessionEnd` / `Interrupt` / 中止类 `status` | `terminated` | 终止优先于失败，出现即封口 |
 | 轮次 | `StopFailure` 带限流、退避、`retry_after` 证据 | `waiting` | 限流不是失败 |
+
+**可恢复失败被重新唤醒时的标记。** 可恢复失败（工具 / 交互两类）若随后被
+执行进度事件重新唤醒，状态会翻回 `active`、并在最终正常收尾时变为 `complete`。
+这次"失败过、又复苏了"的历史不会隐身：运行状态折叠保留一个粘滞的
+`resumedFromFailure` 标志——首个把 `failed` 运行的进度事件把它置位，并在该运行
+后续的 `waiting` 与终态转换中保持。对**从未失败**的干净运行、对**终态失败**
+（`StopFailure` / 轮次 `failed` 是 `terminal`，永不复苏）、以及**纯 `waiting` 复苏**
+（用户只是回答了阻塞提问，本身不是失败）都为 `false`。该标志会传播到会话与每个
+Prompt 运行；RUN HISTORY 在行上渲染 `RESUMED` 徽标、并在悬浮卡里附一行说明，使
+"失败后被重新唤醒"的运行不会与干净运行混淆。记录的 `status` 与 `terminalReason`
+保持不变——该标记仅用于呈现。
 
 补充规则：
 
@@ -703,7 +714,7 @@ pnpm build
 
 ## 18. 已知架构问题与边界（基于当前代码）
 
-- **采集覆盖不均**：ZCode 与 WorkBuddy / CodeBuddy 的 hook 白名单不含 `Reasoning`，这两类来源没有 thinking 事件；opencode / pi 把思考写入 `payload.message`，ChatGPT rollout 写入 `payload.payload.summary` 数组。读侧统一用 `src/lib/trace-model.ts` 的 `extractText` 收口，不能为某个客户端另写一套解析器。
+- **采集覆盖不均**：ZCode 与 WorkBuddy / CodeBuddy 的 hook 白名单不含 `Reasoning`，hook 本身不产生 thinking 事件；ZCode 的思考由适配器补采宿主的持久 rollout 文件（`plugin/zcode-rollout.cjs`）找回，WorkBuddy / CodeBuddy 仍没有；opencode / pi 把思考写入 `payload.message`，ChatGPT rollout 写入 `payload.payload.summary` 数组。读侧统一用 `src/lib/trace-model.ts` 的 `extractText` 收口，不能为某个客户端另写一套解析器。
 - **工具 command 是派生读取**：command 在配对的 `PreToolUse` 的 `tool_input` 上，结果事件通常没有；Agent 视图经 `getToolCallCommand` 从配对事件读取，只读不改 `TraceEvent`，也不从工具名编造值。
 - **宿主通道边界**：观测通道保持 fail-open；决策与交互通道默认关闭、需显式安装。F3 的 Claude `/hooks` 可见性与交互闭环尚未验收，文档不得写成已通过。
 - **版本漂移不由墙钟判断**：`captureVersions` 依赖事件上的 `captureVersion` 与事件时间戳，旧进程的未盖章事件单独计桶；两个版本共存，或未盖章事件晚于最新盖章事件时才标 `stale`。

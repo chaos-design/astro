@@ -474,6 +474,37 @@ the recorder reads the transcript's new tail and emits canonical events:
   that read. `ASTRO_TRANSCRIPT_ENRICH=0` disables recovery, and a missing
   module leaves the host event untouched.
 
+**ZCode has a second, more durable source of recovery**: its `transcript_path`
+ is a short-lived temp file that is already gone by the time the hook reads it,
+ so the transcript recovery above yields no body for ZCode. The model's
+ thinking and replies live in the host's durable rollout file
+ `~/.zcode/cli/rollout/model-io-<session>.jsonl` (one line per model call,
+ with `requestId` / `attempt` / `response.reasoningText` /
+ `response.text`; the directory is overridden by `ASTRO_ZCODE_ROLLOUT_DIR`).
+ On every hook, `plugin/zcode-adapter.cjs` calls `plugin/zcode-rollout.cjs`,
+ which reads the file's new tail before the host event is written and emits
+ canonical events in the order the model produced them:
+
+| Field | Value |
+| --- | --- |
+| `eventName` | `Reasoning` (thinking) or `AgentMessage` (reply) |
+| `payload.recoveredFrom` | always `"zcode-rollout"` |
+| `payload.messageId` | `zcode-<requestId>` (a line without a `requestId` gets no id, so snapshots of one message do not merge) |
+| `payload.text` / `payload.message` | the verbatim rollout text |
+| `payload.transcriptKey` | `<requestId>:<attempt>:<kind>`, the de-duplication key |
+| `nativeEventName` | `"zcode-rollout"` |
+
+- **Incremental and idempotent**: the cursor is a byte offset stored in
+  `ASTRO_HOME/transcript-state/zcode-rollout-state-<session>.json`
+  (`<session>` is the sanitized session id); the de-duplication ring keeps at
+  most 4000 `transcriptKey`s, so a resumed stream that re-writes the same
+  model call is never recorded twice. The first read takes the whole file
+  (bounded at 8 MiB, growing to the record's newline when one line exceeds
+  the bound), so older thinking is not stranded.
+- **Fail-open**: a missing file, a corrupt line or a read-only state
+  directory costs only that read; the hook never fails. Both recovery levels
+  (transcript tail + durable rollout) are idempotent on their own cursors.
+
 ### 12.2 Retention
 
 | Method | Path | Contract |

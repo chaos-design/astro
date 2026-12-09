@@ -293,7 +293,13 @@ Generic clients may send one event, an event array, or `{ "events": [...] }` to 
 `plugin/zcode-adapter.cjs` normalizes ZCode's camelCase payload into canonical
 event names and fields (`toolCallId→toolUseId`, `toolInput→tool_input`,
 `toolResponse→tool_response`) for the seven hook events the host actually
-supports. The recorder's stdout contract is unchanged. `hook.run.failed` in the
+supports. The hook payloads carry no thinking and no intermediate reply, and
+ZCode's own `transcript_path` is a short-lived temp file already gone when the
+hook reads it, so the adapter recovers both levels itself before writing the
+host event: the transcript tail plus ZCode's durable record
+`~/.zcode/cli/rollout/model-io-<session>.jsonl` (`plugin/zcode-rollout.cjs`,
+incremental, idempotent, fail open), emitting canonical `Reasoning` /
+`AgentMessage` steps. The recorder's stdout contract is unchanged. `hook.run.failed` in the
 host log is the acceptance signal; only the clean-session log item is currently
 verified, not the interaction closed loop.
 
@@ -497,6 +503,20 @@ failure > stop > recovery**):
 | Turn | `Stop` | `complete` | normal completion; a `failed` status takes precedence |
 | Session/Turn | `SessionEnd` / `Interrupt` / abort-style `status` | `terminated` | termination outranks failure and closes the run |
 | Turn | `StopFailure` carrying rate-limit, backoff, or `retry_after` evidence | `waiting` | throttling is not a failure |
+
+A *recoverable* failure (Tool / Interaction rows) that is later re-awoken by
+execution progress flips the run back to `active` and, if it eventually
+completes, to `complete`. That recovery is not invisible: the run state fold
+carries a sticky `resumedFromFailure` flag, set the first time a progress event
+revives a `failed` run and preserved across the run's later `waiting` and
+terminal transitions. It is **false** for a clean run that never failed and for
+a run that failed terminally (a `StopFailure` / turn `failed` is `terminal` and
+never revives), and for a pure `waiting` revival (the user simply answered a
+blocking prompt — that was never a failure). The flag propagates to the
+session and to each Prompt run, and RUN HISTORY renders it as a `RESUMED` chip
+on the row plus a note in the hover card, so a run that failed and got
+re-awoken is not mistaken for a clean one. The recorded `status` and
+`terminalReason` are untouched — the marker is presentation-only.
 
 Additional rules:
 
@@ -800,7 +820,10 @@ plugin packages. The installer creates both files under
 ## 18. Known Architecture Issues and Boundaries (from the current code)
 
 - **Uneven capture coverage**: ZCode and WorkBuddy / CodeBuddy hook allowlists
-  have no `Reasoning`, so those sources produce no thinking events; opencode /
+  have no `Reasoning`, so the hooks themselves produce no thinking events; ZCode
+  gets its thinking back through the adapter's recovery of the host's durable
+  rollout file (`plugin/zcode-rollout.cjs`), while WorkBuddy / CodeBuddy
+  still has none; opencode /
   pi write thinking into `payload.message`, and ChatGPT rollouts into a nested
   `payload.payload.summary` array. The read side folds every spelling through
   `extractText` in `src/lib/trace-model.ts` rather than growing a second parser

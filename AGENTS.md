@@ -47,7 +47,14 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 - `zcode-plugin/`: portable ZCode plugin and its local marketplace catalog;
   `plugin/zcode-adapter.cjs` normalizes ZCode hook payloads before they reach
   the canonical recorder.
-- `scripts/`: installation, migration, validation, and packaging scripts.
+- `scripts/`: installation, migration, validation, and packaging scripts;
+  `capture-doc-screenshots.mjs` re-shots `docs/assets/*.png` from a running
+  service through headless Chrome over CDP (zero dependencies: Node's global
+  WebSocket) — refresh a stale screenshot by running it, not by hand. The
+  `astro-hero` shot is a re-composition, not a re-capture: the brand banner is
+  the design asset `docs/assets/astro-hero-banner.png` (extracted from the
+  original hero; the console capture rides under it), so a brand change means
+  replacing that banner file, not touching the script.
 - `tests/`: Node test runner suites.
 - `data/`: local resource files served by the service, currently the console's
   sample dataset (`data/demo-events.json`). Not captured traces, not user
@@ -1510,6 +1517,25 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 - The adapter normalizes ZCode payloads (`toolCallId`, `toolInput`,
   `toolResponse`) onto the canonical names and records a `Stop` with non-empty
   `responseText` as `AgentMessage` followed by `Stop`.
+- ZCode's hook payloads carry no thinking and no intermediate replies, and the
+  `transcript_path` every hook names is a short-lived temp file that is gone
+  when a reader looks at the event — so the adapter bypasses the recorder's
+  own enrichment path and recovers those artifacts itself before writing the
+  host event: first the transcript tail through
+  `recorder.recoverTranscriptEvents` (the same tail semantics as
+  `plugin/transcript-enrich.cjs`), then ZCode's durable record
+  `~/.zcode/cli/rollout/model-io-<session>.jsonl` through
+  `plugin/zcode-rollout.cjs` (`ASTRO_ZCODE_ROLLOUT_DIR` overrides the
+  directory), emitting canonical `Reasoning` / `AgentMessage` steps in model
+  order. Both recoveries are incremental and idempotent (a persisted byte
+  offset plus a bounded ring of seen request ids under
+  `<ASTRO_HOME>/transcript-state/`, keyed by the rollout line's
+  `requestId` + `attempt`, so a resumed stream is never written twice) and
+  fail open — an absent file, a corrupt line or a read-only state directory
+  yields no recovered events, never a failed hook. The mirrored
+  `zcode-plugin/plugin/zcode-rollout.cjs` copy is maintained by
+  `scripts/build-native-plugins.mjs` (the zcode `extraRuntimeFiles`), never
+  by hand; the adapter's hard `require` of it makes that mirror load-bearing.
 - ZCode plan approval arrives as `PermissionRequest` with
   `toolName: "ExitPlanMode"` and `tool_input: { plan: "<Markdown>",
   allowedPrompts? }`. The adapter preserves it verbatim; the capture side does

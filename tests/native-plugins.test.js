@@ -270,6 +270,14 @@ test("native plugin recorders stay synchronized with the shared runtime", () => 
       true,
     );
   }
+  // ZCode's adapter carries its own recovery modules; they must stay copies
+  // of the shared sources, not hand-synced drift.
+  for (const file of ["zcode-adapter.cjs", "zcode-rollout.cjs"]) {
+    assert.equal(
+      readFileSync(join(projectDir, "zcode-plugin", "plugin", file), "utf8"),
+      readFileSync(join(projectDir, "plugin", file), "utf8"),
+    );
+  }
 });
 
 test("ChatGPT quiet mode records without emitting hook control output", () => {

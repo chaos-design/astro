@@ -452,6 +452,33 @@ max(已记录跨度, 当前时间 - 开始时间)
 - **fail-open**：文件缺失、行损坏、形状未知都只损失那一次读取；`ASTRO_TRANSCRIPT_ENRICH=0`
   关闭补采，模块缺失时记录器照常写宿主事件。
 
+**ZCode 还有一个更持久的补采来源**：它的 `transcript_path` 是 hook 读取时
+已消失的临时文件，上面的转录补采对 ZCode 拿不到正文。模型的思考与回复存在
+宿主的持久 rollout 文件 `~/.zcode/cli/rollout/model-io-<session>.jsonl`
+（每个模型调用一行，含 `requestId` / `attempt` /
+`response.reasoningText` / `response.text`；目录可用
+`ASTRO_ZCODE_ROLLOUT_DIR` 改写）。`plugin/zcode-adapter.cjs` 在每次 hook
+写入宿主事件前调用 `plugin/zcode-rollout.cjs` 读取该文件的新增尾部，按模型
+产出顺序发出规范事件：
+
+| 字段 | 值 |
+| --- | --- |
+| `eventName` | `Reasoning`（思考）或 `AgentMessage`（回复） |
+| `payload.recoveredFrom` | 固定 `"zcode-rollout"` |
+| `payload.messageId` | `zcode-<requestId>`（没有 `requestId` 的行不带 id，同消息快照不合并） |
+| `payload.text` / `payload.message` | rollout 原文，逐字保留 |
+| `payload.transcriptKey` | `<requestId>:<attempt>:<kind>`，去重键 |
+| `nativeEventName` | `"zcode-rollout"` |
+
+- **增量且幂等**：游标为字节偏移（存放在
+  `ASTRO_HOME/transcript-state/zcode-rollout-state-<session>.json`，
+  `<session>` 为清洗后的会话 ID），去重环保留最多 4000 条
+  `transcriptKey`；中断后恢复的流把同一个模型调用写多遍也不会写两遍。
+  首次读取取整个文件（上限 8 MiB，单条超限时放大到换行边界），历史思考
+  不会被撇在后面。
+- **fail-open**：文件缺失、行损坏、状态目录只读都只损失那一次读取，hook
+  不会失败；两级补采（转录尾 + 持久 rollout）各自幂等。
+
 ### 12.2 保留策略（retention）
 
 | 方法 | 路径 | 说明 |

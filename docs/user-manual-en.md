@@ -713,7 +713,11 @@ The inspector provides:
   rail is a lookup rather than a repeated
   Markdown parse. Rendering uses highlight.js
   syntax highlighting, after the same HTML sanitizer
-  strips acting markup. A fence that names its language prints the language
+  strips acting markup. A fence named `mermaid` renders as a real diagram
+  rather than highlighted source: Mermaid is lazy-loaded only when a captured
+  document actually contains one, its colours come from the console's theme
+  tokens, and a failed render degrades to the readable escaped source — an
+  untrusted diagram can never raise its own trust level. A fence that names its language prints the language
   as a small right-aligned badge **above** the block — outside the scrolling
   `<pre>`, so wide code pans under it (an unnamed fence gets no badge). The
   token colours cover every class the registered grammars emit: keywords
@@ -751,7 +755,8 @@ The inspector provides:
   actually produces: every `Reasoning` event is its own thinking block showing
   the full captured thinking (no per-step collapse control; text comes from the
   `message` / `summary` /
-  `content` field the hook actually wrote, never a placeholder), throttled
+  `content` field the hook actually wrote — for ZCode, recovered by the
+  adapter from the host's durable rollout file — never a placeholder), throttled
   snapshots sharing a `messageId` are merged with the final message into one
   Markdown reply marked "N streamed snapshots merged", tool-result cards show
   the command captured on the paired `PreToolUse` as a derived read (never

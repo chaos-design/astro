@@ -122,7 +122,7 @@
     `ASTROX_PAYLOAD_VIEW`，默认 `agent`）。检查器的放大按钮与播放条的花括号按钮都改为
     切到该视图，不再打开模态。同一个切换提供 `Agent`（默认：把同一事件序列投影为思考块、
     合并后的回复、工具结果与提问）、
-    `Preview`（渲染后的 Markdown：标题、GFM 任务列表、高亮代码、问题/选项/答案）
+    `Preview`（渲染后的 Markdown：标题、GFM 任务列表、高亮代码、mermaid 图表、问题/选项/答案）
     与 `Code`（未加工的原始 JSON）三种形态，不再另写一份转换或消毒逻辑；
     仅靠 hook 上报的客户端（WorkBuddy / CodeBuddy / Claude / ZCode）没有思考与
     中间回复的载荷，补采唯一入口是 `plugin/transcript-enrich.cjs`：按宿主在
@@ -136,6 +136,15 @@
     `ASTRO_TRANSCRIPT_PATH` 显式指定（Trae 的 hook 不提供转录，故无自动补采）；
     全程 fail-open，`ASTRO_TRANSCRIPT_ENRICH=0` 可关闭，模块缺失时 recorder 仍
     照常记录宿主事件；
+    ZCode 是例外：它的 `transcript_path` 是 hook 读取时已消失的临时文件，
+    转录补采拿不到东西，持久的思考记录在宿主的 rollout 文件
+    `~/.zcode/cli/rollout/model-io-<session>.jsonl`（`ASTRO_ZCODE_ROLLOUT_DIR`
+    可改写目录）——`plugin/zcode-adapter.cjs` 绕过 recorder 自身的补采路径，
+    在写入宿主事件前先自行完成两级补采（转录尾 + 持久 rollout，
+    `plugin/zcode-rollout.cjs`），以 rollout 行的 `requestId` + `attempt`
+    为身份去重（恢复的流不会写两遍），按模型产出顺序发出规范
+    `Reasoning` / `AgentMessage`，全程增量、幂等、fail-open；镜像副本
+    `zcode-plugin/plugin/` 由 `scripts/build-native-plugins.mjs` 维护，不得手改；
     Agent 投影唯一入口是纯函数 `buildAgentView(events, platformId)`
     （`src/lib/agent-view.ts`）：同 `messageId` 的流式前缀与最终消息合并为一个
     ReplyStep 并计数，前缀断裂记诊断且保留每一步，无 id 的老数据只用时间邻近 +

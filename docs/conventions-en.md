@@ -168,7 +168,8 @@
     the playback footer's braces button now switch that view instead of opening
     a modal. One toggle offers `Agent` (the default: the same event sequence
     projected as thinking blocks, merged replies, tool results and questions),
-    `Preview` (rendered Markdown — headings, GFM task lists, highlighted code —
+    `Preview` (rendered Markdown — headings, GFM task lists, highlighted code,
+    mermaid diagrams —
     and question/option/answer lists) and `Code` (the untouched structured
     JSON), never a second conversion or sanitizer.
     Clients that only publish hook events (WorkBuddy / CodeBuddy / Claude /
@@ -185,7 +186,20 @@
     names none can be pointed at a file with `ASTRO_TRANSCRIPT_PATH` — Trae's
     hook publishes no transcript, so it recovers nothing automatically. It is
     fail-open (`ASTRO_TRANSCRIPT_ENRICH=0` disables it; a missing module or a
-    corrupt line costs only that read). The single Agent projection entry is
+    corrupt line costs only that read).
+    ZCode is the exception: its `transcript_path` is a short-lived temp file
+    that is already gone when a reader looks at the event, so transcript
+    recovery alone yields nothing there — its durable thinking lives in the
+    host's rollout file `~/.zcode/cli/rollout/model-io-<session>.jsonl`
+    (`ASTRO_ZCODE_ROLLOUT_DIR` overrides the directory), and
+    `plugin/zcode-adapter.cjs` bypasses the recorder's own enrichment path and
+    recovers both levels (transcript tail + the durable rollout via
+    `plugin/zcode-rollout.cjs`) before writing the host event, de-duplicating
+    by the rollout line's `requestId` + `attempt` so a resumed stream is never
+    written twice. Both recoveries are incremental, idempotent and fail open;
+    the mirrored `zcode-plugin/plugin/` copies are maintained by
+    `scripts/build-native-plugins.mjs`, never by hand.
+    The single Agent projection entry is
     the pure function `buildAgentView(events, platformId)`
     (`src/lib/agent-view.ts`): snapshots
     sharing a `messageId` merge with the final message into one counted
