@@ -3,7 +3,6 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
-  LoaderCircle,
   Radio,
   Search,
   X,
@@ -17,6 +16,7 @@ import {
   useRef,
   useState,
   memo,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
@@ -1063,10 +1063,8 @@ export function PayloadSurface({
     return (
       <section aria-label={label} className="payload-surface">
         <div
-          className={cn(
-            "payload-surface__empty",
-            loading && "is-loading",
-          )}
+          aria-busy={loading || undefined}
+          className="payload-surface__empty"
           role="status"
         >
           {/* A large AI-message glyph gives the empty canvas a focal point:
@@ -1076,10 +1074,28 @@ export function PayloadSurface({
           </span>
           <span className="eyebrow">AGENT RECORD</span>
           <p>{loading ? "正在载入捕获事件…" : "选择一条运行查看 Agent 记录"}</p>
+          {/* While the first snapshot is in flight, a phased skeleton of the
+              step chain — the same staggered pulse the topology and RUN
+              HISTORY loading states use — stands in for the message cards. */}
           {loading ? (
-            <span className="payload-surface__empty-loader" aria-hidden="true">
-              <LoaderCircle className="animate-spin" />
-            </span>
+            <div
+              aria-hidden="true"
+              className="payload-surface__empty-skeleton"
+            >
+              {[0, 1, 2].map((index) => (
+                <span
+                  className="payload-surface__empty-skeleton-row"
+                  key={index}
+                  style={{ "--skeleton-index": index } as CSSProperties}
+                >
+                  <i className="payload-surface__empty-skeleton-dot" />
+                  <span className="payload-surface__empty-skeleton-lines">
+                    <i />
+                    <i />
+                  </span>
+                </span>
+              ))}
+            </div>
           ) : null}
         </div>
       </section>

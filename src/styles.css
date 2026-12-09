@@ -6428,38 +6428,65 @@ pre,
   font-size: var(--text-body);
 }
 
-/* A first snapshot in flight: breathe the badge and spin a small loader under
-   the caption so the blank pane reads as "loading", not "nothing here". */
-.payload-surface__empty.is-loading .payload-surface__empty-icon {
-  animation: payload-empty-breathe 1.8s ease-in-out infinite;
+/* A first snapshot in flight: a skeleton of three message rows, staggered on
+   the same phase the topology and RUN HISTORY loaders pulse on, so the empty
+   canvas reads as "loading" in the same visual language as the other modes. */
+.payload-surface__empty-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, 100%);
+  margin-top: 14px;
 }
 
-.payload-surface__empty-loader {
-  display: inline-flex;
+.payload-surface__empty-skeleton-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--panel-hover);
+  animation: flow-skeleton-phase 2.4s ease-in-out infinite;
+  animation-delay: calc(var(--skeleton-index, 0) * 180ms);
+}
+
+.payload-surface__empty-skeleton-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
   margin-top: 4px;
-  color: var(--violet);
+  border-radius: 50%;
+  background: var(--line-bright);
 }
 
-.payload-surface__empty-loader svg {
-  width: 16px;
-  height: 16px;
+.payload-surface__empty-skeleton-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
 }
 
-@keyframes payload-empty-breathe {
-  0%,
-  100% {
-    opacity: 0.55;
-    transform: scale(0.96);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.04);
-  }
+.payload-surface__empty-skeleton-lines i {
+  height: 8px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--line-bright) 78%, transparent);
+}
+
+.payload-surface__empty-skeleton-lines i:first-child {
+  width: min(72%, 260px);
+}
+
+.payload-surface__empty-skeleton-lines i:last-child {
+  width: min(44%, 160px);
+  opacity: 0.6;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .payload-surface__empty.is-loading .payload-surface__empty-icon {
+  .payload-surface__empty-skeleton-row {
     animation: none;
+    opacity: 0.75;
   }
 }
 

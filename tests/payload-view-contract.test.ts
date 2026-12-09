@@ -1685,19 +1685,20 @@ test("the payload view stays truthful in its loading and empty states", () => {
     stylesForOverlay,
     /\.payload-surface__empty-icon \{[\s\S]*?width: 72px;[\s\S]*?height: 72px/,
   );
-  // While the first snapshot is in flight the blank pane animates: the badge
-  // breathes and a spinner sits under the loading caption. Both stop once the
-  // chain arrives so the settled empty state stays quiet.
-  assert.match(surface, /loading && "is-loading"/);
-  assert.match(surface, /loading \? \(\s*\n\s*<span className="payload-surface__empty-loader"/);
-  assert.match(surface, /<LoaderCircle className="animate-spin" \/>/);
+  // While the first snapshot is in flight the blank pane shows a staggered
+  // skeleton of message rows — the same phased pulse the topology and RUN
+  // HISTORY loaders use — and it disappears once the chain arrives.
+  assert.match(surface, /aria-busy=\{loading \|\| undefined\}/);
+  assert.match(surface, /\[0, 1, 2\]\.map\(\(index\) =>/);
+  assert.match(surface, /className="payload-surface__empty-skeleton-row"/);
+  assert.match(surface, /\{ "--skeleton-index": index \} as CSSProperties/);
   assert.match(
     stylesForOverlay,
-    /@keyframes payload-empty-breathe \{[\s\S]*?opacity: 0\.55;[\s\S]*?transform: scale\(0\.96\)/,
+    /\.payload-surface__empty-skeleton-row \{[\s\S]*?animation: flow-skeleton-phase 2\.4s ease-in-out infinite;[\s\S]*?animation-delay: calc\(var\(--skeleton-index, 0\) \* 180ms\)/,
   );
   assert.match(
     stylesForOverlay,
-    /\.payload-surface__empty\.is-loading \.payload-surface__empty-icon \{[\s\S]*?animation: payload-empty-breathe 1\.8s ease-in-out infinite/,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\n\s*\.payload-surface__empty-skeleton-row \{[\s\S]*?animation: none/,
   );
   // A first snapshot in flight shows the loading copy, never "0 runs".
   assert.match(payloadViewBinding, /loading=\{!eventsLoaded && !isDemo\}/);
