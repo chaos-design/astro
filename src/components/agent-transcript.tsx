@@ -1671,9 +1671,16 @@ function AgentTranscriptView({
       return;
     }
     if (isLastStep || !element) {
-      // An explicit jump to the newest message re-arms the progress strip even
-      // though the pin is programmatic: the reader chose to be at the tail.
-      if (isLastStep) {
+      // Only an *explicit* jump to the newest message re-arms the progress
+      // strip: the pin is programmatic, but the reader chose the tail. A
+      // silent live advance must never re-arm here — this effect re-runs on
+      // every streamed batch while the reader stays pinned, so an
+      // unconditional armProgress() would yank the tick window back to the
+      // newest tick the moment the reader panned it left by hand (the left
+      // pan read as a no-slide). A real scroll back to the bottom re-arms
+      // through shouldRearmProgressFollow; a batch's geometry re-check never
+      // changes the posture.
+      if (explicit && isLastStep) {
         armProgress();
       }
       explicitLocateTargetRef.current = null;

@@ -1456,8 +1456,15 @@ test("the progress strip yields to manual panning until the reader returns to th
     agentTranscript,
     /shouldRearmProgressFollow\(\s*\n\s*progressArmedRef\.current,\s*\n\s*absoluteBottom,\s*\n\s*recordFollow && !tailReturnRef\.current,/,
   );
-  assert.match(agentTranscript, /if \(isLastStep\) \{\s*\n\s*armProgress\(\);/);
-  assert.match(agentTranscript, /armProgress\(\);\s*\n\s*explicitLocateTargetRef\.current = null/);
+  // Re-arming the follow is a reader choice: the locate effect re-runs on
+  // every streamed batch while the reader is pinned to the tail, so a silent
+  // live advance must never re-arm — it would yank the tick window back to
+  // the newest tick the moment the reader panned it left by hand. Only an
+  // explicit jump to the newest message hands the window back.
+  assert.match(
+    agentTranscript,
+    /if \(explicit && isLastStep\) \{\s*\n\s*armProgress\(\);\s*\n\s*\}\s*\n\s*explicitLocateTargetRef\.current = null/,
+  );
   // The pan window belongs to one chain: switching message / agent resets it,
   // and a stale offset can never exceed the current layer's overflow (a shorter
   // chain would otherwise slide every dot off the left edge).
