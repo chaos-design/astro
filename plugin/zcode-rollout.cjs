@@ -18,7 +18,6 @@ const path = require("node:path");
 
 const REASONING_EVENT = "Reasoning";
 const MESSAGE_EVENT = "AgentMessage";
-const MAX_READ_BYTES = 512 * 1024;
 const MAX_LINE_READ_BYTES = 8 * 1024 * 1024;
 const MAX_SEEN_KEYS = 4000;
 const STATE_FILE = "zcode-rollout-state.json";
@@ -56,11 +55,15 @@ function payloadsFromEntry(entry, options) {
   const callId = stringValue(entry.requestId).trim();
   const attempt = String(entry.attempt ?? "");
   const messageId = callId ? `zcode-${callId}` : "";
-  // One model call can be written more than once (a resumed stream); the
-  // request id + attempt is its identity, so a re-read never duplicates it.
-  const base = callId ? `${callId}:${attempt}` : "";
   const capturedAt = stringValue(entry.completedAt) ||
     stringValue(entry.startedAt) || now;
+  // One model call can be written more than once (a resumed stream); the
+  // request id + attempt is its identity, so a re-read never duplicates it.
+  // A capture without an id falls back to its capture time: a re-write of the
+  // same call carries the same time, while two distinct calls never share one.
+  // An empty key is the one key a session shares, so it must never be written
+  // — the second id-less call would be dropped by the seen-key ring.
+  const base = callId ? `${callId}:${attempt}` : `${capturedAt}`;
   const payloads = [];
   for (const [kind, body] of [
     ["reasoning", reasoning],

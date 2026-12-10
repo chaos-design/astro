@@ -214,6 +214,26 @@ test("ZCode rollout recovery yields reasoning, dedupes, and is incremental", () 
   assert.equal(appended.length, 1);
   assert.equal(appended[0].payload.text, "thinking three");
 
+  // Two id-less calls (a capture predating request ids) key off their capture
+  // time, not one shared empty key: the second must survive the seen-key ring.
+  fs.appendFileSync(target, [
+    JSON.stringify({ type: "model_io", completedAt: "2026-12-06T10:03:00.000Z", response: { reasoningText: "thinking id-less one", text: "" } }),
+    JSON.stringify({ type: "model_io", completedAt: "2026-12-06T10:04:00.000Z", response: { reasoningText: "thinking id-less two", text: "" } }),
+  ].join("\n") + "\n");
+  const idLess = recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir });
+  assert.deepEqual(
+    idLess.map((payload) => [payload.eventName, payload.id, payload.payload.text]),
+    [
+      ["Reasoning", "zcode-rollout:sess_test:2026-12-06T10:03:00.000Z:reasoning", "thinking id-less one"],
+      ["Reasoning", "zcode-rollout:sess_test:2026-12-06T10:04:00.000Z:reasoning", "thinking id-less two"],
+    ],
+  );
+  // ...and the id-less keys stay deduped on a re-read.
+  assert.deepEqual(
+    recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir }),
+    [],
+  );
+
   // A non-model_io entry and one with no artifacts yield nothing.
   assert.deepEqual(payloadsFromEntry({ type: "other", response: {} }, {
     sessionId: "s", cwd: null, source: "zcode", now: new Date().toISOString(),

@@ -1039,6 +1039,13 @@ function ChainProgress({
   // is fixed so its ResizeObserver never sees the `scrollHeight` growth. Watch
   // the step cards: any height change re-measures, so a strip hidden by a
   // transient zero-overflow layout comes back once the chain really overflows.
+  // The observer belongs to the chain's card *set*, not to one batch: keying
+  // it on `steps` tore the observer down and re-observed every mounted card
+  // on every streamed batch (O(cards) of bookkeeping per batch). Cards mount
+  // only on a chain switch or a step append; a merged snapshot grows an
+  // already-observed card, which the standing observer keeps catching. Refs
+  // register in the same commit the cards mount, so a length-keyed effect
+  // still sees every element.
   useEffect(() => {
     const elements = steps
       .map((step) => stepRefs.get(step.id))
@@ -1063,7 +1070,8 @@ function ChainProgress({
         window.cancelAnimationFrame(frame);
       }
     };
-  }, [steps, stepRefs]);
+    // Intentionally keyed on the card set, not the batch's array identity.
+  }, [chainId, steps.length]);
 
   useEffect(() => {
     const container = scrollRef.current;
