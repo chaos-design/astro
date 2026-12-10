@@ -824,6 +824,19 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   history + timed ingestion) and `pnpm perf:bench` (per-batch derive
   milliseconds per phase); client long tasks read off the performance HUD
   (Settings → 性能) or directly via `window.__astroPerf.snapshot()`.
+- Streaming derives fold matched prefixes instead of re-projecting the whole
+  history. `buildTraceTurnIndex` (`src/lib/trajectory-model.ts`) and
+  `buildAgentView` (`src/lib/agent-view.ts`) keep bounded slot pools guarded by
+  per-event content hashes from `src/lib/event-prefix.ts`; the Agent view
+  verifies every folded position because one rewritten payload can change a
+  whole step. An append only projects the new tail and reuses prefix step
+  objects; a cross-boundary pair, reply group, no-id snapshot chain or Stop
+  classification forces a full rebuild. The turn index map only grows on
+  append, so consumers may retain it across batches.
+- Performance samples belong to a `PerfMetrics` instance
+  (`src/lib/perf-metrics.ts`); the exported functions and `window.__astroPerf`
+  use the singleton `perfMetrics`, while tests instantiate isolated collectors
+  instead of sharing the module's sample rings.
 - The performance HUD is a floating, collapsible, **draggable** panel
   (`src/lib/perf-metrics.ts`), armed only by the Settings → 性能 preference
   (`ASTROX_PERF_HUD`, default off) — the `?perf=1`/`?perf=0` URL parameter is

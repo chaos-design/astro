@@ -64,6 +64,8 @@
     必须调用 `TraceRepository.forgetMissing()`，不得让已删会话留在内存里；
   - 页面帧率只在 `src/lib/perf-metrics.ts`（`startPageFpsSampler`，1 秒一个窗口，
     `visibilitychange` 隐藏时暂停）；滚动帧率是另一件事，不能互相替代；
+    采样环属于 `PerfMetrics` 实例，导出函数与 `window.__astroPerf` 走单例
+    `perfMetrics`，测试用独立实例，不共享历史样本；
   - 展示用时长只有三个格式器，都在 `src/lib/duration-label.ts`：
     `formatDurationMs`（每个量级一个主导单位，给 LOG / rail 徽标）、
     `formatPerfDuration`（`ms` → `s` → `01M01s` → `01H01M`，两位补零，给性能
@@ -148,7 +150,9 @@
     Agent 投影唯一入口是纯函数 `buildAgentView(events, platformId)`
     （`src/lib/agent-view.ts`）：同 `messageId` 的流式前缀与最终消息合并为一个
     ReplyStep 并计数，前缀断裂记诊断且保留每一步，无 id 的老数据只用时间邻近 +
-    `startsWith` 回退；每个 Reasoning 独立成块并默认展示真实思考文本，统一经
+    `startsWith` 回退；流式批次按 `src/lib/event-prefix.ts` 的事件内容哈希续折前缀，
+    只投影新增尾部，跨批次的配对、回复分组或无 id 链变化时整段重建；
+    每个 Reasoning 独立成块并默认展示真实思考文本，统一经
     `extractText` 读取 hook 实际字段（`message` / 嵌套 `summary` / `text` / `content`），
     不为某个客户端另写解析器；工具 command 只由 `getToolCallCommand` 从配对的
     `PreToolUse` 读取，不写回事件、不从工具名编造，结构化工具的完整执行行

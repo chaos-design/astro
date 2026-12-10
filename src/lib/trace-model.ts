@@ -7,6 +7,10 @@ import { isWaitingTraceEvent } from "./trace-status.ts";
 import { isUserQuestionStartEvent } from "./trace-event-kind.ts";
 import { nonEmptyRecord } from "./payload-preview.ts";
 import { userQuestionSummary } from "./user-question-content.ts";
+import {
+  hashEventPrefixKey,
+  matchesEventPrefix,
+} from "./event-prefix.ts";
 import { getWaitingEventsForSource } from "../config/atom-platforms.ts";
 import type {
   EventMeta,
@@ -1724,13 +1728,7 @@ const FLOW_FOLD_CHECKPOINTS = 16;
 /** Fold-relevant identity of one event, hashed for the prefix match. */
 function flowEventHash(event: TraceEvent): number {
   const key = `${event.sessionId ?? ""}\u0000${event.source ?? ""}\u0000${event.id}\u0000${event.capturedAt}\u0000${event.eventName}\u0000${event.toolUseId ?? ""}\u0000${event.parentId ?? ""}\u0000${event.turnId ?? ""}`;
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < key.length; index += 1) {
-    hash ^= key.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  // Force the sign bit away so the hash reads as a positive array value.
-  return hash >>> 0;
+  return hashEventPrefixKey(key);
 }
 
 /**
@@ -1745,19 +1743,13 @@ function flowPrefixMatches(
   events: readonly TraceEvent[],
   upTo: number,
 ): boolean {
-  if (events.length < upTo) {
-    return false;
-  }
-  if (upTo === 0) {
-    return true;
-  }
-  const spacing = Math.max(1, Math.ceil(upTo / FLOW_FOLD_CHECKPOINTS));
-  for (let index = 0; index < upTo; index += spacing) {
-    if (slot.eventHashes[index] !== flowEventHash(events[index])) {
-      return false;
-    }
-  }
-  return slot.eventHashes[upTo - 1] === flowEventHash(events[upTo - 1]);
+  return matchesEventPrefix(
+    slot.eventHashes,
+    events,
+    upTo,
+    flowEventHash,
+    FLOW_FOLD_CHECKPOINTS,
+  );
 }
 
 /** The two node fields a pair close can change; extracted so the incremental
