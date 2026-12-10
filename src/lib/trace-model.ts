@@ -1206,13 +1206,21 @@ export function buildSessionPromptRuns(
     const startIndex = promptIndexes[index];
     const endIndex = promptIndexes[index + 1] ?? session.events.length;
     const promptWindow = session.events.slice(startIndex, endIndex);
+    const waitingEvents = getWaitingEventsForSource(session.source);
     // The *last* terminal event closes the window. A mid-turn failure that a
     // later Stop superseded must not freeze the run at the earlier event —
-    // that is what left an executing prompt wearing a failed capsule.
-    const terminalIndex = promptWindow.findLastIndex(
-      (event) =>
-        promptTerminalEvents.has(event.eventName),
-    );
+    // that is what left an executing prompt wearing a failed capsule. A
+    // stop-level failure carrying transient waiting evidence (a network blip
+    // the host retries) is recoverable, not terminal, so it must not close
+    // the window either: the execution progress that follows still belongs to
+    // the same running message.
+    const closesWindow = (event: TraceEvent) =>
+      promptTerminalEvents.has(event.eventName) &&
+      !(
+        event.eventName === "StopFailure" &&
+        isWaitingTraceEvent(event, waitingEvents)
+      );
+    const terminalIndex = promptWindow.findLastIndex(closesWindow);
     const events =
       terminalIndex >= 0
         ? promptWindow.slice(0, terminalIndex + 1)
@@ -1223,10 +1231,7 @@ export function buildSessionPromptRuns(
     }
     const start = getEventTimestamp(prompt);
     const end = getEventTimestamp(events.at(-1) || prompt);
-    const observed = getTraceRunState(
-      events,
-      getWaitingEventsForSource(session.source),
-    );
+    const observed = getTraceRunState(events, waitingEvents);
     // A Prompt that is followed by another Prompt ended when the next one
     // began, even though it reported no terminal event of its own.
     const superseded =

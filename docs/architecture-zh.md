@@ -426,20 +426,20 @@ Run History 行的状态必须与运行的真实结局一致：运行一旦真�
 
 | 作用域 | 事件或条件 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 轮次 | `StopFailure` | `failed` | stop 级失败，运行结束；其后到达的进度噪声（如 `SubagentStop`）不会把状态复活为 `active`，在途 sub-agent 或已派发请求发出的等待信号（重试的 `Notification`、sub-agent 的 `PermissionRequest`）也不会把状态翻回 live 的 `waiting` |
+| 轮次 | `StopFailure` | `failed` | stop 级失败，运行结束；其后到达的进度噪声（如 `SubagentStop`）不会把状态复活为 `active`，在途 sub-agent 或已派发请求发出的等待信号（重试的 `Notification`、sub-agent 的 `PermissionRequest`）也不会把状态翻回 live 的 `waiting`。**例外**：携带瞬时网络或限流证据的 `StopFailure` 属可恢复而非终态——它按 `waiting` 停放，随后执行进度会复活该运行（因此 `buildSessionPromptRuns` 的窗口**不**在可恢复的 `StopFailure` 处截断） |
 | 轮次 | `Stop` + `status=failed` | `failed` | 客户端折叠失败（ChatGPT `turn.failed`）；同样按终态处理 |
 | 工具 | `PostToolUseFailure`、`PostToolUse` 的 `tool_response.error` / 非零 `exitCode` | `failed` | 运行中途失败；若随后仍有执行进度事件，则视为可恢复，状态回到 `active` |
 | 交互 | `PermissionDenied` | `failed` | 用户决定，可恢复；`payload.retry=true` 时为 `waiting` |
 | 轮次 | `Stop` | `complete` | 正常收尾；带 `failed` 时按上行处理 |
 | 会话/轮次 | `SessionEnd` / `Interrupt` / 中止类 `status` | `terminated` | 终止优先于失败，出现即封口 |
-| 轮次 | `StopFailure` 带限流、退避、`retry_after` 证据 | `waiting` | 限流不是失败 |
+| 轮次 | `StopFailure` 带限流、退避、`retry_after` 或瞬时网络（socket 断开 / 重置、`UND_ERR_*`、`ECONNRESET`、fetch 超时、"other side closed"）证据 | `waiting` | 限流或基础设施瞬时故障都是可恢复的，不是失败：按 live 的 `waiting` 停放，下一次执行进度会把运行复活为 `active`（随后正常 `Stop` 再落到 `complete`）；只有不带这类证据的 `StopFailure`（如真正的 `server_error`）才保持终态 |
 
 **可恢复失败被重新唤醒时的标记。** 可恢复失败（工具 / 交互两类）若随后被
 执行进度事件重新唤醒，状态会翻回 `active`、并在最终正常收尾时变为 `complete`。
 这次"失败过、又复苏了"的历史不会隐身：运行状态折叠保留一个粘滞的
 `resumedFromFailure` 标志——首个把 `failed` 运行的进度事件把它置位，并在该运行
 后续的 `waiting` 与终态转换中保持。对**从未失败**的干净运行、对**终态失败**
-（`StopFailure` / 轮次 `failed` 是 `terminal`，永不复苏）、以及**纯 `waiting` 复苏**
+（无瞬时网络 / 限流证据的 `StopFailure` 是 `terminal`，永不复苏）、以及**纯 `waiting` 复苏**
 （用户只是回答了阻塞提问，本身不是失败）都为 `false`。该标志会传播到会话与每个
 Prompt 运行；RUN HISTORY 在行上渲染 `RESUMED` 徽标、并在悬浮卡里附一行说明，使
 "失败后被重新唤醒"的运行不会与干净运行混淆。记录的 `status` 与 `terminalReason`
@@ -452,7 +452,8 @@ Prompt 运行；RUN HISTORY 在行上渲染 `RESUMED` 徽标、并在悬浮卡�
 - 落盘 `status` 以客户端上报为准；缺省时采集器按规范事件名补 `failed`
   （`PostToolUseFailure`、`StopFailure`）或 `interrupted`（`Interrupt`）。
 - Prompt 事件窗口在首个 stop 级事件（`Stop`、`StopFailure`、`SessionEnd`、
-  `Interrupt`）处截断，stop 级事件之后的噪声不参与该次运行的状态派生。
+  `Interrupt`）处截断，stop 级事件之后的噪声不参与该次运行的状态派生；但**可恢复**
+  的 `StopFailure`（带瞬时网络 / 限流证据，见上行）不封口，窗口延续到其后的进度事件。
 - 消息流静默（未收到任何终态事件）时，`active` 与 `waiting` 都按
   `activeRunTimeoutMs` 封顶并派生 `terminated`，运行时长停止推进。
 - 父行状态取最新 Prompt 的有效状态（`getRunHistoryDisplayStatus`），因此最新

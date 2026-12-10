@@ -1291,6 +1291,71 @@ test("a stop-level failure stays failed when progress noise follows it", () => {
   assert.equal(promptRun.events.at(-1)?.eventName, "StopFailure");
 });
 
+test("a transient network failure revives the run when progress resumes", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const prompt = {
+    ...base,
+    id: "prompt",
+    sessionId: "s-transient",
+    eventName: "UserPromptSubmit",
+    capturedAt: "2026-09-08T08:00:00.000Z",
+    payload: { prompt: "Run the task" },
+  };
+  // A transient socket drop reports a *recoverable* waiting, not a terminal
+  // failure, so the very next execution-progress event revives the run and the
+  // marker records that it had earlier failed.
+  const events = [
+    prompt,
+    {
+      ...base,
+      id: "blip",
+      sessionId: "s-transient",
+      eventName: "StopFailure",
+      capturedAt: "2026-09-08T08:00:10.000Z",
+      payload: { error_message: "Connection error.: other side closed (UND_ERR_SOCKET)" },
+    },
+    {
+      ...base,
+      id: "progress",
+      sessionId: "s-transient",
+      eventName: "AgentMessage",
+      capturedAt: "2026-09-08T08:00:14.000Z",
+      payload: { message: "Resuming after the connection blip" },
+    },
+  ];
+  const [session] = buildSessions(events);
+  assert.equal(session.status, "active");
+  // A transient network blip is a recoverable `waiting` revival, not a failed
+  // recovery, so it does not carry the RESUMED marker (same treatment as a
+  // throttled run) — the point is the run is no longer frozen at `failed`.
+  assert.equal(session.resumedFromFailure, false);
+
+  const [promptRun] = buildSessionPromptRuns(session);
+  // The transient failure must not truncate the prompt window — the later
+  // progress is still part of the same running message.
+  assert.equal(promptRun.status, "active");
+  assert.equal(promptRun.events.at(-1)?.eventName, "AgentMessage");
+  assert.equal(promptRun.resumedFromFailure, false);
+
+  // A normal Stop after the blip closes the run cleanly as complete.
+  const completed = buildSessions([
+    ...events,
+    {
+      ...base,
+      id: "stop",
+      sessionId: "s-transient",
+      eventName: "Stop",
+      capturedAt: "2026-09-08T08:00:30.000Z",
+    },
+  ])[0];
+  assert.equal(completed.status, "complete");
+});
+
 test("waiting signals from in-flight sub-agents do not revive a failed run", () => {
   const base = {
     source: "workbuddy",
