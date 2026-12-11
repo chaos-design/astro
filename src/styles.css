@@ -8445,7 +8445,9 @@ pre,
   cursor: pointer;
 }
 
-.agent-transcript__progress-edge:hover {
+/* An idle chip cannot perform a pan, so it must not light up under the
+   pointer either — the hover cue stays with the actionable chips. */
+.agent-transcript__progress-edge:not(.is-idle):hover {
   border-color: color-mix(in srgb, var(--violet) 46%, var(--line));
   background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
   color: var(--text-strong);

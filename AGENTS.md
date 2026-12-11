@@ -1228,7 +1228,14 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   only the rising edge of a real scroll back to the bottom (or jump-to-latest,
   locating the last step, or a new chain) re-arms it through
   `shouldRearmProgressFollow` — a batch's geometry re-check never changes the
-  posture. Once the run ends the reader's last window stays put. An actionable
+  posture. Once the run ends the reader's last window stays put. An edge the
+  window has already reached is a disabled, idle chip *per direction* (never
+  unmounted — the strip keeps its grid): `canShiftLeft` / `canShiftRight` gate
+  the two `is-idle` + `disabled` edge buttons, and a press that would not slide
+  the bar is skipped before the handover and the pan highlight
+  (`shiftTicks`'s `next === panRef.current` guard), so a no-op click never
+  flashes a no-slide feedback over a static strip; the hover cue stays scoped
+  to the actionable chip. An actionable
   edge chip's chevron eases towards its own side (two keyframes, one per
   direction) so the left / right pan affordance reads without a tooltip, and a
   two-layer downward `box-shadow` on `.agent-transcript__progress` separates

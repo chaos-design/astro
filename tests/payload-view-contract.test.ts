@@ -1415,6 +1415,17 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   assert.match(progressCss, /@keyframes agent-progress-edge-hint-left \{[\s\S]*?translateX\(-2px\)/);
   assert.match(progressCss, /@keyframes agent-progress-edge-hint-right \{[\s\S]*?translateX\(2px\)/);
   assert.match(progressCss, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.agent-transcript__progress-edge:not\(\.is-idle\) svg \{[\s\S]*?animation: none/);
+  // Reachability is per direction: the chip whose edge the window has reached
+  // is a disabled idle chip — not an unmounted one, so the strip keeps its
+  // grid while "cannot pan this way" reads at a glance. A press that would
+  // not slide the bar is skipped before the handover and the highlight, and
+  // the hover cue stays with the actionable chips.
+  assert.match(agentTranscript, /const canShiftLeft = canShift && pan > 1/);
+  assert.match(agentTranscript, /const canShiftRight = canShift && maxOverflow - pan > 1/);
+  assert.match(agentTranscript, /disabled=\{!canShiftLeft\}/);
+  assert.match(agentTranscript, /disabled=\{!canShiftRight\}/);
+  assert.match(agentTranscript, /if \(next === panRef\.current\) \{\s*\n\s*return;/);
+  assert.match(progressCss, /\.agent-transcript__progress-edge:not\(\.is-idle\):hover/);
 });
 
 /** A live message keeps producing turns past the pan window. The newest tick
@@ -1443,7 +1454,16 @@ test("the progress strip yields to manual panning until the reader returns to th
   assert.match(scrollLib, /return armed && !atBottom && fromScrollEvent/);
   assert.match(scrollLib, /export function shouldRearmProgressFollow/);
   assert.match(scrollLib, /return !armed && atBottom && returnedToBottom/);
-  assert.match(agentTranscript, /onManualNavigate\(\);\s*\n\s*const next = Math\.min/);
+  // The handover happens only when the window actually slides: a press at an
+  // already-reached edge computes a no-op target and returns before it.
+  assert.match(
+    agentTranscript,
+    /const next = Math\.min\(max, Math\.max\(0, panRef\.current \+ direction/ ,
+  );
+  assert.match(
+    agentTranscript,
+    /if \(next === panRef\.current\) \{\s*\n\s*return;\s*\n\s*\}\s*\n\s*onManualNavigate\(\);/,
+  );
   assert.match(agentTranscript, /onManualNavigate\(\);\s*\n\s*const element = stepRefs\.get\(tick\.firstStepId\)/);
   assert.match(agentTranscript, /const disarmProgress = useCallback/);
   assert.match(agentTranscript, /progressArmedRef\.current = false/);

@@ -216,8 +216,12 @@
     手动点两端按钮或某轮刻度同样解除，只有真实滚动回底部（或「回到最新」、
     定位最后一步、切换消息链）才经 `shouldRearmProgressFollow` 重新武装，
     批次的几何复查绝不改变位姿；运行结束后保留读者最后停留的窗口。
-    可操作的两端按钮让箭头各自朝外侧轻摆（`agent-progress-edge-hint-left/right`），
-    提示可左右切换，闲置按钮不动，减弱动画偏好下关闭；条带下方两层柔和
+    窗口已到达某一端（或可滑动距离不足 1px）的端钮按方向置为 disabled
+    闲置态（`canShiftLeft` / `canShiftRight`，不卸载、条带保留栅格）；
+    无法滑动窗口的点击在交接与高亮之前即被跳过（`shiftTicks` 的
+    `next === panRef.current` 守卫），静态条带不会闪出无滑动的高亮；
+    可操作的端钮箭头朝外侧轻摆（`agent-progress-edge-hint-left/right`）
+    提示可左右切换，悬停提示只留给可操作端钮，闲置按钮不动，减弱动画偏好下关闭；条带下方两层柔和
     `box-shadow` 把它与消息列表分开（`is-hidden` 时不投影）；已走过的轮次圆点用
     新的 `--green` 绿、正在执行的用 `--blue-deep` 深蓝（呼吸动画同步换色），
     不另建状态词汇；子 Agent 产生的步骤带

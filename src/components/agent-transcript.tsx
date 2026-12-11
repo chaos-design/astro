@@ -770,6 +770,10 @@ function ChainProgress({
   // The tick layer is at least as wide as the track and widens to one
   // comfortable slot per turn; the pan window slides over it.
   const [layerWidth, setLayerWidth] = useState(0);
+  // The overflow the edge buttons can slide across: the chip whose edge the
+  // window has already reached has nothing to move and must read as
+  // unreachable, not merely quiet.
+  const [maxOverflow, setMaxOverflow] = useState(0);
   // Nothing to report until the chain actually overflows: the strip is hidden
   // on first render and only appears once a turn can be placed on it.
   const [visible, setVisible] = useState(false);
@@ -836,8 +840,14 @@ function ChainProgress({
     // makes every slide the same readable distance, so the dots glide across
     // the window one page at a time. Clamped to `max` so the last click lands
     // on the end without overshooting.
-    onManualNavigate();
     const next = Math.min(max, Math.max(0, panRef.current + direction * parentWidth * PROGRESS_PAN_PAGE_RATIO));
+    // A window already at this edge has nothing to slide: skip the handover
+    // and the feedback, so a press that cannot move the bar never flashes the
+    // pan highlight over a static strip.
+    if (next === panRef.current) {
+      return;
+    }
+    onManualNavigate();
     panRef.current = next;
     setPan(next);
     setHoveredTick(null);
@@ -1009,6 +1019,7 @@ function ChainProgress({
     // offset is reset to 0, but clamp it too so a stale value can never slide
     // the dots off the left edge of the track.
     const maxPan = natural > trackWidth ? natural - trackWidth : 0;
+    setMaxOverflow((previous) => (previous === maxPan ? previous : maxPan));
     if (panRef.current > maxPan) {
       panRef.current = maxPan;
       setPan(maxPan);
@@ -1115,6 +1126,15 @@ function ChainProgress({
     };
   }, [scrollRef]);
 
+  // Per-direction reachability: the left chip has nothing to slide once the
+  // window sits on the left edge, the right chip at the far edge; below the
+  // overflow threshold (or within a pixel of it) neither moves a visible
+  // distance. An unreachable chip stays mounted — the strip keeps its grid —
+  // but disabled and idle, so a press that would not slide the bar cannot
+  // flash the pan feedback.
+  const canShiftLeft = canShift && pan > 1;
+  const canShiftRight = canShift && maxOverflow - pan > 1;
+
   return (
     <div
       aria-hidden={visible ? "false" : "true"}
@@ -1131,8 +1151,9 @@ function ChainProgress({
         aria-label="向左平移刻度"
         className={cn(
           "agent-transcript__progress-edge",
-          !canShift && "is-idle",
+          !canShiftLeft && "is-idle",
         )}
+        disabled={!canShiftLeft}
         onClick={() => shiftTicks(-1)}
         type="button"
       >
@@ -1183,8 +1204,9 @@ function ChainProgress({
         aria-label="向右平移刻度"
         className={cn(
           "agent-transcript__progress-edge",
-          !canShift && "is-idle",
+          !canShiftRight && "is-idle",
         )}
+        disabled={!canShiftRight}
         onClick={() => shiftTicks(1)}
         type="button"
       >

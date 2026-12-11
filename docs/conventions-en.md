@@ -306,10 +306,16 @@
     rising edge of a real scroll back to the bottom (or jump-to-latest,
     locating the last step, or a new chain) re-arms it through
     `shouldRearmProgressFollow` — a batch's geometry re-check never changes
-    the posture. Once the run ends the reader's last window stays put. An
-    actionable edge chip's chevron eases towards its own side
+    the posture. Once the run ends the reader's last window stays put. An edge
+    the window has already reached is a disabled, idle chip *per direction*
+    (`canShiftLeft` / `canShiftRight`, never unmounted — the strip keeps its
+    grid), and a press that would not slide the bar is skipped before the
+    handover and the pan highlight (`shiftTicks`'s `next === panRef.current`
+    guard), so a no-op click never flashes a no-slide feedback over a static
+    strip. An actionable edge chip's chevron eases towards its own side
     (`agent-progress-edge-hint-left/right`) to advertise the left / right pan,
-    an idle chip stays still, and reduced motion disables it. A two-layer
+    the hover cue stays scoped to the actionable chips, an idle chip stays
+    still, and reduced motion disables it. A two-layer
     downward `box-shadow` under `.agent-transcript__progress` separates the bed
     from the list below (an `is-hidden` strip casts none). A passed tick uses
     the new `--green` token and the executing tick `--blue-deep`
