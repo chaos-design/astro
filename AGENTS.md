@@ -1374,7 +1374,19 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   past `RELATED_VALUE_MAX_CHARS` (200) gets its own 展开 / 收起 on that row, so a
   long path cannot hide the short fields beside it. `splitPayloadPreview` stays
   the single content-extraction definition; the field inventory is a separate,
-  purpose-built walk, not a second filter in the component. The two pane titles
+  purpose-built walk, not a second filter in the component. The content pane
+  renders a value **once per distinct value**: when two fields carry the same
+  value — a camel / snake alias pair (`toolInput` / `tool_input`, which the ZCode
+  adapter persists in both spellings), a host echo, a nested copy of the same
+  result (`error` === `tool_response.error`) — the second field adds no new
+  block, and a live shared reference must not print its alias as a
+  `[circular reference]` block. The one same-value key is
+  `contentValueSignature` (`src/lib/payload-preview.ts`: cleaned string, stable
+  JSON for structured values, no signature for null / empty), applied to
+  `splitPayloadPreview`'s content segments and to `payload-markdown.ts`'s
+  generic / readable views; the related-data inventory still lists every
+  labelled row, and repetition *inside one captured value* is source data,
+  never a renderer duplicate — it is not rewritten. The two pane titles
   stay pinned while their bodies scroll. Switching rows in the
   rail is a lookup, never a repeated Markdown parse. Its preview is type-aware:
   a payload carrying a structured `questions` list renders `QuestionPreview`

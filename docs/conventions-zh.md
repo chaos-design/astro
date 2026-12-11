@@ -272,6 +272,15 @@
     正文提取口径唯一定义在 `src/lib/payload-preview.ts`
     （`splitPayloadPreview` / `contentToMarkdown`），字段清单则由 `collectPayloadFields`
     一次遍历给出——两者职责分离，不在组件里另写字段过滤；
+    内容区块**同一个值只渲染一次**：两个字段携带相同值——驼峰/蛇形别名对
+    （`toolInput` / `tool_input`，ZCode 适配器两种拼写都落盘）、宿主回显、同一
+    结果的嵌套副本（`error` === `tool_response.error`）——第二个字段不新增
+    内容块，活体共享引用也不得把它的别名打印成 `[circular reference]` 块。
+    唯一判据是 `contentValueSignature`（`src/lib/payload-preview.ts`：清洗后的
+    字符串、结构值的稳定 JSON，null/空值无签名），作用于
+    `splitPayloadPreview` 的正文片段与 `payload-markdown.ts` 的通用/可读视图；
+    相关数据清单仍逐行保留每个带标签的字段，**单个捕获值内部**的重复属于
+    源数据而非渲染器重复，绝不改写。
     每个原子的预览在浮层内按事件 ID 缓存一次，并**按检查器标签页分域**
     （`cacheScope`；`payloadForAtom(atomId, eventId)` / `variantForAtom` 解析
     任意行的载荷与类型，选中的行**以它自己的事件为准**——工具调用行读自己的

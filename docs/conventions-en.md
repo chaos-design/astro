@@ -407,6 +407,18 @@
     (`fallbackPayloadMarkdown`, dumping only the `captured` half of a
     `{ contract, captured }` wrapper) — switching rows always
     changes the pane instead of sitting on one shared empty state. The
+    content block renders a value **once per distinct value**: two fields
+    carrying the same value — a camel / snake alias pair (`toolInput` /
+    `tool_input`, which the ZCode adapter persists in both spellings), a host
+    echo, a nested copy of the same result (`error` === `tool_response.error`)
+    — add no second block, and a live shared reference must not print its
+    alias as a `[circular reference]` block. The one same-value key is
+    `contentValueSignature` (`src/lib/payload-preview.ts`: cleaned string,
+    stable JSON for structured values, no signature for null / empty), applied
+    to `splitPayloadPreview`'s content segments and to the generic / readable
+    views in `payload-markdown.ts`; the related-data inventory still lists
+    every labelled row, and repetition *inside one captured value* is source
+    data, never a renderer duplicate — it is not rewritten. The
     generic view is **content-only**: metadata keys stay out
     (`isPayloadMetaKey`; container keys like `tool_input` / `toolResponse`
     recurse instead), field-name headings are not printed, and a string value

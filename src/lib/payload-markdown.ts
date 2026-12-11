@@ -17,6 +17,7 @@
 
 import {
   contentToMarkdown,
+  contentValueSignature,
   fenceCode,
   isPayloadContainerKey,
   isPayloadEnvelopeKey,
@@ -578,13 +579,18 @@ function compactListMarkdown(items: readonly unknown[]): string {
     .join("\n\n");
 }
 
-function arrayToMarkdown(value: unknown[], depth: number, seen: WeakSet<object>): string {
+function arrayToMarkdown(
+  value: unknown[],
+  depth: number,
+  seen: WeakSet<object>,
+  deduped: Set<string>,
+): string {
   const list = compactListMarkdown(value);
   if (list) {
     return list;
   }
   const items = value
-    .map((item) => payloadToMarkdown(item, depth + 1, seen))
+    .map((item) => payloadToMarkdown(item, depth + 1, seen, deduped))
     .filter(Boolean);
   if (!items.length) {
     return "";
@@ -613,7 +619,12 @@ function arrayToMarkdown(value: unknown[], depth: number, seen: WeakSet<object>)
  * (prose that infers nothing stays prose), and a nested object fences as
  * highlighted JSON.
  */
-function objectToMarkdown(value: UnknownRecord, depth: number, seen: WeakSet<object>): string {
+function objectToMarkdown(
+  value: UnknownRecord,
+  depth: number,
+  seen: WeakSet<object>,
+  deduped: Set<string>,
+): string {
   const blocks: string[] = [];
   for (const [key, item] of Object.entries(value)) {
     // The recorder's identity stamp (client name + version) belongs in the
@@ -628,6 +639,18 @@ function objectToMarkdown(value: UnknownRecord, depth: number, seen: WeakSet<obj
     if (!container && isPayloadMetaKey(key)) {
       continue;
     }
+    // A field carrying a value an earlier field already rendered is the same
+    // data wearing a second name: the alias pair (`toolInput` / `tool_input`),
+    // a host echo, a nested copy of the same result. It renders once.
+    // Skipping here (before the circular guard) also keeps a shared reference
+    // from printing its alias as a `[circular reference]` block.
+    const signature = contentValueSignature(item);
+    if (signature) {
+      if (deduped.has(signature)) {
+        continue;
+      }
+      deduped.add(signature);
+    }
     if (typeof item === "string") {
       if (!item.trim()) {
         continue;
@@ -639,11 +662,14 @@ function objectToMarkdown(value: UnknownRecord, depth: number, seen: WeakSet<obj
       // An array field is content: a checklist of compact records (a `todos`
       // payload) reads as a GFM list, nested items as their own blocks —
       // never as one fenced JSON blob of the whole array.
-      const list = arrayToMarkdown(item, depth + 1, seen);
+      const list = arrayToMarkdown(item, depth + 1, seen, deduped);
       blocks.push(list || fenceCode(safeJson(item), "json"));
     } else if (item !== null && item !== undefined && typeof item === "object") {
       if (container) {
-        blocks.push(payloadToMarkdown(item, depth + 1, seen));
+        const nested = payloadToMarkdown(item, depth + 1, seen, deduped);
+        if (nested) {
+          blocks.push(nested);
+        }
       } else {
         blocks.push(fenceCode(safeJson(item), "json"));
       }
@@ -660,9 +686,14 @@ function objectToMarkdown(value: UnknownRecord, depth: number, seen: WeakSet<obj
  * nested object indents under its value — so a small structured result reads
  * as its values rather than as field labels and fenced JSON.
  */
-function readableFields(value: unknown, depth: number, seen: WeakSet<object>): string {
+function readableFields(
+  value: unknown,
+  depth: number,
+  seen: WeakSet<object>,
+  deduped: Set<string>,
+): string {
   if (!isRecord(value) || depth > MAX_DEPTH || seen.has(value)) {
-    return payloadToMarkdown(value, depth + 1, new WeakSet());
+    return payloadToMarkdown(value, depth + 1, new WeakSet(), deduped);
   }
   seen.add(value);
   const lines: string[] = [];
@@ -676,6 +707,16 @@ function readableFields(value: unknown, depth: number, seen: WeakSet<object>): s
     }
     if (item === null || item === undefined) {
       continue;
+    }
+    // The same value under a second field name (the alias pair, a nested
+    // copy of the same result) is already one of the lines above; the
+    // labelled inventory in the related data keeps the second row.
+    const signature = contentValueSignature(item);
+    if (signature) {
+      if (deduped.has(signature)) {
+        continue;
+      }
+      deduped.add(signature);
     }
     if (Array.isArray(item)) {
       // A checklist of compact records (a `todos` payload) keeps its list
@@ -696,7 +737,7 @@ function readableFields(value: unknown, depth: number, seen: WeakSet<object>): s
     } else if (isRecord(item)) {
       // Without field-name labels there is no header to nest under: the
       // container's own values join the list directly.
-      const nested = readableFields(item, depth + 1, new WeakSet());
+      const nested = readableFields(item, depth + 1, new WeakSet(), deduped);
       if (nested) {
         lines.push(nested);
       }
@@ -718,7 +759,8 @@ function capturedResultToMarkdown(
   value: unknown,
   depth: number,
   seen: WeakSet<object>,
-  filePath?: string | null,
+  filePath: string | null | undefined,
+  deduped: Set<string>,
 ): string {
   const structured = findStructured(value, depth, new WeakSet());
   if (structured) {
@@ -740,15 +782,22 @@ function capturedResultToMarkdown(
     return resultToMarkdown(text, filePath ?? findPayloadFilePath(value));
   }
   if (isRecord(value)) {
-    return readableFields(value, depth, seen);
+    return readableFields(value, depth, seen, deduped);
   }
-  return payloadToMarkdown(value, depth, seen);
+  return payloadToMarkdown(value, depth, seen, deduped);
 }
 
 export function payloadToMarkdown(
   value: unknown,
   depth = 0,
   seen: WeakSet<object> = new WeakSet(),
+  /**
+   * The values this render tree has already printed, by
+   * `contentValueSignature`. Created at the public entry and threaded down:
+   * a second field carrying the same value renders nothing new instead of a
+   * duplicate block.
+   */
+  deduped: Set<string> = new Set(),
 ): string {
   if (value === null || value === undefined) {
     return "";
@@ -764,7 +813,7 @@ export function payloadToMarkdown(
   }
   if (Array.isArray(value)) {
     seen.add(value);
-    return arrayToMarkdown(value, depth, seen);
+    return arrayToMarkdown(value, depth, seen, deduped);
   }
   const record = value as UnknownRecord;
 
@@ -774,7 +823,13 @@ export function payloadToMarkdown(
   // preview shows the prompt / output content the reader asked for, leaving
   // the untouched wrapper to the Code view.
   if ("captured" in record && "contract" in record) {
-    return capturedResultToMarkdown(record.captured, depth, seen, findPayloadFilePath(value));
+    return capturedResultToMarkdown(
+      record.captured,
+      depth,
+      seen,
+      findPayloadFilePath(value),
+      deduped,
+    );
   }
 
   const structured = findStructured(value, depth, new WeakSet());
@@ -817,5 +872,5 @@ export function payloadToMarkdown(
     }
   }
   seen.add(value);
-  return objectToMarkdown(record, depth, seen);
+  return objectToMarkdown(record, depth, seen, deduped);
 }

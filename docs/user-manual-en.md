@@ -874,7 +874,10 @@ The inspector provides:
   typescript / python / bash), and field-name labels stay out of the body; a
   payload with no readable prose falls back to its highlighted JSON with the
   metadata keys stripped —
-  switching rows always changes the content. The related-data pane folds by
+  switching rows always changes the content. A value held on two field names
+  (a camel / snake alias pair, a host echo, a nested copy of the same result)
+  renders once in the content pane; the related-data pane keeps its labelled
+  rows. The related-data pane folds by
   default (its body capped at ~200px, with an 展开 / 收起 toggle in the pane
   head that expands it downward and collapses it again), and the two pane
   titles (atom content / related data) stay pinned at the top of their panes

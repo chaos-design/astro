@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   collectPayloadFields,
   contentToMarkdown,
+  contentValueSignature,
   fallbackPayloadMarkdown,
   findFirstListPayload,
   fenceCode,
@@ -532,4 +533,42 @@ test("a bare string tool response is content, not metadata", () => {
   const split = splitPayloadPreview({ tool_response: "pnpm build" });
   assert.equal(split.content, "pnpm build");
   assert.equal(split.related.length, 0);
+});
+
+test("the same content on two fields renders once in the content pane", () => {
+  // A host can carry its text on `message` and echo it on `text`: the content
+  // pane reads the value once, not once per field.
+  const { content } = splitPayloadPreview({ message: "The body", text: "The body" });
+  assert.equal(content, "The body");
+});
+
+test("content fields with different values keep both", () => {
+  const { content } = splitPayloadPreview({ message: "Alpha", text: "Beta" });
+  assert.equal(content, "Alpha\n\nBeta");
+});
+
+test("echoed content rows of a response block list render once", () => {
+  // A host can echo the same text in two response blocks: the content pane
+  // reads the value once per distinct value, and the Code view still shows
+  // both items. Repeats *inside one block's own text* are the captured data
+  // and stay untouched.
+  const { content } = splitPayloadPreview({
+    tool_response: [
+      { type: "text", text: "Same echoed text" },
+      { type: "text", text: "Same echoed text" },
+    ],
+  });
+  assert.equal(content, "Same echoed text");
+});
+
+test("contentValueSignature is the one same-value key for the dedupe", () => {
+  // Strings compare on their cleaned form so an ANSI-stamped alias collapses;
+  // structured values on stable JSON; null / empty / unserializable have no
+  // signature and never dedupe.
+  assert.equal(contentValueSignature("\u001b[1mhi\u001b[0m"), contentValueSignature("hi"));
+  assert.equal(contentValueSignature({ a: 1 }), contentValueSignature({ a: 1 }));
+  assert.notEqual(contentValueSignature({ a: 1 }), contentValueSignature({ a: 2 }));
+  assert.equal(contentValueSignature(null), null);
+  assert.equal(contentValueSignature(""), null);
+  assert.equal(contentValueSignature("   "), null);
 });

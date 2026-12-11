@@ -223,6 +223,60 @@ export function isPayloadContainerKey(key: string): boolean {
   return CONTAINER_KEYS.includes(normalized(key));
 }
 
+/**
+ * One signature per value answering "has this block already rendered this
+ * data": two sibling fields that carry the *same value* — a camel / snake
+ * alias pair (`toolInput` / `tool_input`), a host echo, a nested copy
+ * (`error` === `tool_response.error`) — must not render the content twice;
+ * the related-data inventory still lists every labelled row, so no field is
+ * lost. The signature is value-only: two fields with different values keep
+ * their own rows, and repetition *inside one captured value* (an edit's
+ * old / new context) is source data, never a renderer duplicate.
+ *
+ * Strings compare on their cleaned form so an ANSI-stamped copy of a plain
+ * one still collapses; structured values on their stable JSON. `null`,
+ * empty strings and unserializable values have no signature and never
+ * dedupe — dropping a value is worse than showing it twice.
+ */
+export function contentValueSignature(value: unknown): string | null {
+  if (typeof value === "string") {
+    const cleaned = normalizeCapturedText(value).trim();
+    return cleaned ? `s\x00${cleaned}` : null;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return `v\x00${String(value)}`;
+  }
+  if (value !== null && typeof value === "object") {
+    try {
+      const json = JSON.stringify(value);
+      return json ? `o\x00${json}` : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * First occurrence wins: drop a content segment whose value an earlier
+ * segment already rendered. Segments without a signature (empty,
+ * unserializable) always survive.
+ */
+function dedupeSameValueContent(segments: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return segments.filter((segment) => {
+    const signature = contentValueSignature(segment);
+    if (!signature) {
+      return true;
+    }
+    if (seen.has(signature)) {
+      return false;
+    }
+    seen.add(signature);
+    return true;
+  });
+}
+
 /** Flatten a scalar / small array value into one readable line. */
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) {
@@ -367,7 +421,12 @@ export function splitPayloadPreview(value: unknown, depth = 0, seen = new WeakSe
   if (Array.isArray(value)) {
     const parts = value.map((item) => splitPayloadPreview(item, depth + 1, seen));
     return {
-      content: parts.map((part) => part.content).filter(Boolean).join("\n\n"),
+      // Two items (or two aliases of one field) can carry the same extracted
+      // text — a host echo block. The content pane reads the value once; the
+      // Code view still shows every item.
+      content: dedupeSameValueContent(parts.map((part) => part.content))
+        .filter(Boolean)
+        .join("\n\n"),
       related: mergeRelated(parts.flatMap((part) => part.related)),
     };
   }
@@ -426,7 +485,13 @@ export function splitPayloadPreview(value: unknown, depth = 0, seen = new WeakSe
     }
   }
 
-  return { content: contents.join("\n\n"), related: mergeRelated(related) };
+  return {
+    // Two content fields can extract to the same text (a `message` the host
+    // also echoes on `text`, a container plus its alias): the pane reads the
+    // value once and the labelled rows in the related data keep both fields.
+    content: dedupeSameValueContent(contents).join("\n\n"),
+    related: mergeRelated(related),
+  };
 }
 
 /**
