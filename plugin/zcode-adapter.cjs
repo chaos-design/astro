@@ -1,8 +1,10 @@
+const path = require("node:path");
 const recorder = require("./trace-recorder.cjs");
 const {
   formatRuntimeConfigDiagnostic,
   loadRuntimeConfig,
 } = require("./runtime-config.cjs");
+const { recoverZcodeRollout } = require("./zcode-rollout.cjs");
 
 // ZCode fires exactly seven hook events; anything else on stdin is not a
 // traceable ZCode lifecycle moment.
@@ -96,11 +98,54 @@ async function run() {
     // below instead of being silently dropped.
     const payload = JSON.parse(input || "{}");
     const payloads = adaptZcodePayload(payload);
-    const events = payloads.length
-      ? recorder.appendTraceEvents(payloads, runtimeConfig.environment, {
-          source: getCliOption("source") || "zcode",
+    const source = getCliOption("source") || "zcode";
+    // ZCode's hook names a transcript on every event, but its thinking and
+    // intermediate replies never appear in the hook payload itself. This
+    // adapter bypasses the recorder's `run()` (which recovers those artifacts
+    // for the other hook-only clients), so recover them here before writing
+    // the host event: the reasoning steps land in the LOG in the order the
+    // model produced them, not after the tool record that happened to close
+    // the transcript tail. Read with the host's own event name so the reader
+    // armed by PostToolUse / Stop actually runs.
+    const recovered = payloads.length
+      ? recorder.recoverTranscriptEvents(payload, runtimeConfig.environment, {
+          source,
+          eventName: payloads[0]?.eventName,
         })
       : [];
+    // ZCode's hook transcript path is a temp file that is already gone when
+    // the hook reads it, so transcript recovery alone yields nothing. Its
+    // durable thinking lives in ~/.zcode/cli/rollout/model-io-<session>.jsonl;
+    // recover that too. Both are idempotent (byte-offset + seen-key cursors),
+    // so overlapping sources never duplicate a step.
+    const sessionId = String(
+      payload.sessionId || payload.session_id || "",
+    ).trim();
+    const stateDirectory = path.join(
+      recorder.resolveAstroHome(runtimeConfig.environment),
+      "transcript-state",
+    );
+    const rollout = recoverZcodeRollout({
+      sessionId,
+      environment: runtimeConfig.environment,
+      source,
+      stateDirectory,
+    });
+    const allRecovered = [...recovered, ...rollout];
+    let events = [];
+    if (allRecovered.length > 0) {
+      events = recorder.appendTraceEvents(allRecovered, runtimeConfig.environment, {
+        source,
+      });
+    }
+    if (payloads.length) {
+      events = [
+        ...events,
+        ...recorder.appendTraceEvents(payloads, runtimeConfig.environment, {
+          source,
+        }),
+      ];
+    }
     recorded = events.length > 0;
     for (const diagnostic of runtimeConfig.diagnostics) {
       process.stderr.write(`${formatRuntimeConfigDiagnostic(diagnostic)}\n`);

@@ -102,6 +102,32 @@ test("a throttled turn waits instead of failing", () => {
   assert.equal(rateLimited?.terminal, false);
 });
 
+test("a transient network failure is recoverable, not terminal", () => {
+  // A dropped socket / fetch timeout is infrastructure blip the host retries;
+  // it must park the run as live `waiting` so the next progress event revives
+  // it, instead of freezing a terminal "failed" capsule.
+  const socket = getExceptionOutcome(
+    event("StopFailure", {
+      error_message: "Connection error.: other side closed (UND_ERR_SOCKET)",
+    }),
+  );
+  assert.equal(socket?.status, "waiting");
+  assert.equal(socket?.terminal, false);
+
+  const timedOut = getExceptionOutcome(
+    event("StopFailure", { error_message: "request timed out after 120s" }),
+  );
+  assert.equal(timedOut?.status, "waiting");
+  assert.equal(timedOut?.terminal, false);
+
+  // A genuine server failure carries no transient token and stays terminal.
+  const serverError = getExceptionOutcome(
+    event("StopFailure", { reason: "server_error" }),
+  );
+  assert.equal(serverError?.status, "failed");
+  assert.equal(serverError?.terminal, true);
+});
+
 test("tool failures never become terminations", () => {
   // A tool error that merely mentions a terminated process is still a tool
   // failure, not a stopped run.

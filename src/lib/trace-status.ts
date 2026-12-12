@@ -17,8 +17,17 @@ const waitingSignalEvents = new Set(["Notification", "StopFailure"]);
 /** Statuses that mark the run as waiting rather than running. */
 const waitingStatuses = new Set(["waiting", "rate_limited", "rate-limit"]);
 
+/**
+ * Status/payload signals that mean the run is temporarily parked rather than
+ * finished: a host waiting on us (permission / elicitation), a throttled call,
+ * or a *transient* infrastructure failure the host auto-retries (a dropped
+ * socket, a reset connection, a fetch that timed out). The last family matters
+ * because a turn that blips on the network is not a crashed one — parking it as
+ * recoverable `waiting` keeps the row live so the next progress event revives
+ * it, instead of freezing it at a terminal "failed".
+ */
 const waitingSignalPattern =
-  /waiting|awaiting|permission[_ -]?prompt|idle[_ -]?prompt|elicitation|rate[_ -]?limit|too many requests|overload|retry[_ -]?after|backoff|throttl|capacity/;
+  /waiting|awaiting|permission[_ -]?prompt|idle[_ -]?prompt|elicitation|rate[_ -]?limit|too many requests|overload|retry[_ -]?after|backoff|throttl|capacity|und_err|econnreset|econnrefused|econnaborted|epipe|other side closed|reset by peer|connection (?:closed|reset|lost|refused|terminated|aborted)|fetch failed|timed out|network error|no network|socket hang up/;
 
 /**
  * `waitingEvents` optionally overrides the canonical events that mark a run
@@ -71,6 +80,10 @@ export function isWaitingTraceEvent(
     event.payload.message,
     event.payload.notification_type,
     event.payload.type,
+    // Claude's StopFailure / PostToolUseFailure carry the cause here rather
+    // than under `error` — include it so a transient network error is detected
+    // as recoverable waiting, not terminal failure.
+    event.payload.error_message,
     typeof event.payload.error === "string"
       ? event.payload.error
       : JSON.stringify(event.payload.error || ""),

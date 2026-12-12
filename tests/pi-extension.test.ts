@@ -174,8 +174,15 @@ test("records the main agent when the host context has no session manager", asyn
   const astroHome = mkdtempSync(join(tmpdir(), "astro-pi-main-home-"));
   const previousHome = process.env.ASTRO_HOME;
   const previousAutoOpen = process.env.ASTRO_AUTO_OPEN;
+  // The fallback path is only reachable when no host session id is in sight:
+  // a test run inside a Pi session exports PI_SESSION_ID into the process,
+  // which would otherwise shadow the very fallback under test.
+  const previousSessionId = process.env.PI_SESSION_ID;
+  const previousSession = process.env.PI_SESSION;
   process.env.ASTRO_HOME = astroHome;
   process.env.ASTRO_AUTO_OPEN = "0";
+  delete process.env.PI_SESSION_ID;
+  delete process.env.PI_SESSION;
   const handlers = loadExtension();
   // Pi Web / SDK hosts may not expose `ctx.sessionManager` at all.
   const ctx = { cwd: "/tmp/astro-pi-web" };
@@ -222,6 +229,16 @@ test("records the main agent when the host context has no session manager", asyn
       delete process.env.ASTRO_AUTO_OPEN;
     } else {
       process.env.ASTRO_AUTO_OPEN = previousAutoOpen;
+    }
+    if (previousSessionId === undefined) {
+      delete process.env.PI_SESSION_ID;
+    } else {
+      process.env.PI_SESSION_ID = previousSessionId;
+    }
+    if (previousSession === undefined) {
+      delete process.env.PI_SESSION;
+    } else {
+      process.env.PI_SESSION = previousSession;
     }
     rmSync(astroHome, { recursive: true, force: true });
   }

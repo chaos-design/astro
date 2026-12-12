@@ -7,6 +7,10 @@ import { isWaitingTraceEvent } from "./trace-status.ts";
 import { isUserQuestionStartEvent } from "./trace-event-kind.ts";
 import { nonEmptyRecord } from "./payload-preview.ts";
 import { userQuestionSummary } from "./user-question-content.ts";
+import {
+  hashEventPrefixKey,
+  matchesEventPrefix,
+} from "./event-prefix.ts";
 import { getWaitingEventsForSource } from "../config/atom-platforms.ts";
 import type {
   EventMeta,
@@ -435,36 +439,24 @@ export function formatDuration(milliseconds: number) {
     return "--";
   }
   const totalSeconds = Math.max(0, Math.round(milliseconds / 1000));
+  const pad2 = (value: number) => String(value).padStart(2, "0");
   if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
+    return `${pad2(totalSeconds)}s`;
   }
   const seconds = totalSeconds % 60;
   const totalMinutes = Math.floor(totalSeconds / 60);
   if (totalMinutes < 60) {
-    const minutes = totalMinutes;
-    return `${minutes}m ${seconds}s`;
+    return `${pad2(totalMinutes)}m ${pad2(seconds)}s`;
   }
-  const hours = Math.floor(totalMinutes / 60);
+  // From an hour up the reading is fixed-shape: H / M / S are always printed,
+  // each padded to two digits so a ticking value never reflows. Once a run
+  // reaches a full 24h a day tier is prefixed — its count is a single natural
+  // digit (never padded), so `43h 02m 32s` reads `1D 19h 02m 32s`.
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
   const minutes = totalMinutes % 60;
-  return `${hours}h ${minutes}m ${seconds}s`;
-}
-
-/**
- * The Agent header's execution clock: a fixed `HH:MM:SS` with two digits per
- * unit and leading zeros. Unlike the stepped `formatDuration`, the string is
- * always the same eight characters, so a live run ticking each second never
- * shifts the chip — the header row stays put while the number advances.
- */
-export function formatExecutionClock(milliseconds: number) {
-  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
-    return "--:--:--";
-  }
-  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  const hms = `${pad2(hours)}h ${pad2(minutes)}m ${pad2(seconds)}s`;
+  return days > 0 ? `${days}D ${hms}` : hms;
 }
 
 type SessionDisplayStateSource = {
@@ -906,6 +898,13 @@ export type RunFoldState = {
   reason: RunTerminalReason | null;
   detail: string | null;
   runEnded: boolean;
+  /**
+   * Sticky: a *recoverable* failure was later revived by an execution-progress
+   * event. A run that failed and got re-awoken is not the same as a clean run
+   * that never failed, but the live status alone (`active` / `complete`) cannot
+   * tell the two apart — this flag carries that history so the reader can.
+   */
+  resumedFromFailure: boolean;
 };
 
 const INITIAL_RUN_STATE: RunFoldState = {
@@ -913,6 +912,7 @@ const INITIAL_RUN_STATE: RunFoldState = {
   reason: null,
   detail: null,
   runEnded: false,
+  resumedFromFailure: false,
 };
 
 function stepRunState(
@@ -949,20 +949,33 @@ function stepRunState(
       // run: later progress noise must not resurrect it to "active" in the
       // run history.
       runEnded: exception.terminal,
+      // A terminal stop still carries the run's earlier recoverable-failure
+      // history: it failed, was re-awoken, and only now stopped for good.
+      resumedFromFailure: state.resumedFromFailure,
     };
   }
-  if (isWaitingTraceEvent(event, waitingEvents)) {
+  if (!state.runEnded && isWaitingTraceEvent(event, waitingEvents)) {
     return { ...state, status: "waiting", reason: null, detail: readStatusDetail(event) };
   }
   if (event.eventName === "Stop") {
-    return { status: "complete", reason: "completed", detail: null, runEnded: true };
+    return { status: "complete", reason: "completed", detail: null, runEnded: true, resumedFromFailure: state.resumedFromFailure };
   }
   if (
     !state.runEnded &&
     (state.status === "waiting" || state.status === "failed") &&
     isExecutionProgressEvent(event)
   ) {
-    return { status: "active", reason: null, detail: null, runEnded: state.runEnded };
+    return {
+      status: "active",
+      reason: null,
+      detail: null,
+      runEnded: state.runEnded,
+      // Reviving a *failed* run is what the marker names: it did not end
+      // cleanly — it failed and was re-awoken. A pure `waiting` revival (the
+      // user just answered a blocking prompt) is not a failure recovery, so it
+      // does not set the flag.
+      resumedFromFailure: state.resumedFromFailure || state.status === "failed",
+    };
   }
   return state;
 }
@@ -986,9 +999,15 @@ function getTraceRunState(
   status: TraceRunStatus;
   reason: RunTerminalReason | null;
   detail: string | null;
+  resumedFromFailure: boolean;
 } {
   const state = foldRunState(events, waitingEvents);
-  return { status: state.status, reason: state.reason, detail: state.detail };
+  return {
+    status: state.status,
+    reason: state.reason,
+    detail: state.detail,
+    resumedFromFailure: state.resumedFromFailure,
+  };
 }
 
 /**
@@ -1187,13 +1206,21 @@ export function buildSessionPromptRuns(
     const startIndex = promptIndexes[index];
     const endIndex = promptIndexes[index + 1] ?? session.events.length;
     const promptWindow = session.events.slice(startIndex, endIndex);
+    const waitingEvents = getWaitingEventsForSource(session.source);
     // The *last* terminal event closes the window. A mid-turn failure that a
     // later Stop superseded must not freeze the run at the earlier event —
-    // that is what left an executing prompt wearing a failed capsule.
-    const terminalIndex = promptWindow.findLastIndex(
-      (event) =>
-        promptTerminalEvents.has(event.eventName),
-    );
+    // that is what left an executing prompt wearing a failed capsule. A
+    // stop-level failure carrying transient waiting evidence (a network blip
+    // the host retries) is recoverable, not terminal, so it must not close
+    // the window either: the execution progress that follows still belongs to
+    // the same running message.
+    const closesWindow = (event: TraceEvent) =>
+      promptTerminalEvents.has(event.eventName) &&
+      !(
+        event.eventName === "StopFailure" &&
+        isWaitingTraceEvent(event, waitingEvents)
+      );
+    const terminalIndex = promptWindow.findLastIndex(closesWindow);
     const events =
       terminalIndex >= 0
         ? promptWindow.slice(0, terminalIndex + 1)
@@ -1204,10 +1231,7 @@ export function buildSessionPromptRuns(
     }
     const start = getEventTimestamp(prompt);
     const end = getEventTimestamp(events.at(-1) || prompt);
-    const observed = getTraceRunState(
-      events,
-      getWaitingEventsForSource(session.source),
-    );
+    const observed = getTraceRunState(events, waitingEvents);
     // A Prompt that is followed by another Prompt ended when the next one
     // began, even though it reported no terminal event of its own.
     const superseded =
@@ -1242,6 +1266,7 @@ export function buildSessionPromptRuns(
           ? null
           : observed.reason,
       statusDetail: superseded ? null : observed.detail,
+      resumedFromFailure: observed.resumedFromFailure,
       toolCount: events.filter(
         (event) => event.eventName === "PreToolUse",
       ).length,
@@ -1340,6 +1365,7 @@ function createSession(key: string, events: TraceEvent[]): TraceSession {
     status: state.status,
     terminalReason: state.reason,
     statusDetail: state.detail,
+    resumedFromFailure: state.resumedFromFailure,
     toolCount: events.filter((event) => event.eventName === "PreToolUse")
       .length,
   };
@@ -1480,6 +1506,7 @@ function appendSessionMeta(
       status: fold.status,
       terminalReason: fold.reason,
       statusDetail: fold.detail,
+      resumedFromFailure: fold.resumedFromFailure,
       toolCount,
     },
     meta: { fold, titleLocked },
@@ -1706,13 +1733,7 @@ const FLOW_FOLD_CHECKPOINTS = 16;
 /** Fold-relevant identity of one event, hashed for the prefix match. */
 function flowEventHash(event: TraceEvent): number {
   const key = `${event.sessionId ?? ""}\u0000${event.source ?? ""}\u0000${event.id}\u0000${event.capturedAt}\u0000${event.eventName}\u0000${event.toolUseId ?? ""}\u0000${event.parentId ?? ""}\u0000${event.turnId ?? ""}`;
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < key.length; index += 1) {
-    hash ^= key.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  // Force the sign bit away so the hash reads as a positive array value.
-  return hash >>> 0;
+  return hashEventPrefixKey(key);
 }
 
 /**
@@ -1727,19 +1748,13 @@ function flowPrefixMatches(
   events: readonly TraceEvent[],
   upTo: number,
 ): boolean {
-  if (events.length < upTo) {
-    return false;
-  }
-  if (upTo === 0) {
-    return true;
-  }
-  const spacing = Math.max(1, Math.ceil(upTo / FLOW_FOLD_CHECKPOINTS));
-  for (let index = 0; index < upTo; index += spacing) {
-    if (slot.eventHashes[index] !== flowEventHash(events[index])) {
-      return false;
-    }
-  }
-  return slot.eventHashes[upTo - 1] === flowEventHash(events[upTo - 1]);
+  return matchesEventPrefix(
+    slot.eventHashes,
+    events,
+    upTo,
+    flowEventHash,
+    FLOW_FOLD_CHECKPOINTS,
+  );
 }
 
 /** The two node fields a pair close can change; extracted so the incremental

@@ -41,6 +41,7 @@ import {
   isFollowingNewestStep,
   latestStepHiddenOutside,
   progressPanToNewestTick,
+  progressTickLayout,
   PROGRESS_TICK_INSET,
   shouldDisarmProgressFollow,
   shouldRearmProgressFollow,
@@ -55,12 +56,19 @@ import type {
   ToolResultStep,
   QuestionStep,
   GenericStep,
+  StopSummary,
 } from "@/lib/agent-view";
 import {
   runStatusLabels,
   runTerminalReasonDescriptions,
 } from "@/lib/run-history-state";
-import { durationHeatClass } from "@/lib/duration-label";
+import { userQuestionSummary } from "@/lib/user-question-content";
+import {
+  durationHeatClass,
+  formatDurationMs,
+  formatExecutionClock,
+  splitExecutionClock,
+} from "@/lib/duration-label";
 import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
 import {
   collectPayloadFields,
@@ -78,9 +86,7 @@ import { classifyCapturedResource } from "@/lib/captured-image";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
 import { findPayloadFilePath } from "@/lib/numbered-code";
 import { PayloadItemBlocks } from "@/components/payload-item-blocks";
-import { formatDurationMs } from "@/lib/duration-label";
 import {
-  formatExecutionClock,
   type ToolCallInputs,
   type ToolInputField,
 } from "@/lib/trace-model";
@@ -499,6 +505,32 @@ function StatChip({
  * still receiving events, 结束 once it stopped. The host's finer outcome
  * stays in the step badges; hovering here only explains the timer itself.
  */
+/**
+ * The hero clock, rendered with the digits large and the unit letters small
+ * (`1M 28s`). Built from `splitExecutionClock` — the same source of truth
+ * `formatExecutionClock` joins — so the number never drifts from the flat
+ * string the tooltip foot and the LOG badge print. The segments carry their
+ * own spacing: a gap between segments and a tighter value→unit gap.
+ */
+function ClockDigits({ ms }: { ms: number }) {
+  const segments = splitExecutionClock(ms);
+  if (segments.length === 0) {
+    return <span className="agent-transcript__clock">--</span>;
+  }
+  return (
+    <span className="agent-transcript__clock">
+      {segments.map((segment, index) => (
+        <span className="agent-transcript__clock-part" key={index}>
+          <span className="agent-transcript__clock-value">
+            {segment.value}
+          </span>
+          <span className="agent-transcript__clock-unit">{segment.unit}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function RunClockChip({
   durationMs,
   live,
@@ -522,7 +554,7 @@ function RunClockChip({
   return (
     <span className="agent-transcript__stat-wrap">
       <span
-        aria-label="本条消息的累计执行时间"
+        aria-label={`本条消息的累计执行时间 ${formatExecutionClock(durationMs)}`}
         className={cn(
           "agent-transcript__stat",
           "agent-transcript__duration",
@@ -532,7 +564,7 @@ function RunClockChip({
       >
         <Timer aria-hidden="true" className="agent-transcript__stat-icon" />
         <span className="agent-transcript__stat-text">
-          {live ? "执行" : "结束"} {formatExecutionClock(durationMs)}
+          {live ? "执行" : "结束"} <ClockDigits ms={durationMs} />
         </span>
       </span>
       <span className="agent-transcript__stat-card" role="tooltip">
@@ -637,17 +669,43 @@ function StepStatusBadge({
   );
 }
 
-/** Keep the pan highlight up for the whole slide, not just the click frame. */
-const PROGRESS_PAN_FEEDBACK_MS = 420;
+/** Keep the pan highlight up for the whole slide, not just the click frame.
+ *  Matches the 560ms transform glide on the tick layer. */
+const PROGRESS_PAN_FEEDBACK_MS = 560;
+
+/**
+ * One edge-button click slides the tick window by this fraction of the
+ * *visible* track width, not of the total overflow. The old step was
+ * `0.6 * max` (max = layerWidth − trackWidth), so a long run leapt 60% of the
+ * whole timeline in a single click — a jump — while a barely-overflowing strip
+ * moved almost nothing. A steady page-per-click keeps every slide the same
+ * readable distance, so the dots visibly glide across the window one page at
+ * a time instead of teleporting. The step is clamped to `max` so the last
+ * click simply lands on the end without overshooting.
+ */
+const PROGRESS_PAN_PAGE_RATIO = 0.7;
 
 type ProgressTick = {
   /** The turn's first step, for the click-to-jump. */
   firstStepId: string;
+  /**
+   * The turn's position on the **scroll** axis (0..1 down the list). Drives
+   * which dot is "the one the reader is reading" — a vertical question.
+   */
   ratio: number;
+  /**
+   * The turn's position on the **time** axis (0..1 of the layer's natural
+   * width). Drives where the dot sits on the strip — a chronological
+   * question. The two only agree by luck: a long idle turn sits far to the
+   * right in time even while the reader is near the top of the list.
+   */
+  frac: number;
   /** Steps in this turn. */
   count: number;
   /** The turn's first LOG row, so a hover names where it starts. */
   sequence: string;
+  /** The turn's first step's wall-clock time (ms), for the time axis. */
+  at: number;
   turn: number;
 };
 
@@ -663,7 +721,9 @@ function sameTicks(
         tick.turn === other.turn &&
         tick.count === other.count &&
         tick.firstStepId === other.firstStepId &&
-        Math.abs(tick.ratio - other.ratio) < 0.002
+        Math.abs(tick.ratio - other.ratio) < 0.002 &&
+        Math.abs(tick.frac - other.frac) < 0.002 &&
+        tick.at === other.at
       );
     })
   );
@@ -710,6 +770,10 @@ function ChainProgress({
   // The tick layer is at least as wide as the track and widens to one
   // comfortable slot per turn; the pan window slides over it.
   const [layerWidth, setLayerWidth] = useState(0);
+  // The overflow the edge buttons can slide across: the chip whose edge the
+  // window has already reached has nothing to move and must read as
+  // unreachable, not merely quiet.
+  const [maxOverflow, setMaxOverflow] = useState(0);
   // Nothing to report until the chain actually overflows: the strip is hidden
   // on first render and only appears once a turn can be placed on it.
   const [visible, setVisible] = useState(false);
@@ -717,6 +781,27 @@ function ChainProgress({
   // a real switch between windows instead of a no-op on a static bar.
   const [panning, setPanning] = useState(false);
   const panTimerRef = useRef<number | null>(null);
+  // The pan window belongs to one chain's geometry. Switching messages or
+  // agents swaps `steps` for a shorter (or longer) chain; a stale offset would
+  // slide the new chain's dots off the left edge and, with the new overflow
+  // smaller, leave the idle edge buttons unable to correct it. Reset to the
+  // left edge on every switch — the first step's id names the chain.
+  const chainId = steps[0]?.id ?? "";
+  const chainIdRef = useRef(chainId);
+  useEffect(() => {
+    if (chainIdRef.current === chainId) {
+      return;
+    }
+    chainIdRef.current = chainId;
+    panRef.current = 0;
+    setPan(0);
+    setPanning(false);
+    if (panTimerRef.current !== null) {
+      window.clearTimeout(panTimerRef.current);
+      panTimerRef.current = null;
+    }
+    setHoveredTick(null);
+  }, [chainId]);
   // One tooltip lives on the strip, outside the track's overflow window: a
   // tooltip nested in a tick used to be clipped away before it could be read.
   const [hoveredTick, setHoveredTick] = useState<{
@@ -749,8 +834,20 @@ function ChainProgress({
     if (max <= 0) {
       return;
     }
+    // One steady page of the *visible* track per click, not a fraction of the
+    // whole overflow. The old `0.6 * max` leapt 60% of the timeline on a long
+    // run (a jump) or barely moved on a tight strip; a fixed page-per-click
+    // makes every slide the same readable distance, so the dots glide across
+    // the window one page at a time. Clamped to `max` so the last click lands
+    // on the end without overshooting.
+    const next = Math.min(max, Math.max(0, panRef.current + direction * parentWidth * PROGRESS_PAN_PAGE_RATIO));
+    // A window already at this edge has nothing to slide: skip the handover
+    // and the feedback, so a press that cannot move the bar never flashes the
+    // pan highlight over a static strip.
+    if (next === panRef.current) {
+      return;
+    }
     onManualNavigate();
-    const next = Math.min(max, Math.max(0, panRef.current + direction * max * 0.6));
     panRef.current = next;
     setPan(next);
     setHoveredTick(null);
@@ -795,7 +892,7 @@ function ChainProgress({
       return;
     }
     const next = progressPanToNewestTick(
-      newest.ratio,
+      newest.frac,
       layerWidth,
       trackWidth,
       panRef.current,
@@ -886,22 +983,47 @@ function ChainProgress({
         firstStepId: step.id,
         count: 1,
         ratio: Math.min(1, Math.max(0, top / range)),
+        frac: 0,
         sequence: step.sequence,
+        // The turn's first step's wall-clock time drives the dot's position on
+        // the strip; a capture without a usable clock falls back to 0, which
+        // degrades that run to even spacing rather than clumping the dots.
+        at: Date.parse(step.capturedAt) || 0,
         turn: step.turn,
       });
     }
     const next = [...firstByTurn.values()].sort(
       (left, right) => left.ratio - right.ratio,
     );
+    // Position the dots on a time axis: each gap to the next dot is a minimum
+    // floor plus a capped, time-scaled extra, so the further apart two turns
+    // sat in the wall clock the more room their dots get. The visible track is
+    // the floor under the natural width, so a sparse run still fills it and a
+    // dense one overflows it and pans.
+    const trackWidth = trackRef.current?.clientWidth ?? 0;
+    const { fracs, natural } = progressTickLayout(
+      next.map((tick) => tick.at),
+      trackWidth,
+    );
+    next.forEach((tick, index) => {
+      tick.frac = fracs[index];
+    });
     ticksRef.current = next;
     setTicks((previous) => (sameTicks(previous, next) ? previous : next));
     // The two pan buttons own fixed slots at the ends; the track takes all
-    // the room between them. Dense turns widen the tick layer past that
+    // the room between them. A dense run widens the tick layer past that
     // track, and its width eases there instead of snapping.
-    const trackWidth = trackRef.current?.clientWidth ?? 0;
-    const width = Math.max(trackWidth, next.length * 13);
-    setLayerWidth((previous) => (previous === width ? previous : width));
-    setCanShift(width > trackWidth + 4);
+    setLayerWidth((previous) => (previous === natural ? previous : natural));
+    setCanShift(natural > trackWidth + 4);
+    // The pan window may never reach past the layer: on a chain switch the
+    // offset is reset to 0, but clamp it too so a stale value can never slide
+    // the dots off the left edge of the track.
+    const maxPan = natural > trackWidth ? natural - trackWidth : 0;
+    setMaxOverflow((previous) => (previous === maxPan ? previous : maxPan));
+    if (panRef.current > maxPan) {
+      panRef.current = maxPan;
+      setPan(maxPan);
+    }
     updateReading();
   }, [scrollRef, steps, stepRefs, updateReading]);
 
@@ -922,6 +1044,45 @@ function ChainProgress({
   measureTicksRef.current = measureTicks;
   const updateReadingRef = useRef(updateReading);
   updateReadingRef.current = updateReading;
+
+  // A chain can settle taller than the frame in which `measureTicks` first
+  // ran (streamed bodies, late images, fonts), and the scroll box's own size
+  // is fixed so its ResizeObserver never sees the `scrollHeight` growth. Watch
+  // the step cards: any height change re-measures, so a strip hidden by a
+  // transient zero-overflow layout comes back once the chain really overflows.
+  // The observer belongs to the chain's card *set*, not to one batch: keying
+  // it on `steps` tore the observer down and re-observed every mounted card
+  // on every streamed batch (O(cards) of bookkeeping per batch). Cards mount
+  // only on a chain switch or a step append; a merged snapshot grows an
+  // already-observed card, which the standing observer keeps catching. Refs
+  // register in the same commit the cards mount, so a length-keyed effect
+  // still sees every element.
+  useEffect(() => {
+    const elements = steps
+      .map((step) => stepRefs.get(step.id))
+      .filter((element): element is HTMLElement => Boolean(element));
+    if (!elements.length) {
+      return;
+    }
+    let frame: number | null = null;
+    const observer = new ResizeObserver(() => {
+      if (frame !== null) {
+        return;
+      }
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        measureTicksRef.current();
+      });
+    });
+    elements.forEach((element) => observer.observe(element));
+    return () => {
+      observer.disconnect();
+      if (frame !== null) {
+        window.cancelAnimationFrame(frame);
+      }
+    };
+    // Intentionally keyed on the card set, not the batch's array identity.
+  }, [chainId, steps.length]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -965,6 +1126,15 @@ function ChainProgress({
     };
   }, [scrollRef]);
 
+  // Per-direction reachability: the left chip has nothing to slide once the
+  // window sits on the left edge, the right chip at the far edge; below the
+  // overflow threshold (or within a pixel of it) neither moves a visible
+  // distance. An unreachable chip stays mounted — the strip keeps its grid —
+  // but disabled and idle, so a press that would not slide the bar cannot
+  // flash the pan feedback.
+  const canShiftLeft = canShift && pan > 1;
+  const canShiftRight = canShift && maxOverflow - pan > 1;
+
   return (
     <div
       aria-hidden={visible ? "false" : "true"}
@@ -981,8 +1151,9 @@ function ChainProgress({
         aria-label="向左平移刻度"
         className={cn(
           "agent-transcript__progress-edge",
-          !canShift && "is-idle",
+          !canShiftLeft && "is-idle",
         )}
+        disabled={!canShiftLeft}
         onClick={() => shiftTicks(-1)}
         type="button"
       >
@@ -1020,7 +1191,7 @@ function ChainProgress({
               style={{
                 left:
                   layerWidth > 0
-                    ? `${PROGRESS_TICK_INSET + tick.ratio * (layerWidth - 2 * PROGRESS_TICK_INSET)}px`
+                    ? `${PROGRESS_TICK_INSET + tick.frac * (layerWidth - 2 * PROGRESS_TICK_INSET)}px`
                     : undefined,
               }}
               type="button"
@@ -1033,8 +1204,9 @@ function ChainProgress({
         aria-label="向右平移刻度"
         className={cn(
           "agent-transcript__progress-edge",
-          !canShift && "is-idle",
+          !canShiftRight && "is-idle",
         )}
+        disabled={!canShiftRight}
         onClick={() => shiftTicks(1)}
         type="button"
       >
@@ -1062,7 +1234,7 @@ function ChainProgress({
  * It is a pure consumer of `AgentView`; every payload still goes through the
  * shared markdown / question / related-field renderers.
  */
-export function AgentTranscript({
+function AgentTranscriptView({
   view,
   selectedEventId,
   onSelectEvent,
@@ -1116,6 +1288,10 @@ export function AgentTranscript({
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stepRefs = useRef(new Map<string, HTMLElement>());
+  // With the floating card gone in AGENT RECORD, the question step is the
+  // answer surface. A new open question is revealed once on its rising edge;
+  // the ref keeps a per-second tick or a settled result from re-scrolling.
+  const revealedQuestionRef = useRef<string | null>(null);
   const stepCountRef = useRef(view.steps.length);
   const chainId = view.steps[0]?.id ?? "";
   const initializedChainRef = useRef<string | null>(null);
@@ -1525,9 +1701,16 @@ export function AgentTranscript({
       return;
     }
     if (isLastStep || !element) {
-      // An explicit jump to the newest message re-arms the progress strip even
-      // though the pin is programmatic: the reader chose to be at the tail.
-      if (isLastStep) {
+      // Only an *explicit* jump to the newest message re-arms the progress
+      // strip: the pin is programmatic, but the reader chose the tail. A
+      // silent live advance must never re-arm here — this effect re-runs on
+      // every streamed batch while the reader stays pinned, so an
+      // unconditional armProgress() would yank the tick window back to the
+      // newest tick the moment the reader panned it left by hand (the left
+      // pan read as a no-slide). A real scroll back to the bottom re-arms
+      // through shouldRearmProgressFollow; a batch's geometry re-check never
+      // changes the posture.
+      if (explicit && isLastStep) {
         armProgress();
       }
       explicitLocateTargetRef.current = null;
@@ -1566,6 +1749,81 @@ export function AgentTranscript({
     gestureQuiet,
     armProgress,
   ]);
+
+  // A live question is the one thing here that demands the reader's hand:
+  // topology / trajectory float its card, AGENT RECORD answers inline. Reveal
+  // the matching step once when a new open question appears, so it is never
+  // left below the fold while the run waits for an answer. A reader who has
+  // scrolled away keeps their place — this only runs on the rising edge of a
+  // genuinely new, answerable question.
+  const questionIsLive = Boolean(
+    questionEventId && questionBinding && !questionBinding.result && !questionBinding.readOnly,
+  );
+  useEffect(() => {
+    if (!questionIsLive || !questionEventId) {
+      revealedQuestionRef.current = null;
+      return;
+    }
+    if (revealedQuestionRef.current === questionEventId) {
+      return;
+    }
+    const step = view.steps.find(
+      (candidate) => candidate.kind === "question" && candidate.eventId === questionEventId,
+    );
+    const element = step ? stepRefs.current.get(step.id) : null;
+    const container = scrollRef.current;
+    if (!element || !container) {
+      return;
+    }
+    revealedQuestionRef.current = questionEventId;
+    // Let a reader who scrolled back through history stay there; only a
+    // reader already near the tail is brought to the new question.
+    if (!isAgentTranscriptAtBottom(container) && !isFollowingNewestStep(
+      container,
+      container.getBoundingClientRect(),
+      stepRefs.current.get(view.steps.at(-1)?.id ?? "")?.getBoundingClientRect() ?? null,
+    )) {
+      return;
+    }
+    const top =
+      element.getBoundingClientRect().top -
+      container.getBoundingClientRect().top +
+      container.scrollTop;
+    explicitLocateTargetRef.current = Math.max(0, top - 12);
+    scrollToTop(container, explicitLocateTargetRef.current, true);
+    recordPinnedFollow(false);
+  }, [
+    questionIsLive,
+    questionEventId,
+    view.steps,
+    scrollToTop,
+    recordPinnedFollow,
+  ]);
+
+  // The head chip carries the question text itself, not just a count: a
+  // reader who is deep in history still sees what the host is waiting for in
+  // real time. The step is the single source of that text — no second parse
+  // of the payload by the presentation layer.
+  const questionSummary = useMemo(() => {
+    const step = view.steps.find(
+      (candidate) =>
+        candidate.kind === "question" && candidate.eventId === questionEventId,
+    );
+    return step?.kind === "question"
+      ? userQuestionSummary(step.payload)
+      : "有提问等待回答";
+  }, [view.steps, questionEventId]);
+
+  // Unlike the one-shot reveal above, the chip is an explicit reader pick:
+  // select the live question through the same path a step card uses. The
+  // parent bumps the locate token, so the existing explicit-locate effect
+  // lands on the question and the strict inspector binding follows it — no
+  // second scroll rule and no chance of answering a different question.
+  const locateQuestion = useCallback(() => {
+    if (questionEventId) {
+      onSelectEvent(questionEventId);
+    }
+  }, [questionEventId, onSelectEvent]);
 
   const jumpToLatest = useCallback(() => {
     const container = scrollRef.current;
@@ -1676,6 +1934,24 @@ export function AgentTranscript({
             state={runState}
           />
         ) : null}
+        {/* The head is the one piece of the Agent view that stays put while
+            the chain scrolls. A live question therefore announces itself here
+            with its own text: a reader in collapsed history sees the question
+            immediately, and one click lands on its answer surface. */}
+        {questionIsLive ? (
+          <button
+            className="agent-transcript__question-chip"
+            onClick={locateQuestion}
+            title="定位到待回答的提问"
+            type="button"
+          >
+            <HelpCircle aria-hidden="true" />
+            <span className="agent-transcript__question-chip-label">待回答</span>
+            <span className="agent-transcript__question-chip-text">
+              {questionSummary}
+            </span>
+          </button>
+        ) : null}
         <StatChip
           icon={<Lightbulb aria-hidden="true" className="agent-transcript__stat-icon" />}
           name="thinking"
@@ -1773,7 +2049,7 @@ export function AgentTranscript({
           {view.steps.length ? (
             stepCards
           ) : (
-            <p className="payload-overlay__empty">这次运行还没有可呈现的事件。</p>
+            <p className="payload-surface__empty">这次运行还没有可呈现的事件。</p>
           )}
         </div>
         {live && !showJump ? (
@@ -1814,6 +2090,50 @@ export function AgentTranscript({
     </div>
   );
 }
+
+/**
+ * A Stop step keeps the host's own closing note beside the exception badge.
+ * `mode` reads as the recorded token (never a translated status) and the
+ * response is one OR chain — preview, full text, legacy message — so a failed
+ * Stop still shows what the model last said. Rendered in the card itself: the
+ * reader should not need a LOG row or the inspector to see why a turn ended.
+ */
+function StopSummaryBlock({
+  stop,
+  showResponse,
+}: {
+  stop: StopSummary;
+  /** A reply step already renders this text as its body — don't repeat it. */
+  showResponse: boolean;
+}) {
+  if (!stop.mode && !(showResponse && stop.response)) {
+    return null;
+  }
+  return (
+    <div className="agent-step__stop-summary">
+      {stop.mode ? (
+        <span className="agent-step__stop-field">
+          <b>MODE</b>
+          <code>{stop.mode}</code>
+        </span>
+      ) : null}
+      {showResponse && stop.response ? (
+        <span className="agent-step__stop-field">
+          <b>RESPONSE</b>
+          <span className="agent-step__stop-response">{stop.response}</span>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Memoized: the transcript is the most expensive subtree in the console (one
+ * card per captured step). Its props come from the payload document, which is
+ * rebuilt per stream batch but never on the per-second clock or a hover — so a
+ * shallow compare keeps every unrelated tick out of this tree.
+ */
+export const AgentTranscript = memo(AgentTranscriptView);
 
 const StepCard = memo(function StepCard({
   step,
@@ -1911,8 +2231,6 @@ const StepCard = memo(function StepCard({
           >
             {header.meta}
           </span>
-          <span className="agent-step__code">{step.sequence}</span>
-          <span className="agent-step__turn">T{step.turn}</span>
         </button>
         <span className="agent-step__head-badges">
           <StepStatusBadge
@@ -1933,9 +2251,20 @@ const StepCard = memo(function StepCard({
               {step.subagent.name ? ` · ${step.subagent.name}` : ""}
             </span>
           ) : null}
+          {/* The sequence / turn is the card's anchor and always sits at the
+             row's far right, so it never jumps between a mid-row slot and the
+             edge depending on whether a duration badge is present. */}
+          <span className="agent-step__code">{step.sequence}</span>
+          <span className="agent-step__turn">T{step.turn}</span>
         </span>
       </div>
       <div className="agent-step__body">
+        {step.stop ? (
+          <StopSummaryBlock
+            showResponse={step.kind !== "reply"}
+            stop={step.stop}
+          />
+        ) : null}
         {step.kind === "thinking" ? (
           <ThinkingBody step={step} />
         ) : step.kind === "reply" ? (
@@ -1997,8 +2326,12 @@ function ThinkingBody({ step }: { step: ThinkingStep }) {
   // Step bodies are always shown in full — a captured result is the reason the
   // reader opened this chain. Only the related-fields inventory folds long
   // values, each on its own row. Inline image resources render as images.
+  // Thinking is the model's own reasoning prose, not a captured code result:
+  // skip language inference so a quoted CSS selector or command inside the
+  // reasoning does not fence the whole card into a monospace code block. The
+  // document's own fenced code still highlights inside it.
   const source = useMemo(
-    () => markdownWithEmbeddedImages(contentToMarkdown(step.text)),
+    () => markdownWithEmbeddedImages(contentToMarkdown(step.text, null, null, true)),
     [step.text],
   );
   return <MarkdownView source={source} />;
@@ -2118,8 +2451,22 @@ function QuestionBody({
   step: QuestionStep;
   answer: QuestionAnswerBinding | null;
 }) {
+  // Inline in AGENT RECORD there is no floating card to announce itself, so
+  // the step card carries the "host is waiting" cue and the numbered prompt
+  // list above the answer surface. The binding is the same one the topology /
+  // trajectory floating card uses — no second answer path.
+  const awaiting =
+    Boolean(answer) && !answer?.readOnly && !answer?.pending && !answer?.result;
   return answer ? (
-    <QuestionContent payload={step.payload} answer={answer} />
+    <>
+      {awaiting ? (
+        <p className="agent-step__question-live" role="status">
+          <LoaderCircle aria-hidden="true" className="animate-spin" />
+          宿主正在等待回答 · 选择后立即提交
+        </p>
+      ) : null}
+      <QuestionContent payload={step.payload} answer={answer} />
+    </>
   ) : (
     <QuestionPreview answers={step.answers} payload={step.payload} />
   );

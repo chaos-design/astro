@@ -52,6 +52,16 @@ export const runTerminalReasonLabels: Readonly<
 };
 
 /**
+ * Marker for a run that hit a *recoverable* failure and was later re-awoken
+ * by execution progress. The live status alone (`active` / `complete` / `failed`)
+ * cannot tell that history from a clean run, so the row carries this explicit
+ * chip instead of pretending the failure never happened.
+ */
+export const RUN_RESUMED_MARKER = "RESUMED" as const;
+export const RUN_RESUMED_MARKER_TITLE =
+  "曾发生可恢复的失败，随后被新事件重新唤醒";
+
+/**
  * The same reasons stated as a sentence, for the Agent view's hover cards.
  * A code alone ("timeout") tells the reader nothing about *what* timed out;
  * `timeout` in particular is derived at render time (a live run past its
@@ -79,6 +89,41 @@ export const runStatusLabels: Readonly<
   terminated: "终止",
   waiting: "等待",
 };
+
+/**
+ * Display tone of a run, for the status icon and capsule colour. A terminal
+ * run is not one undifferentiated "stopped" state: the recorded reason says
+ * whether it ended normally (the host closed the session), timed out (a
+ * warning worth a second look), or ended abnormally (aborted / error). The
+ * underlying `status` stays `terminated` everywhere else — this is a
+ * presentation-only classification, so the state machine and its contracts
+ * are untouched.
+ */
+export type RunStatusTone =
+  | "normal"
+  | "abnormal"
+  | "warning"
+  | "running"
+  | "waiting"
+  | "demo"
+  | "idle";
+
+export function getRunStatusTone(
+  status: string | undefined,
+  reason?: RunTerminalReason | null,
+): RunStatusTone {
+  if (status === "demo") return "demo";
+  if (status === "active") return "running";
+  if (status === "waiting") return "waiting";
+  if (status === "complete") return "normal";
+  if (status === "failed") return "abnormal";
+  if (status === "terminated") {
+    if (reason === "session-end" || reason === "completed") return "normal";
+    if (reason === "timeout") return "warning";
+    return "abnormal";
+  }
+  return "idle";
+}
 
 export type RunFreshness = {
   /** True when an executing run has gone silent past the stale threshold. */
@@ -285,12 +330,21 @@ export function getRunHistoryTerminalInfo(
   session: RunDurationSource & {
     statusDetail?: string | null;
     terminalReason?: RunTerminalReason | null;
+    resumedFromFailure?: boolean;
   },
   promptRuns: readonly (RunDurationSource &
-    Pick<TracePromptRun, "statusDetail" | "terminalReason">)[],
+    Pick<
+      TracePromptRun,
+      "statusDetail" | "terminalReason" | "resumedFromFailure"
+    >)[],
   now: number,
   activeRunTimeoutMs = Number.POSITIVE_INFINITY,
-): { detail: string | null; reason: RunTerminalReason | null } {
+): {
+  detail: string | null;
+  reason: RunTerminalReason | null;
+  /** The run failed (recoverably) and was later re-awoken before it ended. */
+  resumedFromFailure: boolean;
+} {
   const recordedStatus = getRunHistoryDisplayStatus(
     session.status,
     promptRuns,
@@ -301,19 +355,23 @@ export function getRunHistoryTerminalInfo(
     now,
     activeRunTimeoutMs,
   );
+  const lastPrompt = promptRuns.at(-1);
+  const resumedFromFailure =
+    Boolean(lastPrompt?.resumedFromFailure) ||
+    Boolean(session.resumedFromFailure);
   if (
     display.status === "terminated" &&
     isLiveRunStatus(recordedStatus)
   ) {
-    return { detail: null, reason: "timeout" };
+    return { detail: null, reason: "timeout", resumedFromFailure };
   }
   if (isLiveRunStatus(display.status)) {
-    return { detail: null, reason: null };
+    return { detail: null, reason: null, resumedFromFailure };
   }
-  const lastPrompt = promptRuns.at(-1);
   return {
     detail: lastPrompt?.statusDetail ?? session.statusDetail ?? null,
     reason: lastPrompt?.terminalReason ?? session.terminalReason ?? null,
+    resumedFromFailure,
   };
 }
 

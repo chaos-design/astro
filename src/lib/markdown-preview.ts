@@ -124,6 +124,14 @@ markdownParser.use({
       // A language is a class name, never raw source: strip anything that is
       // not a language identifier before it reaches the HTML string.
       const language = (fence.lang ?? "").trim().split(/\s+/)[0].replace(/[^a-zA-Z0-9_+-]/g, "");
+      // Mermaid is a diagram source, not code to colour. Keep the definition
+      // as escaped text in a placeholder: the sanitizer still owns this HTML,
+      // and the async layer turns it into SVG only in the browser. A failed
+      // render therefore degrades to readable source, never to an untrusted
+      // raw injection.
+      if (language === "mermaid") {
+        return `<pre class="md-mermaid">${escapeHtml(raw)}</pre>`;
+      }
       // A Read tool returns its file as `   1→line`. Render the numbers in
       // their own gutter instead of leaving the prefixes glued to the source:
       // the code keeps its syntax highlighting and the reader keeps the line

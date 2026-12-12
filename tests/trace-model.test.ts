@@ -9,7 +9,6 @@ import {
   buildSessions,
   extractRunModel,
   formatDuration,
-  formatExecutionClock,
   formatLogSequence,
   getEventSummary,
   getExecutionInstruction,
@@ -610,26 +609,16 @@ test("prompt runs without a recorded model show none", () => {
   assert.equal(extractRunModel([]), undefined);
 });
 
-test("formats run durations with second, minute, and hour precision", () => {
-  assert.equal(formatDuration(8_600), "9s");
-  assert.equal(formatDuration(125_000), "2m 5s");
-  assert.equal(formatDuration(3_725_000), "1h 2m 5s");
-  assert.equal(formatDuration(59_600), "1m 0s");
-  assert.equal(formatDuration(4_379_600), "1h 13m 0s");
-});
-
-test("the header execution clock is a fixed-width two-digit HH:MM:SS", () => {
-  // Every reading is the same eight characters so a live run ticking each
-  // second never shifts the chip — no layout jitter as the number advances.
-  assert.equal(formatExecutionClock(1034_000), "00:17:14");
-  assert.equal(formatExecutionClock(43_000), "00:00:43");
-  assert.equal(formatExecutionClock(3_725_000), "01:02:05");
-  assert.equal(formatExecutionClock(0), "00:00:00");
-  assert.equal(formatExecutionClock(99_999_999_999), "27777:46:39");
-  assert.equal(formatExecutionClock(Number.NaN), "--:--:--");
-  assert.equal(formatExecutionClock(-1000), "--:--:--");
-  // Fixed width across the second boundaries that would otherwise shift:
-  assert.equal(formatExecutionClock(59_000).length, formatExecutionClock(60_000).length);
+test("formats run durations with second, minute, hour, and day precision", () => {
+  // Sub-minute spans stay single-unit; from an hour up H/M/S are fixed-shape
+  // (always printed, two digits) and a day tier is prefixed only at 24h+.
+  assert.equal(formatDuration(8_600), "09s");
+  assert.equal(formatDuration(125_000), "02m 05s");
+  assert.equal(formatDuration(3_725_000), "01h 02m 05s");
+  assert.equal(formatDuration(59_600), "01m 00s");
+  assert.equal(formatDuration(4_379_600), "01h 13m 00s");
+  assert.equal(formatDuration(24 * 3_600_000), "1D 00h 00m 00s");
+  assert.equal(formatDuration(43 * 3_600_000 + 2 * 60_000 + 32_000), "1D 19h 02m 32s");
 });
 
 test("updates active and waiting session durations against the current time", () => {
@@ -1300,6 +1289,342 @@ test("a stop-level failure stays failed when progress noise follows it", () => {
   assert.equal(promptRun.status, "failed");
   // The prompt window truncates at the stop-level failure event.
   assert.equal(promptRun.events.at(-1)?.eventName, "StopFailure");
+});
+
+test("a transient network failure revives the run when progress resumes", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const prompt = {
+    ...base,
+    id: "prompt",
+    sessionId: "s-transient",
+    eventName: "UserPromptSubmit",
+    capturedAt: "2026-09-08T08:00:00.000Z",
+    payload: { prompt: "Run the task" },
+  };
+  // A transient socket drop reports a *recoverable* waiting, not a terminal
+  // failure, so the very next execution-progress event revives the run and the
+  // marker records that it had earlier failed.
+  const events = [
+    prompt,
+    {
+      ...base,
+      id: "blip",
+      sessionId: "s-transient",
+      eventName: "StopFailure",
+      capturedAt: "2026-09-08T08:00:10.000Z",
+      payload: { error_message: "Connection error.: other side closed (UND_ERR_SOCKET)" },
+    },
+    {
+      ...base,
+      id: "progress",
+      sessionId: "s-transient",
+      eventName: "AgentMessage",
+      capturedAt: "2026-09-08T08:00:14.000Z",
+      payload: { message: "Resuming after the connection blip" },
+    },
+  ];
+  const [session] = buildSessions(events);
+  assert.equal(session.status, "active");
+  // A transient network blip is a recoverable `waiting` revival, not a failed
+  // recovery, so it does not carry the RESUMED marker (same treatment as a
+  // throttled run) — the point is the run is no longer frozen at `failed`.
+  assert.equal(session.resumedFromFailure, false);
+
+  const [promptRun] = buildSessionPromptRuns(session);
+  // The transient failure must not truncate the prompt window — the later
+  // progress is still part of the same running message.
+  assert.equal(promptRun.status, "active");
+  assert.equal(promptRun.events.at(-1)?.eventName, "AgentMessage");
+  assert.equal(promptRun.resumedFromFailure, false);
+
+  // A normal Stop after the blip closes the run cleanly as complete.
+  const completed = buildSessions([
+    ...events,
+    {
+      ...base,
+      id: "stop",
+      sessionId: "s-transient",
+      eventName: "Stop",
+      capturedAt: "2026-09-08T08:00:30.000Z",
+    },
+  ])[0];
+  assert.equal(completed.status, "complete");
+});
+
+test("waiting signals from in-flight sub-agents do not revive a failed run", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const mk = (waitingEvent: Record<string, unknown>) =>
+    buildSessions(
+      [
+        {
+          ...base,
+          id: "prompt",
+          sessionId: "s-wait",
+          eventName: "UserPromptSubmit",
+          capturedAt: "2026-09-08T08:00:00.000Z",
+          payload: { prompt: "Run the task" },
+        },
+        {
+          ...base,
+          id: "fail",
+          sessionId: "s-wait",
+          eventName: "StopFailure",
+          capturedAt: "2026-09-08T08:00:10.000Z",
+        },
+        {
+          ...base,
+          sessionId: "s-wait",
+          capturedAt: "2026-09-08T08:00:12.000Z",
+          ...waitingEvent,
+        },
+      ],
+    )[0];
+
+  // A sub-agent that was already in flight answers its own waiting signal
+  // (a retried request, a permission prompt) after the turn failed. Those
+  // signals describe the sub-agent, not the dead run: the status must stay
+  // `failed` instead of flipping back to a live `waiting` row.
+  const retried = mk({
+    id: "retry",
+    eventName: "Notification",
+    payload: {
+      notification_type: "retry",
+      message: "rate limited, retrying in 30s",
+    },
+  });
+  assert.equal(retried.status, "failed");
+
+  const prompted = mk({
+    id: "sub-prompt",
+    eventName: "PermissionRequest",
+    payload: { questions: [{ question: "may I continue?" }] },
+  });
+  assert.equal(prompted.status, "failed");
+
+  // The folded Stop variant (ChatGPT) is equally terminal.
+  const folded = buildSessions(
+    [
+      {
+        ...base,
+        id: "prompt-2",
+        sessionId: "s-wait-2",
+        eventName: "UserPromptSubmit",
+        capturedAt: "2026-09-08T08:00:00.000Z",
+        payload: { prompt: "Run the task" },
+      },
+      {
+        ...base,
+        id: "fail-2",
+        sessionId: "s-wait-2",
+        eventName: "Stop",
+        status: "failed",
+        payload: { reason: "server_error" },
+        capturedAt: "2026-09-08T08:00:10.000Z",
+      },
+      {
+        ...base,
+        id: "retry-2",
+        sessionId: "s-wait-2",
+        eventName: "Notification",
+        payload: { notification_type: "retry", message: "backoff" },
+        capturedAt: "2026-09-08T08:00:12.000Z",
+      },
+    ],
+  )[0];
+  assert.equal(folded.status, "failed");
+});
+
+test("a recoverable failure or a live run still revives on waiting signals", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const prompt = {
+    ...base,
+    id: "prompt",
+    sessionId: "s-wait-live",
+    eventName: "UserPromptSubmit",
+    capturedAt: "2026-09-08T08:00:00.000Z",
+    payload: { prompt: "Run the task" },
+  };
+  // An in-flight run that hits a blocking prompt waits — the gate is only
+  // meaningful once a terminal failure froze the run.
+  const liveWaiting = buildSessions([
+    prompt,
+    {
+      ...base,
+      id: "prompt-req",
+      sessionId: "s-wait-live",
+      eventName: "PermissionRequest",
+      payload: { questions: [{ question: "proceed?" }] },
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+  ])[0];
+  assert.equal(liveWaiting.status, "waiting");
+
+  // A tool-scoped failure never ends the run, so a later waiting signal
+  // still parks it in `waiting`.
+  const recoverable = buildSessions([
+    { ...prompt, sessionId: "s-wait-recover", id: "prompt-r" },
+    {
+      ...base,
+      id: "tool-fail",
+      sessionId: "s-wait-recover",
+      eventName: "PostToolUseFailure",
+      payload: { tool_response: { error: "boom" } },
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+    {
+      ...base,
+      id: "retry-sig",
+      sessionId: "s-wait-recover",
+      eventName: "Notification",
+      payload: { notification_type: "retry", message: "rate limit, backoff" },
+      capturedAt: "2026-09-08T08:00:06.000Z",
+    },
+  ])[0];
+  assert.equal(recoverable.status, "waiting");
+});
+
+test("marks a run that failed and was re-awoken as resumed-from-failure", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const reviveTo = (terminal: boolean) =>
+    buildSessions([
+      {
+        ...base,
+        id: "prompt",
+        sessionId: "s-resume",
+        eventName: "UserPromptSubmit",
+        capturedAt: "2026-09-08T08:00:00.000Z",
+        payload: { prompt: "Run" },
+      },
+      {
+        ...base,
+        id: "denied",
+        sessionId: "s-resume",
+        eventName: "PermissionDenied",
+        capturedAt: "2026-09-08T08:00:05.000Z",
+      },
+      // Progress revives the recoverable failure.
+      {
+        ...base,
+        id: "progress",
+        sessionId: "s-resume",
+        eventName: "PostToolUse",
+        capturedAt: "2026-09-08T08:00:08.000Z",
+      },
+      ...(terminal
+        ? [
+            {
+              ...base,
+              id: "stop",
+              sessionId: "s-resume",
+              eventName: "Stop",
+              capturedAt: "2026-09-08T08:00:10.000Z",
+            },
+          ]
+        : []),
+    ])[0];
+
+  // A run that failed (rejection) and was re-awoken, then completed, carries
+  // the sticky marker so it is not mistaken for a clean run.
+  const revived = reviveTo(true);
+  assert.equal(revived.status, "complete");
+  assert.equal(revived.resumedFromFailure, true);
+  const [revivedRun] = buildSessionPromptRuns(revived);
+  assert.equal(revivedRun?.resumedFromFailure, true);
+
+  // Same history, still live (no terminal event yet): the marker is set even
+  // though the status reads `active` again.
+  const stillLive = buildSessions([
+    {
+      ...base,
+      id: "prompt-2",
+      sessionId: "s-resume-live",
+      eventName: "UserPromptSubmit",
+      capturedAt: "2026-09-08T08:00:00.000Z",
+      payload: { prompt: "Run" },
+    },
+    {
+      ...base,
+      id: "denied-2",
+      sessionId: "s-resume-live",
+      eventName: "PermissionDenied",
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+    {
+      ...base,
+      id: "progress-2",
+      sessionId: "s-resume-live",
+      eventName: "AgentMessage",
+      capturedAt: "2026-09-08T08:00:08.000Z",
+    },
+  ])[0];
+  assert.equal(stillLive.status, "active");
+  assert.equal(stillLive.resumedFromFailure, true);
+});
+
+test("a clean or terminally-failed run does not mark resumed-from-failure", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const mk = (sessionId: string, events: Array<Record<string, unknown>>) =>
+    buildSessions(
+      [
+        {
+          ...base,
+          id: `${sessionId}-prompt`,
+          sessionId,
+          eventName: "UserPromptSubmit",
+          capturedAt: "2026-09-08T08:00:00.000Z",
+          payload: { prompt: "Run" },
+        },
+        ...events.map((event, index) => ({
+          ...base,
+          sessionId,
+          ...event,
+          capturedAt: `2026-09-08T08:00:0${index + 1}.000Z`,
+        })),
+      ],
+    )[0];
+
+  // A clean run never failed: no marker.
+  const clean = mk("s-clean", [{ id: "stop", eventName: "Stop" }]);
+  assert.equal(clean.status, "complete");
+  assert.equal(clean.resumedFromFailure, false);
+
+  // A terminal turn failure stays failed; it was never re-awoken, so no marker.
+  const failed = mk("s-fail", [{ id: "stop-failure", eventName: "StopFailure" }]);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.resumedFromFailure, false);
+
+  // A pure waiting revival (the user just answered) is not a failure recovery.
+  const waiting = mk("s-wait", [
+    { id: "elicit", eventName: "Elicitation" },
+    { id: "answer", eventName: "ElicitationResult" },
+  ]);
+  assert.equal(waiting.status, "active");
+  assert.equal(waiting.resumedFromFailure, false);
 });
 
 test("a mid-run tool failure still recovers to complete after progress", () => {

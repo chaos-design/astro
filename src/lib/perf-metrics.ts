@@ -84,23 +84,49 @@ export type PerfSnapshot = {
 
 type ResourceCategory = "api" | "asset";
 
-const listRenderSamples: number[] = [];
-let listRenderRows = 0;
-const scrollFpsSamples: number[] = [];
-let lastScrollFps = 0;
-const pageFpsSamples: number[] = [];
-let pageFpsCurrent = 0;
-let pageFpsFrameMs = 0;
-let appReadyMs: number | null = null;
-let firstContentfulPaintMs: number | null = null;
-let largestContentfulPaintMs: number | null = null;
-const network = {
-  apiRequests: 0,
-  assetRequests: 0,
-  totalRequests: 0,
-  transferBytes: 0,
+/**
+ * One collector's samples. The app uses the exported singleton, while tests
+ * (and any future second console surface) can create an isolated
+ * {@link PerfMetrics} instance without sharing rings or paint marks.
+ */
+export type PerfState = {
+  listRenderSamples: number[];
+  listRenderRows: number;
+  scrollFpsSamples: number[];
+  lastScrollFps: number;
+  pageFpsSamples: number[];
+  pageFpsCurrent: number;
+  pageFpsFrameMs: number;
+  appReadyMs: number | null;
+  firstContentfulPaintMs: number | null;
+  largestContentfulPaintMs: number | null;
+  network: PerfSnapshot["network"];
+  longTasks: PerfSnapshot["longTasks"];
 };
-const longTasks = { count: 0, maxMs: 0, totalMs: 0 };
+
+function createPerfState(): PerfState {
+  return {
+    listRenderSamples: [],
+    listRenderRows: 0,
+    scrollFpsSamples: [],
+    lastScrollFps: 0,
+    pageFpsSamples: [],
+    pageFpsCurrent: 0,
+    pageFpsFrameMs: 0,
+    appReadyMs: null,
+    firstContentfulPaintMs: null,
+    largestContentfulPaintMs: null,
+    network: {
+      apiRequests: 0,
+      assetRequests: 0,
+      totalRequests: 0,
+      transferBytes: 0,
+    },
+    longTasks: { count: 0, maxMs: 0, totalMs: 0 },
+  };
+}
+
+const defaultPerfState = createPerfState();
 
 /** Whether a resource URL belongs to the trace API rather than a static asset. */
 export function isApiRequest(url: string): boolean {
@@ -123,22 +149,29 @@ export function computeFps(frames: number, elapsedMs: number): number {
   return Math.min(240, Math.round((frames / (elapsedMs / 1000)) * 10) / 10);
 }
 
-export function recordListRender(durationMs: number, rows: number) {
+export function recordListRender(
+  durationMs: number,
+  rows: number,
+  state: PerfState = defaultPerfState,
+) {
   if (!Number.isFinite(durationMs) || durationMs < 0) {
     return;
   }
-  listRenderSamples.push(durationMs);
-  if (listRenderSamples.length > LIST_RENDER_SAMPLE_LIMIT) {
-    listRenderSamples.shift();
+  state.listRenderSamples.push(durationMs);
+  if (state.listRenderSamples.length > LIST_RENDER_SAMPLE_LIMIT) {
+    state.listRenderSamples.shift();
   }
-  listRenderRows = rows;
+  state.listRenderRows = rows;
 }
 
-export function recordScrollSample(sample: ScrollFpsSample) {
-  lastScrollFps = sample.fps;
-  scrollFpsSamples.push(sample.fps);
-  if (scrollFpsSamples.length > SCROLL_FPS_SAMPLE_LIMIT) {
-    scrollFpsSamples.shift();
+export function recordScrollSample(
+  sample: ScrollFpsSample,
+  state: PerfState = defaultPerfState,
+) {
+  state.lastScrollFps = sample.fps;
+  state.scrollFpsSamples.push(sample.fps);
+  if (state.scrollFpsSamples.length > SCROLL_FPS_SAMPLE_LIMIT) {
+    state.scrollFpsSamples.shift();
   }
 }
 
@@ -147,15 +180,19 @@ export function recordScrollSample(sample: ScrollFpsSample) {
  * 240Hz display and a 30Hz panel both read honestly: fps alone hides that a
  * 120fps page can still miss a frame budget.
  */
-export function recordPageFpsSample(fps: number, frameMs: number) {
+export function recordPageFpsSample(
+  fps: number,
+  frameMs: number,
+  state: PerfState = defaultPerfState,
+) {
   if (!Number.isFinite(fps) || fps < 0) {
     return;
   }
-  pageFpsCurrent = Math.round(fps * 10) / 10;
-  pageFpsFrameMs = Number.isFinite(frameMs) && frameMs > 0 ? frameMs : 0;
-  pageFpsSamples.push(pageFpsCurrent);
-  if (pageFpsSamples.length > PAGE_FPS_SAMPLE_LIMIT) {
-    pageFpsSamples.shift();
+  state.pageFpsCurrent = Math.round(fps * 10) / 10;
+  state.pageFpsFrameMs = Number.isFinite(frameMs) && frameMs > 0 ? frameMs : 0;
+  state.pageFpsSamples.push(state.pageFpsCurrent);
+  if (state.pageFpsSamples.length > PAGE_FPS_SAMPLE_LIMIT) {
+    state.pageFpsSamples.shift();
   }
 }
 
@@ -177,54 +214,57 @@ export function summarizePageFps(
   };
 }
 
-export function markAppReady(now = typeof performance === "undefined" ? 0 : performance.now()) {
-  if (appReadyMs === null && now > 0) {
-    appReadyMs = Math.round(now);
+export function markAppReady(
+  now = typeof performance === "undefined" ? 0 : performance.now(),
+  state: PerfState = defaultPerfState,
+) {
+  if (state.appReadyMs === null && now > 0) {
+    state.appReadyMs = Math.round(now);
   }
 }
 
-function readPaintEntries() {
+function readPaintEntries(state: PerfState) {
   if (typeof performance === "undefined" || !performance.getEntriesByType) {
     return;
   }
-  if (firstContentfulPaintMs === null) {
+  if (state.firstContentfulPaintMs === null) {
     const fcp = performance
       .getEntriesByType("paint")
       .find((entry) => entry.name === "first-contentful-paint");
-    firstContentfulPaintMs = fcp ? Math.round(fcp.startTime) : null;
+    state.firstContentfulPaintMs = fcp ? Math.round(fcp.startTime) : null;
   }
 }
 
-export function getPerfSnapshot(): PerfSnapshot {
-  readPaintEntries();
-  const listCount = listRenderSamples.length;
-  const listTotal = listRenderSamples.reduce((sum, ms) => sum + ms, 0);
-  const fpsSamples = scrollFpsSamples.length;
-  const fpsTotal = scrollFpsSamples.reduce((sum, fps) => sum + fps, 0);
+export function getPerfSnapshot(state: PerfState = defaultPerfState): PerfSnapshot {
+  readPaintEntries(state);
+  const listCount = state.listRenderSamples.length;
+  const listTotal = state.listRenderSamples.reduce((sum, ms) => sum + ms, 0);
+  const fpsSamples = state.scrollFpsSamples.length;
+  const fpsTotal = state.scrollFpsSamples.reduce((sum, fps) => sum + fps, 0);
   return {
-    appReadyMs,
-    firstContentfulPaintMs,
-    largestContentfulPaintMs,
+    appReadyMs: state.appReadyMs,
+    firstContentfulPaintMs: state.firstContentfulPaintMs,
+    largestContentfulPaintMs: state.largestContentfulPaintMs,
     scrollFps: {
       average: fpsSamples ? Math.round((fpsTotal / fpsSamples) * 10) / 10 : 0,
-      last: lastScrollFps,
+      last: state.lastScrollFps,
       samples: fpsSamples,
-      worst: fpsSamples ? Math.min(...scrollFpsSamples) : 0,
+      worst: fpsSamples ? Math.min(...state.scrollFpsSamples) : 0,
     },
     pageFps: summarizePageFps(
-      pageFpsSamples,
-      pageFpsCurrent,
-      pageFpsFrameMs,
+      state.pageFpsSamples,
+      state.pageFpsCurrent,
+      state.pageFpsFrameMs,
     ),
     listRender: {
       count: listCount,
-      lastMs: listCount ? listRenderSamples[listCount - 1] : 0,
+      lastMs: listCount ? state.listRenderSamples[listCount - 1] : 0,
       averageMs: listCount ? Math.round((listTotal / listCount) * 100) / 100 : 0,
-      maxMs: listCount ? Math.max(...listRenderSamples) : 0,
-      lastRows: listRenderRows,
+      maxMs: listCount ? Math.max(...state.listRenderSamples) : 0,
+      lastRows: state.listRenderRows,
     },
-    network: { ...network },
-    longTasks: { ...longTasks },
+    network: { ...state.network },
+    longTasks: { ...state.longTasks },
   };
 }
 
@@ -234,7 +274,10 @@ export function getPerfSnapshot(): PerfSnapshot {
  * a gesture, and {@link SCROLL_IDLE_MS} without scroll events closes the
  * sample and stops the loop. Returns a disconnect function.
  */
-export function attachScrollFpsTracker(element: HTMLElement): () => void {
+export function attachScrollFpsTracker(
+  element: HTMLElement,
+  state: PerfState = defaultPerfState,
+): () => void {
   if (typeof window === "undefined" || typeof requestAnimationFrame === "undefined") {
     return () => undefined;
   }
@@ -247,11 +290,14 @@ export function attachScrollFpsTracker(element: HTMLElement): () => void {
     frame = 0;
     const durationMs = performance.now() - startedAt;
     if (frames > 0 && durationMs > 0) {
-      recordScrollSample({
-        durationMs: Math.round(durationMs),
-        fps: computeFps(frames, durationMs),
-        frames,
-      });
+      recordScrollSample(
+        {
+          durationMs: Math.round(durationMs),
+          fps: computeFps(frames, durationMs),
+          frames,
+        },
+        state,
+      );
     }
     frames = 0;
   };
@@ -294,7 +340,9 @@ export function attachScrollFpsTracker(element: HTMLElement): () => void {
  * not exist), and resumes with a fresh window on return. Returns a disconnect
  * function; it is idempotent.
  */
-export function startPageFpsSampler(): () => void {
+export function startPageFpsSampler(
+  state: PerfState = defaultPerfState,
+): () => void {
   if (
     typeof window === "undefined" ||
     typeof document === "undefined" ||
@@ -314,6 +362,7 @@ export function startPageFpsSampler(): () => void {
       recordPageFpsSample(
         computeFps(frames, elapsed),
         elapsed / Math.max(1, frames),
+        state,
       );
       frames = 0;
       startedAt = now;
@@ -362,18 +411,20 @@ export function startPageFpsSampler(): () => void {
  * exposes `window.__astroPerf.snapshot()`. Returns the disconnect function so
  * callers with a teardown path (tests, HMR) can remove them again.
  */
-export function installPerfMetrics(): () => void {
+export function installPerfMetrics(
+  state: PerfState = defaultPerfState,
+): () => void {
   if (typeof window === "undefined" || typeof PerformanceObserver === "undefined") {
     return () => undefined;
   }
 
-  const stopPageFps = startPageFpsSampler();
+  const stopPageFps = startPageFpsSampler(state);
   const observers: PerformanceObserver[] = [];
   try {
     const paint = new PerformanceObserver((entries) => {
       for (const entry of entries.getEntries()) {
         if (entry.name === "first-contentful-paint") {
-          firstContentfulPaintMs = Math.round(entry.startTime);
+          state.firstContentfulPaintMs = Math.round(entry.startTime);
         }
       }
     });
@@ -386,7 +437,7 @@ export function installPerfMetrics(): () => void {
     const lcp = new PerformanceObserver((entries) => {
       const last = entries.getEntries().at(-1);
       if (last) {
-        largestContentfulPaintMs = Math.round(last.startTime);
+        state.largestContentfulPaintMs = Math.round(last.startTime);
       }
     });
     lcp.observe({ buffered: true, type: "largest-contentful-paint" } as PerformanceObserverInit);
@@ -397,9 +448,12 @@ export function installPerfMetrics(): () => void {
   try {
     const longtask = new PerformanceObserver((entries) => {
       for (const entry of entries.getEntries()) {
-        longTasks.count += 1;
-        longTasks.totalMs += entry.duration;
-        longTasks.maxMs = Math.max(longTasks.maxMs, Math.round(entry.duration));
+        state.longTasks.count += 1;
+        state.longTasks.totalMs += entry.duration;
+        state.longTasks.maxMs = Math.max(
+          state.longTasks.maxMs,
+          Math.round(entry.duration),
+        );
       }
     });
     longtask.observe({ buffered: true, type: "longtask" } as PerformanceObserverInit);
@@ -412,13 +466,13 @@ export function installPerfMetrics(): () => void {
       for (const entry of entries.getEntries()) {
         const resource = entry as PerformanceResourceTiming;
         const category = categorizeResource(resource.name);
-        network.totalRequests += 1;
+        state.network.totalRequests += 1;
         if (category === "api") {
-          network.apiRequests += 1;
+          state.network.apiRequests += 1;
         } else {
-          network.assetRequests += 1;
+          state.network.assetRequests += 1;
         }
-        network.transferBytes += resource.transferSize || 0;
+        state.network.transferBytes += resource.transferSize || 0;
       }
     });
     resource.observe({ buffered: true, type: "resource" } as PerformanceObserverInit);
@@ -428,7 +482,7 @@ export function installPerfMetrics(): () => void {
   }
 
   (window as typeof window & { __astroPerf?: unknown }).__astroPerf = {
-    snapshot: getPerfSnapshot,
+    snapshot: () => getPerfSnapshot(state),
   };
 
   return () => {
@@ -439,6 +493,51 @@ export function installPerfMetrics(): () => void {
     delete (window as typeof window & { __astroPerf?: unknown }).__astroPerf;
   };
 }
+
+/**
+ * An instantiated collector. Every ring, paint mark and observer belongs to
+ * one instance, so a test can record into a fresh object instead of racing the
+ * module singleton's shared history. The app uses `perfMetrics` (and the
+ * function exports below) — this class only makes the state explicit.
+ */
+export class PerfMetrics {
+  readonly #state = createPerfState();
+
+  recordListRender(durationMs: number, rows: number): void {
+    recordListRender(durationMs, rows, this.#state);
+  }
+
+  recordScrollSample(sample: ScrollFpsSample): void {
+    recordScrollSample(sample, this.#state);
+  }
+
+  recordPageFpsSample(fps: number, frameMs: number): void {
+    recordPageFpsSample(fps, frameMs, this.#state);
+  }
+
+  markAppReady(now?: number): void {
+    markAppReady(now, this.#state);
+  }
+
+  snapshot(): PerfSnapshot {
+    return getPerfSnapshot(this.#state);
+  }
+
+  attachScrollFpsTracker(element: HTMLElement): () => void {
+    return attachScrollFpsTracker(element, this.#state);
+  }
+
+  startPageFpsSampler(): () => void {
+    return startPageFpsSampler(this.#state);
+  }
+
+  install(): () => void {
+    return installPerfMetrics(this.#state);
+  }
+}
+
+/** The app's single collector; the function exports below delegate to it. */
+export const perfMetrics = new PerfMetrics();
 
 /** One headline reading for the collapsed pill, e.g. `60fps · 16.7ms`. */
 export function formatHudHeadline(snapshot: PerfSnapshot): string {

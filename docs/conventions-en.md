@@ -77,12 +77,16 @@
   - the page frame rate lives only in `src/lib/perf-metrics.ts`
     (`startPageFpsSampler`, one 1-second window, paused while the document is
     hidden); the scroll-gesture tracker answers a different question and is
-    not a substitute;
-  - display durations have exactly two ladders, both in
+    not a substitute; sample rings belong to a `PerfMetrics` instance, the
+    exported functions and `window.__astroPerf` use the `perfMetrics`
+    singleton, and tests instantiate isolated collectors;
+  - display durations have three formatters, all in
     `src/lib/duration-label.ts`: `formatDurationMs` (one dominant unit per
-    tier, for LOG / rail badges) and `formatPerfDuration`
+    tier, for LOG / rail badges), `formatPerfDuration`
     (`ms` → `s` → `01M01s` → `01H01M`, two digits, for the performance
-    panel). Never inline a third;
+    panel) and `formatExecutionClock` (the AGENT RECORD parent message's
+    fixed-shape `DHMS`: H/M/S always two digits, a natural-count `D` from 24h up).
+    Never inline a fourth;
   - the preview page's opened state lives only in `plugin/trace-recorder.cjs`
     (`readPreviewState` / `markPreviewOpened`, persisted as
     `preview-state.json` in `ASTRO_HOME`): the service marks it when a console
@@ -142,13 +146,34 @@
     underline), inline code is 0.92em so the chip never inflates the line
     height, tables collapse borders with a tinted header row and zebra rows,
     and blockquotes carry the violet border and tint. The inspector's
-    Input/Output/Raw tabs and the
-    global overlay share these two single sources; `src/components/payload-overlay.tsx`
-    only renders them, with one toggle between `Agent` (the default: the same
-    event sequence projected as thinking blocks, merged replies, tool results
-    and questions), `Preview` (rendered Markdown — headings, GFM task lists,
-    highlighted code — and question/option/answer lists) and `Code` (the
-    untouched structured JSON), never a second conversion or sanitizer.
+    Input/Output/Raw tabs and the payload view share these two single sources.
+    AGENT RECORD is the **canvas's first view** (`ActiveView`, the first item of
+    `.canvas-view-switch`; `activeViewOptions` drives Settings in the same order)
+    — no longer a left-column pane and no longer a global dialog: while it is on screen the workspace drops the
+    EVENTS column (`.studio-workspace.is-payload-view`) and the canvas drops the
+    playback row (`.canvas-column.is-payload-view`), leaving RUN HISTORY the
+    whole left track. Its single projection is the pure `buildPayloadDocument`
+    (`src/lib/payload-document.ts`), which yields a `PayloadDocument` (atoms /
+    agentView / event index / row-first payload resolution / question binding),
+    gated on `activeView === "payload"`. The rail head keeps the dialog's
+    order — search box, jump-to-edge buttons, then Live — with the search still
+    rail-local and the buttons always mounted. Because this view hides the
+    EVENTS column and its inspector dock, a running / waiting AskUserQuestion
+    falls back to the floating card through `effectiveQuestionPanelMode`; the
+    stored dock choice returns once the inspector is visible again. A rail
+    hover card sizes to its
+    content with a three-line summary clamp and no
+    expand/collapse control. `PayloadSurface`
+    (`src/components/payload-surface.tsx`) is the whole reading and the only
+    mount; `payloadViewMode` stays a single app-level source (persisted as
+    `ASTROX_PAYLOAD_VIEW`, default `agent`). The inspector's expand button and
+    the playback footer's braces button now switch that view instead of opening
+    a modal. One toggle offers `Agent` (the default: the same event sequence
+    projected as thinking blocks, merged replies, tool results and questions),
+    `Preview` (rendered Markdown — headings, GFM task lists, highlighted code,
+    mermaid diagrams —
+    and question/option/answer lists) and `Code` (the untouched structured
+    JSON), never a second conversion or sanitizer.
     Clients that only publish hook events (WorkBuddy / CodeBuddy / Claude /
     ZCode) carry no thinking or intermediate reply in their payloads; the one
     recovery path is `plugin/transcript-enrich.cjs`: it reads the host's
@@ -163,12 +188,28 @@
     names none can be pointed at a file with `ASTRO_TRANSCRIPT_PATH` — Trae's
     hook publishes no transcript, so it recovers nothing automatically. It is
     fail-open (`ASTRO_TRANSCRIPT_ENRICH=0` disables it; a missing module or a
-    corrupt line costs only that read). The single Agent projection entry is
+    corrupt line costs only that read).
+    ZCode is the exception: its `transcript_path` is a short-lived temp file
+    that is already gone when a reader looks at the event, so transcript
+    recovery alone yields nothing there — its durable thinking lives in the
+    host's rollout file `~/.zcode/cli/rollout/model-io-<session>.jsonl`
+    (`ASTRO_ZCODE_ROLLOUT_DIR` overrides the directory), and
+    `plugin/zcode-adapter.cjs` bypasses the recorder's own enrichment path and
+    recovers both levels (transcript tail + the durable rollout via
+    `plugin/zcode-rollout.cjs`) before writing the host event, de-duplicating
+    by the rollout line's `requestId` + `attempt` so a resumed stream is never
+    written twice. Both recoveries are incremental, idempotent and fail open;
+    the mirrored `zcode-plugin/plugin/` copies are maintained by
+    `scripts/build-native-plugins.mjs`, never by hand.
+    The single Agent projection entry is
     the pure function `buildAgentView(events, platformId)`
     (`src/lib/agent-view.ts`): snapshots
     sharing a `messageId` merge with the final message into one counted
     ReplyStep, a broken prefix records a diagnostic while every step survives,
     and id-less legacy captures only fold time-adjacent `startsWith` chains.
+    Streamed batches resume a prefix matched by the event-content hashes in
+    `src/lib/event-prefix.ts` and project only the new tail; a pair, reply group
+    or id-less chain crossing the boundary forces a full rebuild.
     Each Reasoning event stays its own block and shows the real captured text
     by default; `extractText` folds the fields hooks actually write (`message`,
     nested `summary`, `text`, `content`) without a per-client parser. Tool
@@ -265,10 +306,16 @@
     rising edge of a real scroll back to the bottom (or jump-to-latest,
     locating the last step, or a new chain) re-arms it through
     `shouldRearmProgressFollow` — a batch's geometry re-check never changes
-    the posture. Once the run ends the reader's last window stays put. An
-    actionable edge chip's chevron eases towards its own side
+    the posture. Once the run ends the reader's last window stays put. An edge
+    the window has already reached is a disabled, idle chip *per direction*
+    (`canShiftLeft` / `canShiftRight`, never unmounted — the strip keeps its
+    grid), and a press that would not slide the bar is skipped before the
+    handover and the pan highlight (`shiftTicks`'s `next === panRef.current`
+    guard), so a no-op click never flashes a no-slide feedback over a static
+    strip. An actionable edge chip's chevron eases towards its own side
     (`agent-progress-edge-hint-left/right`) to advertise the left / right pan,
-    an idle chip stays still, and reduced motion disables it. A two-layer
+    the hover cue stays scoped to the actionable chips, an idle chip stays
+    still, and reduced motion disables it. A two-layer
     downward `box-shadow` under `.agent-transcript__progress` separates the bed
     from the list below (an `is-hidden` strip casts none). A passed tick uses
     the new `--green` token and the executing tick `--blue-deep`
@@ -284,11 +331,13 @@
     (the same source the RUN HISTORY row reads — prompt-anchored,
     timeout-capped), advances on the root's secondly `now` tick while the
     message executes, and settles on the recorded total once it ends. The
-    header times *this one* message, so it reads the shared compound duration
-    formatter `formatDuration` in `src/lib/trace-model.ts` (`43s`, `1m 50s`,
-    `1h 2m 5s` — each higher unit only when it has a value) rather than a
-    second clock formatter or the stepped history ladder `formatDurationMs`
-    that the LOG row badge and the overlay's rail badge share; the header also
+    header times *this one* message, so it reads the one parent-message
+    formatter `formatExecutionClock` in `src/lib/duration-label.ts` (`00H00M43s`,
+    `01H01M01s`, `21H01M01s`, `1D01H01M01s` — no separators, H/M/S always two
+    digits, a natural-count day tier from 24h up)
+    rather than the general `formatDuration` (uptime / stale rows) or the
+    stepped history ladder `formatDurationMs` that the LOG row badge and the
+    rail badge share; the header also
     prints the run's turn count and folded event count
     (`view.stats.turns` / `view.stats.events`); those counts double as jump
     targets — hover opens a card naming the steps behind a count, click lands
@@ -298,7 +347,7 @@
     identity lives in the header rather than a native title tooltip. No native
     `title` hover tooltips remain in the Agent view or the overlay rail. The
     global popup's rail instead has one controlled `AtomHoverCardLayer`
-    (`payload-overlay.tsx`): hovering a log atom anchors a single fixed card
+    (`payload-surface.tsx`): hovering a log atom anchors a single fixed card
     showing that row's own turn / sequence / event / key / type / status / time /
     duration / pair / summary, the card stays open as the pointer moves onto
     it, and the row still jumps on click. A tool step's header row carries its
@@ -358,6 +407,18 @@
     (`fallbackPayloadMarkdown`, dumping only the `captured` half of a
     `{ contract, captured }` wrapper) — switching rows always
     changes the pane instead of sitting on one shared empty state. The
+    content block renders a value **once per distinct value**: two fields
+    carrying the same value — a camel / snake alias pair (`toolInput` /
+    `tool_input`, which the ZCode adapter persists in both spellings), a host
+    echo, a nested copy of the same result (`error` === `tool_response.error`)
+    — add no second block, and a live shared reference must not print its
+    alias as a `[circular reference]` block. The one same-value key is
+    `contentValueSignature` (`src/lib/payload-preview.ts`: cleaned string,
+    stable JSON for structured values, no signature for null / empty), applied
+    to `splitPayloadPreview`'s content segments and to the generic / readable
+    views in `payload-markdown.ts`; the related-data inventory still lists
+    every labelled row, and repetition *inside one captured value* is source
+    data, never a renderer duplicate — it is not rewritten. The
     generic view is **content-only**: metadata keys stay out
     (`isPayloadMetaKey`; container keys like `tool_input` / `toolResponse`
     recurse instead), field-name headings are not printed, and a string value
@@ -424,7 +485,7 @@
     never ellipsize again, and the override selectors carry the
     `.atomic-log__row` scope so they out-rank the base row rules that follow
     later in the file. Arrow / Home / End move focus, and
-    `payload-overlay.tsx` must not grow a second row implementation, taxonomy
+    `payload-surface.tsx` must not grow a second row implementation, taxonomy
     or tone map. The rail header carries a **Live toggle** mirroring the
     console's live following: availability keys off the *recorded* status
     (`getRunHistoryDisplayStatus` — the RUNNING capsule the RUN HISTORY card
@@ -517,8 +578,9 @@
     `eventAtomType(event, platformId)` reads the `key` and the
     `toAtomicDefinition`-normalised `kind` of the primary atom chosen by
     `getAtomIdForEvent` (the same mapping that locates the atom in the canvas).
-    The LOG row badge, the trajectory row badge and the hover card's `TYPE`
-    all call this one function — never derive a type from `eventName`, a
+    The LOG row badge and the trajectory row badge (the hover card is gone;
+    its `TYPE` now lives inline on the row) all call this one function — never
+    derive a type from `eventName`, a
     payload field or a second classification table. Lookups are cached per
     `platformId` at module level so a long run does not rebuild the atom
     definitions per row; when one event projects into several atoms, the LOG
@@ -851,10 +913,10 @@
   the re-derivation and the memory growth. Never implement it as a per-second
   poll.
 - The budget is wall-clock from the start of the current sync window, so a
-  pause also **stops the counting**: no timer runs while `syncStopped`, and
-  the clock only restarts on a resume. Changing the cap re-arms the timer for
-  the time left under the new cap (measured from the original start); lowering
-  the cap below what already elapsed stops the stream at once.
+  pause also **stops the counting**: no timer runs while `syncStopped`. Once
+  the window is spent it is terminal for this page — changing the cap (raising
+  it, or to `off`) does not reopen the stream, and the header `paused` marker
+  is a status read, not a button.
 - The pause reaches the **displayed clock** too: the service card's uptime
   freezes at the reading it held when the pause began, and the uptime the
   service accrues during the pause is never displayed again (resume continues
@@ -863,17 +925,17 @@
   `sync-budget.ts` — and the component only consumes the result; a new service
   process (pid change) resets the whole clock, since restarting the service is
   the documented way out of a spent budget.
-- A spent budget has three equivalent ways out, and all must work: the header
-  marker (`synced` → clickable `paused`, `resumeSync`), the service card's
-  restart, and moving the cap in Settings so that time is still left (including
-  `off`) — the latter two resume automatically while stopped
-  (`capChangeResumesSync`). All three reset `syncStartedAt`; resuming pulls a
-  **fresh snapshot** (`handleReloadLatestEvents`) instead of replaying the
-  missed tail, which would regrow the very array the budget capped. Still
-  `paused` after a successful restart is a bug.
+- A spent budget has exactly two ways out, and both must work: **reloading the
+  page** (`syncStartedAt` takes a fresh `Date.now()`) and **restarting the
+  local service** (the service card's restart button, which re-pulls a
+  **fresh snapshot** via `handleReloadLatestEvents` and resets
+  `syncStartedAt` / `syncStopped`). Both reset the window; resuming pulls a
+  fresh snapshot instead of replaying the missed tail, which would regrow the
+  very array the budget capped. Still `paused` after a successful restart is a
+  bug. Raising the cap mid-page does NOT lift a spent window.
 - `syncStopped` is not `connected === false`: the latter is a dropped socket
-  that `EventSource` retries, the former is a deliberate stop that only a user
-  action lifts.
+  that `EventSource` retries, the former is a deliberate stop that a fresh
+  window or service restart — not an in-page action — lifts.
 
 ## 8. Header controls
 

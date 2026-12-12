@@ -495,11 +495,12 @@ The status marker in the header describes the event stream itself:
   keeps retrying;
 - `paused` — the **max sync time** has been reached (eight hours by default,
   Settings → Run history), so the console has deliberately stopped accepting
-  new events to keep a long-open page from accumulating memory. Clicking the
-  marker reloads the current snapshot and restarts the clock; restarting the
-  local service does the same; raising the cap above what has already synced
-  (or setting it to `off`) resumes automatically. The pause is announced once
-  with a notice that names the cause and the ways back.
+  new events to keep a long-open page from accumulating memory. The marker is
+  a read-only status, not a button: once the window is spent it stays spent
+  for this page — raising the cap (or setting it to `off`) does not reopen the
+  stream. Only **reloading the page** or **restarting the local service** starts
+  a new window and restarts the clock. The pause is announced once with a
+  notice that names the cause and those two ways back.
 
 **After a local service restart** the console drops its resume cursor, pulls the
 full snapshot again and applies the current filter to it — agent, default range
@@ -556,20 +557,54 @@ parent row *is* that message). The left panel can collapse to a `RUNS` rail to
 give the topology more desktop workspace.
 The expanded state is stored in `ASTROX_HISTORY_OPEN` and restored after refresh.
 
+**The canvas's first view: AGENT RECORD.** The canvas view switch has three items —
+**agent record** (the braces icon), topology and trajectory — with the record first,
+because reading what the agent actually said and did is the first question a trace
+answers. It fills the centre column: no longer the lower half of the left column, no
+longer a global dialog. RUN HISTORY gets the whole left track back (240 px, 220 px
+on narrow screens), and while this view is on screen the EVENTS column and the
+playback bar step aside, handing both their width and height to one tool result. Picking
+a run is enough to read its Agent data chain; the `Agent` / `Preview` / `Code` reading
+(default `Agent`) and its `ASTROX_PAYLOAD_VIEW` state (persisted across reloads) still
+exist exactly once:
+
+- Picking a run / message in RUN HISTORY swaps the document, scrolls to the top and
+  clears the pending count; it does not change the central topology/trajectory, and it
+  does not clear the filter or time window;
+- Picking an atom in topology / trajectory / LOG leaves the payload view's selection on
+  that event, keeping the current reading for when you switch to it;
+- Picking an Agent step / atom in the payload view locates it in the *currently active*
+  topology or trajectory when you switch back (only the active one), and never changes
+  RUN HISTORY's selected row or the live filter;
+- The inspector's expand button and the playback footer's braces button both switch to
+  this view instead of opening a modal, keeping the view state and the selected atom;
+- An executing run advances with the `Live` toggle in the payload head; the reading
+  holds your position when you scroll away and only resumes when you jump back to the
+  newest message; switching runs resets scroll and the pending count;
+- Collapsing the left column only affects RUN HISTORY; the payload view stays in the
+  canvas and its derivation stays gated on the view.
+
+The empty / loading states stay truthful: before the first snapshot it reads "loading
+captured events…" (never a "0 runs" flash); with no run open it reads "pick a run to
+view its captured payload"; with a run but a blank selected payload it shows the event
+identity plus "no payload to show for this event" (never a `{message: null}` stub).
+
 ### 5.4 Main Workspace
 
 The workspace renders the selected prompt run. It provides:
 
 - **Execution Topology**: semantic atoms grouped into domains;
-- **Run Trajectory**: observed steps grouped by turn and Input / Model / Tools lanes.
+- **Run Trajectory**: observed steps grouped by turn and Input / Model / Tools lanes;
+- **Agent Record**: the run's per-event captured record (previous section); its view
+  hides the EVENTS column and the playback bar.
 
 Toolbar controls:
 
 - platform context: ChatGPT, Claude Code, Trae, and other configured agents,
   plus an **Others** catch-all;
-- topology/trajectory switch;
+- agent record / topology / trajectory switch (the record leads);
 - atom and edge guide;
-- all atoms/runtime atoms switch;
+- all atoms/runtime atoms switch (topology only);
 - open event panel.
 
 Platform switching does not change raw events. All supported platform contexts
@@ -586,8 +621,7 @@ The upper LOG area:
   `TOOL` / `MEMORY` / `RESPONSE` / `TRACE`, …). It is the **primary atom's type
   data**: the atom's `key` and its projection-normalised `kind`, resolved into a
   closed set of short labels. It is neither the event name nor a payload field;
-  the trajectory row badge and the hover card's `TYPE` read the same data, so
-  the three views agree. The badge colour comes from that atom's `tone`, using
+  the trajectory row badge reads the same data, so the views agree. The badge colour comes from that atom's `tone`, using
   the same shared table as the canvas node it names (Input blue, Model/thinking
   violet, Tool amber, Reply/Session teal, Signal pink), so a LOG row and its
   canvas node read as one category. One LOG event projects into several atoms,
@@ -655,8 +689,10 @@ The inspector provides:
 - `Raw`: full normalized event;
 - copy control for structured JSON;
 - an expand control in the inspector header, available on `Input` / `Output` /
-  `Raw`, opens a **global overlay** that shows the same payload in a much larger
-  area. The overlay has an `Agent` / `Preview` / `Code` switch, defaulting to
+  `Raw` (and the braces button in the playback footer), switches the canvas to
+  the **agent record view**, which gives the same payload the whole centre
+  column — the EVENTS column and the playback bar step aside while it is open.
+  The view has an `Agent` / `Preview` / `Code` switch, defaulting to
   `Agent`: `Preview` splits into two
   panes — "Atom content" (the text the atom actually carried; a payload that
   carries a structured `questions` list shows the question / option / answer
@@ -677,7 +713,11 @@ The inspector provides:
   rail is a lookup rather than a repeated
   Markdown parse. Rendering uses highlight.js
   syntax highlighting, after the same HTML sanitizer
-  strips acting markup. A fence that names its language prints the language
+  strips acting markup. A fence named `mermaid` renders as a real diagram
+  rather than highlighted source: Mermaid is lazy-loaded only when a captured
+  document actually contains one, its colours come from the console's theme
+  tokens, and a failed render degrades to the readable escaped source — an
+  untrusted diagram can never raise its own trust level. A fence that names its language prints the language
   as a small right-aligned badge **above** the block — outside the scrolling
   `<pre>`, so wide code pans under it (an unnamed fence gets no badge). The
   token colours cover every class the registered grammars emit: keywords
@@ -700,8 +740,8 @@ The inspector provides:
   single text shows as readable field lines rather than field labels plus fenced
   JSON. The inspector's `{ contract, captured }` wrapper previews only
   `captured`, keeping topology metadata out of the layer. `Code` is the raw,
-  token-coloured JSON of the same payload, so both readings stay in one dialog;
-  with nothing previewable the overlay says so and `Code` still shows it.
+  token-coloured JSON of the same payload, so both readings stay in one view;
+  with nothing previewable the view says so and `Code` still shows it.
   Images and files are typed by one classifier (`src/lib/captured-image.ts`
   owns the MIME whitelist): whitelisted data URLs, remote image URLs and local
   image paths render as images (raw base64 becomes a short 内嵌图片 label with
@@ -715,7 +755,8 @@ The inspector provides:
   actually produces: every `Reasoning` event is its own thinking block showing
   the full captured thinking (no per-step collapse control; text comes from the
   `message` / `summary` /
-  `content` field the hook actually wrote, never a placeholder), throttled
+  `content` field the hook actually wrote — for ZCode, recovered by the
+  adapter from the host's durable rollout file — never a placeholder), throttled
   snapshots sharing a `messageId` are merged with the final message into one
   Markdown reply marked "N streamed snapshots merged", tool-result cards show
   the command captured on the paired `PreToolUse` as a derived read (never
@@ -767,7 +808,9 @@ The inspector provides:
   pressing an edge button or picking a turn hands the window back to you;
   automatic following resumes only after you scroll back to the bottom (or
   jump to it). An actionable edge chip's arrow eases towards its own side to
-  show the window can be panned both ways. Passed turns show a green dot and
+  show the window can be panned both ways; an edge the window has already
+  reached stays greyed and still, and a press that would not slide the bar
+  flashes no highlight. Passed turns show a green dot and
   the executing turn a breathing blue one. Once the run ends it keeps the
   window you last chose. A two-layer shadow under the strip lifts it off the
   message list below. Steps produced by a delegated subagent carry a
@@ -776,15 +819,16 @@ The inspector provides:
   scroll test is throttled to one layout read per frame, so the console's
   once-a-second refresh never re-lays out the transcript. `Preview` and `Code`
   remain one click away.
-  Escape or the scrim closes the layer. A left rail shows the current run's
+  Picking the topology or trajectory item closes the view. A left rail shows
+  the current run's
   **message chain in the LOG's own data standard**: every event of the run,
   newest first, split by the same turn separators the LOG prints, with the row
   number the LOG prints for that event. Picking a row jumps to that step's
   payload and moves the whole console with it. The rail shares the single
   console selection
-  with the canvas, LOG and inspector — selecting a row in the overlay also moves
-  the main console to that event, so the overlay can never highlight A while the
-  canvas stays on B. The selected row is highlighted (a larger type and a
+  with the canvas, LOG and inspector — selecting a row in the record view also
+  moves the main console to that event, so the view can never highlight A while
+  the canvas stays on B. The selected row is highlighted (a larger type and a
   brighter selection treatment) and marked `aria-current`.
   Each row is the same LOG row: sequence number, TYPE badge, display key,
   timestamp (date + clock), the action / summary line, the closed tool call's
@@ -794,21 +838,24 @@ The inspector provides:
   beyond, zero components dropping) and the pair marker that
   names the other half's row — so the
   chain of what happened when, and how long it took, is reproducible without
-  leaving the dialog. Arrow /
-  Home / End move focus between rows. The head is one row: a search box with a
-  clear button, two jump-to-edge buttons (both mounted with reserved width, the
-  unreachable edge greyed out), and the Live toggle. The title is a formal
-  "Event Payload Inspection · Input / Output / Raw" rather than a raw atom
-  label. The
-  rail carries its
-  own search box (rail-local state): a keyword filters the chain over the
+  leaving the view. Arrow /
+  Home / End move focus between rows. The rai  l's head is one row, in the dialog's order: the chain's search box
+  (view-local state), the two jump-to-edge buttons (both mounted with reserved
+  width, the unreachable edge greyed out), then the Live toggle (greyed out
+  with a reason once the run has ended). A keyword filters the chain over the
   rows' display fields AND the payload content, and a turn whose rows all miss
-  disappears with its separator.
+  disappears with its separator. Hovering a row opens a preview card whose
+  height follows its content with the summary clamped to three lines — no
+  expand / collapse control; clicking the card lands the reader on that atom.
   While the run's status still reads RUNNING (the STALE marker included), the
   header's **Live** toggle stays clickable: clicking lands on the message's
   newest event and enters the follow posture — a genuinely executing message
   keeps following its newest atom (new events appear and the selected row
-  stays in view, the toggle breathing). A follow advance replaces the
+  stays in view, the toggle breathing). When the host asks an AskUserQuestion
+  while the run is active or waiting, the answer card floats over the canvas
+  even if a docked layout was chosen before — this view hides the inspector
+  dock, so there would otherwise be nowhere for the card to land; leaving the
+  view restores the stored choice. A follow advance replaces the
   preview content while keeping your reading position — a streamed message
   lands a new snapshot roughly every 800ms and grows beneath the reader
   without moving the line they were on; only a row picked in the rail
@@ -827,7 +874,10 @@ The inspector provides:
   typescript / python / bash), and field-name labels stay out of the body; a
   payload with no readable prose falls back to its highlighted JSON with the
   metadata keys stripped —
-  switching rows always changes the content. The related-data pane folds by
+  switching rows always changes the content. A value held on two field names
+  (a camel / snake alias pair, a host echo, a nested copy of the same result)
+  renders once in the content pane; the related-data pane keeps its labelled
+  rows. The related-data pane folds by
   default (its body capped at ~200px, with an 展开 / 收起 toggle in the pane
   head that expands it downward and collapses it again), and the two pane
   titles (atom content / related data) stay pinned at the top of their panes
@@ -1145,13 +1195,11 @@ width inside the action bar.
 - **Max sync time**: how long the console keeps consuming the event stream —
   `8 hours` by default (`1` / `4` / `8` / `12` / `24 hours`, or `No limit`).
   When it runs out the stream is closed and no new event is accepted; the header
-  marker turns from `synced` to `paused`. Clicking that marker, or restarting
-  the local service from its card, reloads the current snapshot and restarts
-  the clock. While paused, the service card's uptime stops counting too (it
-  continues from the frozen reading on resume and recounts after a restart).
-  Changing the value applies at once — the timer is re-armed for the
-  time left under the new cap — and if the console is paused while the new cap
-  still has time left (or is `No limit`) it resumes on its own.
+  marker turns from `synced` to a read-only `paused`. The spent window is
+  terminal for this page: changing the value (raising it, or to `No limit`)
+  does not reopen the stream. Only reloading the page or restarting the local
+  service from its card starts a new window and restarts the clock. While
+  paused, the service card's uptime stops counting too.
 
 **Layout**
 
@@ -1290,7 +1338,7 @@ Durations use a stepped unit rule that picks the smallest honest unit: under 10s
 
 The trajectory header carries a **legend**: four dots on the left key the status markers to `complete/running/waiting/failed`, and a `duration` set on the right keys each colour to its interval (`<10s / <1m / <10m / ≥10m`), matching the badges on the rows exactly.
 
-Matching `PreToolUse` and `PostToolUse` or `PostToolUseFailure` events with the same `toolUseId` become one tool step. Expand a row to inspect paired input and output. A closed pair's start→result span is shown as the paired duration (`PAIR`) on the row and in the hover card; unpaired events have no span and are excluded from every total.
+Matching `PreToolUse` and `PostToolUse` or `PostToolUseFailure` events with the same `toolUseId` become one tool step. Expand a row to inspect paired input and output. A closed pair's start→result span is shown as the paired duration (`PAIR`) inline on the row; unpaired events have no span and are excluded from every total.
 
 Next to the paired duration sits the **pair-link marker**: a chain icon and a label such as `#027` that names the other half's LOG row. The two halves cross-reference each other (`#027` shows `#029`, `#029` shows `#027`); the hover card's `PAIR` line gives both rows together with the pair's turn. The `#` numbers are the exact LOG row labels for the current event window, so a shorter replay prefix shifts them. Hovering the marker reports the pair's order in the turn, both rows and the jump target — the direct answer to "which rows belong together". Identity and jumps always come from the event ids, and an invisible stable grouping key de-duplicates the trajectory markers. One tool event projects into several atoms, so to avoid repeating the label across a whole turn the trajectory draws one marker per pair, on the aggregated tool step (`tool.call`); the other atoms keep their paired duration and still report both rows on hover. Clicking the marker locates the other half (start ↔ result) and centres the matching row in the LOG and the trajectory together; selecting one half outlines the other in violet in both views.
 
@@ -1694,6 +1742,7 @@ only effective display state.
 | `ASTROX_PERF_HUD` | `true` / `false` | Performance panel on, `false` unless changed |
 | `ASTROX_TASK_COMPLETION_CHIME` | `true` / `false` | Task-completion chime on, `true` unless changed |
 | `ASTROX_CHIME_STYLE` | `bright` / `soft` / `pulse` | Chime timbre (bright/soft/pulse), `bright` unless changed |
+| `ASTROX_PAYLOAD_VIEW` | `agent` / `preview` / `code` | AGENT RECORD canvas view's reading, `agent` unless changed |
 
 Legacy `astro-theme`, `astro-platform`, and `astro:perf-hud` values are removed
 after the corresponding new key is written: the first two migrate automatically;
