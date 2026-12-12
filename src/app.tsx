@@ -8532,15 +8532,15 @@ export default function App() {
                 >
                   <ToggleGroupItem aria-label="Agent data view" value="agent">
                     <Bot data-icon="inline-start" />
-                    Agent
+                    <span className="prompt-input__mode-label">Agent</span>
                   </ToggleGroupItem>
                   <ToggleGroupItem aria-label="Preview as markdown" value="preview">
                     <Eye data-icon="inline-start" />
-                    Preview
+                    <span className="prompt-input__mode-label">Preview</span>
                   </ToggleGroupItem>
                   <ToggleGroupItem aria-label="View raw code" value="code">
                     <Code2 data-icon="inline-start" />
-                    Code
+                    <span className="prompt-input__mode-label">Code</span>
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>

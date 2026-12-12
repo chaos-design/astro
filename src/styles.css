@@ -5768,6 +5768,16 @@ pre,
   align-self: center;
 }
 
+/* The label is an explicit flex item, not an anonymous text node, so its box
+   is a tight em (line-height 1) pinned to the button's mid-line — the same
+   centre the 14px icon sits on. Both icon and word therefore share one
+   vertical centre instead of the word drifting on an inherited loose
+   line-height. */
+.prompt-input__mode [data-slot="toggle-group-item"] .prompt-input__mode-label {
+  line-height: 1;
+  align-self: center;
+}
+
 .prompt-input__mode [data-slot="toggle-group-item"]:hover {
   color: var(--text);
   background: var(--panel-hover);
