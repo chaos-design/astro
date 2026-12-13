@@ -159,7 +159,15 @@ function stableHash(value: string) {
 function normalizeSource(value: unknown, fallback = "generic") {
   const source = String(value || fallback).trim().toLowerCase();
   if (source.includes("claude")) return "claude";
-  if (source.includes("chatgpt") || source.includes("openai")) return "chatgpt";
+  // "codex" is the pre-rename Codex spelling; keep it mapping to the ChatGPT
+  // platform so traces recorded before the rename still resolve.
+  if (
+    source.includes("codex") ||
+    source.includes("chatgpt") ||
+    source.includes("openai")
+  ) {
+    return "chatgpt";
+  }
   if (source.includes("deepseek") || source === "dsh") return "deepseek";
   if (source.includes("workbuddy") || source.includes("codebuddy")) {
     return "workbuddy";

@@ -126,7 +126,9 @@ function normalizeSource(value) {
   if (source.includes("claude")) {
     return "claude";
   }
-  if (source.includes("chatgpt") || source.includes("openai")) {
+  // "codex" is the pre-rename Codex spelling; keep it mapping to the ChatGPT
+  // source so traces recorded before the rename still resolve.
+  if (source.includes("codex") || source.includes("chatgpt") || source.includes("openai")) {
     return "chatgpt";
   }
   if (source.includes("deepseek") || source === "dsh") {

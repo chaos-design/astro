@@ -1091,6 +1091,26 @@ test("keeps identical native session IDs separate across sources", () => {
   assert.notEqual(sessions[0].key, sessions[1].key);
 });
 
+test("resolves the pre-rename Codex source to the ChatGPT platform", () => {
+  // Traces recorded before the Codex -> ChatGPT rename still carry
+  // `source: "codex"`. The read path re-normalizes every event, so that
+  // legacy spelling must keep mapping to the chatgpt platform instead of
+  // falling through to the generic bucket (which would strand the run in
+  // "Others" and drop its platform icon / waiting-signal config).
+  const legacy = buildSessions([
+    {
+      id: "legacy-codex",
+      capturedAt: "2026-09-07T00:00:00.000Z",
+      source: "codex",
+      sessionId: "codex-1",
+      workspaceId: "workspace",
+      eventName: "SessionStart",
+      payload: {},
+    },
+  ]);
+  assert.equal(legacy[0].source, "chatgpt");
+});
+
 test("searches nested payload content and returns an atomic event match", () => {
   const events = createDemoEvents(2_000_000_000_000);
   const results = searchTraceEvents(events, "changedLines");
