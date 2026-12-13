@@ -105,9 +105,12 @@
     （`src/lib/embedded-image.ts`）内联渲染：原始 blob 换成短标签，去重后的源
     追加为 Markdown 图片行，进入每个 Agent 步骤正文与 Preview 内容窗格。
     两种形态都识别：带 `data:image/<mime>;base64,` 前缀的内联 URL，以及录制器
-    把正文存成裸 `base64` 字段、MIME 单独放在 `mimeType` 的记录
-    （ZCode `toolResponse`：`type:"image"` + `base64` + `mimeType`）——后者没有
-    前缀，只靠前缀搜索会漏掉，把 17 万字符的 base64 打成 JSON 文本墙；
+    把正文存成裸字段（`base64` / `data` / `b64_json` / `uri` …）、MIME 单独放在
+    `mimeType` / `mime` / `media_type` 的记录（ZCode `toolResponse` 两种形态：
+    `type:"image"` + `base64`/`content[].data` + `mimeType`；OpenCode `uri` + `mime`；
+    WorkBuddy `image_url.url`），无前缀时按图片魔数推断 MIME——只靠前缀搜索会漏掉，
+    把 17 万字符的 base64 打成 JSON 文本墙。同一遍历收集两种形态并按源去重，
+    不再为找图片对整个载荷做 `JSON.stringify` + 正则扫描；
     Code 窗格保留未改动的原始载荷，组件里不得再长第二个 data-URL 渲染器；这些图片（含工具字段、数组条目和相关字段里的直接 `<img>`）统一经 `src/components/image-zoom.tsx` 放大：Markdown 图片在 `MarkdownView` 上做点击委托，直接图片用 `ZoomableImage`，遮罩保持纯色不加背景模糊；
     标题按 em 缩放
     （h2 带下划线），行内代码 0.92em 不撑行高，表格塌陷边框 + 表头底色 +

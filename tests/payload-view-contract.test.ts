@@ -1119,7 +1119,7 @@ test("Preview and Code locate the inspected atom and embedded images are preview
   // Embedded image resources are rendered through the shared helper, which
   // rewrites the display source and appends Markdown image lines.
   assert.match(surface, /markdownWithEmbeddedImages\(textSource, payload\)/);
-  assert.match(embeddedImage, /!\[内嵌图片 \$\{index \+ 1\}\]\(\$\{source\}\)/);
+  assert.match(embeddedImage, /!\[内嵌图片 \$\{index \+ 1\}\]\(\$\{entry\.source\}\)/);
   assert.match(stylesForOverlay, /\.payload-surface__field-image \{/);
   assert.match(stylesForOverlay, /\.preview-mac-frame \.markdown-preview img \{/);
 });

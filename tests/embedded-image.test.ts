@@ -59,3 +59,45 @@ test("ignores non-image records with a bare base64 field", () => {
   assert.deepEqual(findRecordImages({ mimeType: "text/plain", base64: "YQ==" }), []);
   assert.deepEqual(findRecordImages({ type: "image", base64: "", mimeType: "image/png" }), []);
 });
+
+test("finds a nested content[] image record with a bare data field", () => {
+  const body = "/9j/4AAQSkZJRgABAQAAAQABAAD";
+  const record = {
+    toolResponse: {
+      content: [{ type: "image", data: body, mimeType: "image/jpeg" }],
+    },
+  };
+  assert.deepEqual(findRecordImages(record), [
+    `data:image/jpeg;base64,${body}`,
+  ]);
+});
+
+test("finds prefixed image URLs nested in a JSON string and in image_url.url", () => {
+  const record = {
+    type: "image_url",
+    image_url: { url: PNG },
+  };
+  assert.deepEqual(findRecordImages(record), [PNG]);
+  assert.deepEqual(findRecordImages(JSON.stringify(record)), [PNG]);
+});
+
+test("finds OpenCode uri+mime records and records with a mime key", () => {
+  const uri = PNG;
+  assert.deepEqual(
+    findRecordImages({ type: "image", mime: "image/png", uri, name: "shot.png" }),
+    [PNG],
+  );
+  const webp = "UklGRiQAAABXRUJQVlA4IBYAAAAwAQCdASoBAAE=";
+  assert.deepEqual(
+    findRecordImages({ type: "image", mime: "image/webp", data: webp }),
+    [`data:image/webp;base64,${webp}`],
+  );
+});
+
+test("infers a bare image body's MIME from its leading bytes", () => {
+  assert.deepEqual(findRecordImages("YQ=="), []);
+  const png = "iVBORw0KGgoAAAANSUhEUgAA" + "A".repeat(130);
+  const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD" + "A".repeat(130);
+  assert.deepEqual(findRecordImages(png), [`data:image/png;base64,${png}`]);
+  assert.deepEqual(findRecordImages(jpeg), [`data:image/jpeg;base64,${jpeg}`]);
+});

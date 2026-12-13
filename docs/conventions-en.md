@@ -138,11 +138,16 @@
     become a short label and the distinct sources append as Markdown image
     lines in every Agent step body and the Preview content pane. Both shapes
     are recognized: a `data:image/<mime>;base64,` URL, and the recorder's
-    bare-`base64` record whose MIME lives in a sibling `mimeType` field
-    (ZCode `toolResponse`: `type:"image"` + `base64` + `mimeType`) — the latter
-    has no prefix, so prefix-only matching misses it and fences 170k encoded
-    characters as a JSON text wall. The Code pane keeps the untouched raw
-    payload, and no second image renderer may grow in a component. All such images (including direct `<img>` in tool
+    bare-body record whose body sits in a `base64` / `data` / `b64_json` / `uri`
+    field with the MIME in a sibling `mimeType` / `mime` / `media_type` field
+    (ZCode `toolResponse`: `type:"image"` + `base64` or `content[].data`;
+    OpenCode `uri` + `mime`; WorkBuddy `image_url.url`), with the image magic
+    bytes inferring the MIME when no sibling names it — the bare shape has no
+    prefix, so prefix-only matching misses it and fences 170k encoded
+    characters as a JSON text wall. One traversal collects both shapes and
+    dedupes by source; no `JSON.stringify` + regex scan of the whole payload
+    just to find an image. The Code pane keeps the untouched raw payload, and
+    no second image renderer may grow in a component. All such images (including direct `<img>` in tool
     fields, array items and related fields) open through the one zoom layer
     (`src/components/image-zoom.tsx`): Markdown images via click delegation on
     `MarkdownView`, direct images via `ZoomableImage`, with a flat scrim so a
