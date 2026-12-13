@@ -3513,6 +3513,12 @@ pre,
   color: var(--text);
   font-size: 11px;
   line-height: 1.35;
+  /* A prompt often embeds one unbreakable token — a workspace path, an id,
+   * a `#0171-…-b_` marker. Without this the token runs wider than the narrow
+   * card and `overflow:hidden` cuts it mid-glyph with no ellipsis: the tail
+   * that carries the meaning ("; push", the id) silently disappears. Breaking
+   * anywhere keeps the text inside the box so the line clamp can ellipsize. */
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }

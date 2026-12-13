@@ -100,10 +100,14 @@
     `list-style`，而 flex 列布局会把 `li` 块化掉 `list-item`——任一都会让
     圆点/编号静默消失；GFM 任务清单用复选框替换 marker，并渲染为主题色任务
     **行**（`.md-tasklist` / `.md-taskrow` 卡片，不用 `<li>` 包裹）：复选框是
-    primary 色描边方块，勾选项把 primary 混进卡片底色；载荷里的 data-URL 图片
+    primary 色描边方块，勾选项把 primary 混进卡片底色；    载荷里的图片
     （工具结果、相关字段）经唯一入口 `markdownWithEmbeddedImages`
     （`src/lib/embedded-image.ts`）内联渲染：原始 blob 换成短标签，去重后的源
-    追加为 Markdown 图片行，进入每个 Agent 步骤正文与 Preview 内容窗格；
+    追加为 Markdown 图片行，进入每个 Agent 步骤正文与 Preview 内容窗格。
+    两种形态都识别：带 `data:image/<mime>;base64,` 前缀的内联 URL，以及录制器
+    把正文存成裸 `base64` 字段、MIME 单独放在 `mimeType` 的记录
+    （ZCode `toolResponse`：`type:"image"` + `base64` + `mimeType`）——后者没有
+    前缀，只靠前缀搜索会漏掉，把 17 万字符的 base64 打成 JSON 文本墙；
     Code 窗格保留未改动的原始载荷，组件里不得再长第二个 data-URL 渲染器；这些图片（含工具字段、数组条目和相关字段里的直接 `<img>`）统一经 `src/components/image-zoom.tsx` 放大：Markdown 图片在 `MarkdownView` 上做点击委托，直接图片用 `ZoomableImage`，遮罩保持纯色不加背景模糊；
     标题按 em 缩放
     （h2 带下划线），行内代码 0.92em 不撑行高，表格塌陷边框 + 表头底色 +

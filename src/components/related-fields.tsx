@@ -8,7 +8,11 @@ import {
   RELATED_VALUE_MAX_CHARS,
   type RelatedField,
 } from "@/lib/payload-preview";
-import { findDataImages, replaceDataImages } from "@/lib/embedded-image";
+import {
+  findDataImages,
+  findRecordImages,
+  replaceDataImages,
+} from "@/lib/embedded-image";
 
 /** A scalar-array value longer than this folds behind a 展开 control. */
 const LIST_COLLAPSE_AT = 5;
@@ -70,10 +74,17 @@ export function RelatedValue({ value }: { value: string }) {
   // keep the surrounding JSON readable instead of printing thousands of
   // characters of encoded data.
   const images = findDataImages(value);
-  if (images.length) {
+  // A recorder image record keeps `base64` as a bare field beside `mimeType`,
+  // with no `data:` prefix for the first search to see.
+  const recorded = findRecordImages(value);
+  const allImages = [
+    ...images,
+    ...recorded.filter((src) => !images.includes(src)),
+  ];
+  if (allImages.length) {
     return (
       <span className="payload-surface__field-images">
-        {images.map((src, index) => (
+        {allImages.map((src, index) => (
           <ZoomableImage
             alt={`内嵌图片 ${index + 1}`}
             className="payload-surface__field-image"
@@ -83,7 +94,7 @@ export function RelatedValue({ value }: { value: string }) {
           />
         ))}
         <span className="payload-surface__field-image-note">
-          {images.length} 张内嵌图片
+          {allImages.length} 张内嵌图片
         </span>
         <button
           aria-expanded={expanded}

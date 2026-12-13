@@ -132,13 +132,17 @@
     swap their marker for the checkbox and render as themed task **rows**
     (`.md-tasklist` / `.md-taskrow` cards, never a `<li>` wrap): the
     checkbox is a primary-tinted bordered square and the checked row mixes
-    primary into the card. Data-URL images in a payload (tool responses,
+    primary into the card.     Images in a payload (tool responses,
     related fields) render inline through the one helper
     `markdownWithEmbeddedImages` (`src/lib/embedded-image.ts`): raw blobs
     become a short label and the distinct sources append as Markdown image
-    lines in every Agent step body and the Preview content pane; the Code
-    pane keeps the untouched raw payload, and no second data-URL renderer
-    may grow in a component. All such images (including direct `<img>` in tool
+    lines in every Agent step body and the Preview content pane. Both shapes
+    are recognized: a `data:image/<mime>;base64,` URL, and the recorder's
+    bare-`base64` record whose MIME lives in a sibling `mimeType` field
+    (ZCode `toolResponse`: `type:"image"` + `base64` + `mimeType`) — the latter
+    has no prefix, so prefix-only matching misses it and fences 170k encoded
+    characters as a JSON text wall. The Code pane keeps the untouched raw
+    payload, and no second image renderer may grow in a component. All such images (including direct `<img>` in tool
     fields, array items and related fields) open through the one zoom layer
     (`src/components/image-zoom.tsx`): Markdown images via click delegation on
     `MarkdownView`, direct images via `ZoomableImage`, with a flat scrim so a
