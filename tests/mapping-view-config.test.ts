@@ -32,6 +32,25 @@ test("App wires the fourth view, overlay and workspace takeover", () => {
   assert.match(app, /is-mapping-view/);
 });
 
+test("mapping view degrades silently when the backend serves HTML (older service)", () => {
+  // An older local service has no /api/mapping-rules route; its SPA static
+  // fallback answers with text/html. The view must not surface a red error
+  // in that case — it degrades to the built-in table. Save/preview instead
+  // name the upgrade path explicitly.
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  const loadMatch = view.match(/const load = useCallback\(\s*async \(\) => \{[\s\S]*?\n  \}, \[apiBase, joinApi, onNotice\]\);/);
+  assert.ok(loadMatch, "load() not found");
+  assert.match(loadMatch[0], /content-type/, "load() must probe the response content-type");
+  assert.match(loadMatch[0], /setPayload\(null\);[\s\S]*?return;/, "non-JSON answer must degrade silently (no notice)");
+  // save/preview must give an explicit, actionable message instead of a raw
+  // JSON.parse of HTML ("Unexpected token <").
+  assert.match(view, /尚未支持原子化规则（请升级到 0\.0\.11 及以上）/);
+  assert.match(view, /尚未支持原子化规则试算（请升级到 0\.0\.11 及以上）/);
+});
+
 test("effective projection overlay does not touch run-state sources", () => {
   const platforms = readFileSync(
     path.resolve(process.cwd(), "src/config/atom-platforms.ts"),

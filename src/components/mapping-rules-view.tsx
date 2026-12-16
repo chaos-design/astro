@@ -114,20 +114,27 @@ const MappingRulesView = memo(function MappingRulesView({
     setLoading(true);
     try {
       const response = await fetch(joinApi(apiBase, "/api/mapping-rules"));
+      // An older service (or the SPA's static fallback for an unknown route)
+      // answers this with HTML, not JSON. That is the "mapping backend not
+      // deployed yet" state, not an error: degrade to the built-in table
+      // silently so a new page never flashes a red notice against an older
+      // local service. Only a real JSON error (4xx/5xx from the new service)
+      // or a network failure surfaces a notice.
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        setPayload(null);
+        return;
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = (await response.json()) as MappingRulesPayload;
       setPayload(data);
       const local = data.layers?.find((l) => l.layer === "local" && l.present);
       if (local) {
-        const full = await fetch(joinApi(apiBase, "/api/mapping-rules"));
-        if (full.ok) {
-          const all = (await full.json()) as MappingRulesPayload;
-          const localDoc: RuleDocument = {
-            version: 1,
-            rules: all.rules.filter((r) => r.layer === "local"),
-          };
-          setDocText(JSON.stringify(localDoc, null, 2));
-        }
+        const localDoc: RuleDocument = {
+          version: 1,
+          rules: (data.rules || []).filter((r) => r.layer === "local"),
+        };
+        setDocText(JSON.stringify(localDoc, null, 2));
       }
     } catch (error) {
       onNotice(`加载原子化规则失败：${(error as Error).message}`, "error");
@@ -200,6 +207,11 @@ const MappingRulesView = memo(function MappingRulesView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(doc),
       });
+      if (!(response.headers.get("content-type") || "").includes("application/json")) {
+        throw new Error(
+          "当前服务尚未支持原子化规则（请升级到 0.0.11 及以上），本次未保存",
+        );
+      }
       const result = await response.json();
       if (!response.ok) {
         setDiagnostics(result.diagnostics || []);
@@ -237,6 +249,9 @@ const MappingRulesView = memo(function MappingRulesView({
           rules: doc,
         }),
       });
+      if (!(response.headers.get("content-type") || "").includes("application/json")) {
+        throw new Error("当前服务尚未支持原子化规则试算（请升级到 0.0.11 及以上）");
+      }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
       setPreviewResult(result);
