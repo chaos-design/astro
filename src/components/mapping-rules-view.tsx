@@ -110,6 +110,10 @@ const MappingRulesView = memo(function MappingRulesView({
   const [previewPayload, setPreviewPayload] = useState<string>('{\n  "status": "failed"\n}');
   const [previewResult, setPreviewResult] = useState<Record<string, unknown> | null>(null);
 
+  const isNetwork = (error: unknown) =>
+    error instanceof TypeError ||
+    (error instanceof Error && error.message.includes("Failed to fetch"));
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -118,8 +122,7 @@ const MappingRulesView = memo(function MappingRulesView({
       // answers this with HTML, not JSON. That is the "mapping backend not
       // deployed yet" state, not an error: degrade to the built-in table
       // silently so a new page never flashes a red notice against an older
-      // local service. Only a real JSON error (4xx/5xx from the new service)
-      // or a network failure surfaces a notice.
+      // local service.
       const contentType = response.headers.get("content-type") || "";
       if (!contentType.includes("application/json")) {
         setPayload(null);
@@ -137,7 +140,19 @@ const MappingRulesView = memo(function MappingRulesView({
         setDocText(JSON.stringify(localDoc, null, 2));
       }
     } catch (error) {
-      onNotice(`加载原子化规则失败：${(error as Error).message}`, "error");
+      // A `TypeError` from fetch is a network/CORS failure: the page is
+      // deployed on a different origin (GitHub Pages/Vercel) and the local
+      // service is older than the mapping backend (no route, so the SPA
+      // fallback answers without CORS headers) or simply not running. The
+      // mapping view is an enhancement, not a hard dependency — degrade to
+      // the built-in table silently so opening the page never flashes a red
+      // notice (the view may be the persisted default). Only a real JSON
+      // error from the new backend (4xx/5xx) is surfaced.
+      if (isNetwork(error)) {
+        setPayload(null);
+      } else {
+        onNotice(`加载原子化规则失败：${(error as Error).message}`, "error");
+      }
     } finally {
       setLoading(false);
     }
@@ -220,7 +235,14 @@ const MappingRulesView = memo(function MappingRulesView({
       onNotice("规则已保存到本地文件", "info");
       await load();
     } catch (error) {
-      onNotice(`保存失败：${(error as Error).message}`, "error");
+      if (isNetwork(error)) {
+        onNotice(
+          "无法连接本地服务（页面部署在其它域，或服务未启动 / 未升级），本次未保存",
+          "error",
+        );
+      } else {
+        onNotice(`保存失败：${(error as Error).message}`, "error");
+      }
     } finally {
       setSaving(false);
     }
@@ -256,7 +278,14 @@ const MappingRulesView = memo(function MappingRulesView({
       if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
       setPreviewResult(result);
     } catch (error) {
-      onNotice(`试算失败：${(error as Error).message}`, "error");
+      if (isNetwork(error)) {
+        onNotice(
+          "无法连接本地服务（页面部署在其它域，或服务未启动 / 未升级），无法试算",
+          "error",
+        );
+      } else {
+        onNotice(`试算失败：${(error as Error).message}`, "error");
+      }
     }
   }, [validateText, docText, previewEventName, previewPayload, source, joinApi, apiBase, onNotice]);
 
