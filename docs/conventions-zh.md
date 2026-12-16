@@ -403,7 +403,10 @@
     给出开始→结果的时长，不成对的事件一律不计入；轮次的 `totalPairDuration` 按
     唯一 pair 求和（一个工具调用会投影成多个原子，两半也带同一跨度，不能按原子
     累加）；LOG 行、轨迹数据层（`pairDuration` / `totalPairDuration`）、Agent
-    步骤自身的 `durationMs` 与悬停区块卡片都从这一处取值；
+    步骤自身的 `durationMs` 与悬停区块卡片都从这一处取值；徽标不得预支未来
+    节点——`isPairLinkInWindow` 在另一半的 LOG 行号进入当前展示窗口
+    （`displayedEvents.length`）前同时扣住跨度与关联标记，`buildLogEntries`
+    的第三参就是该窗口计数；
   - 成对关联标记的身份同样只在 `src/lib/trace-model.ts`（`buildPairLinks`，
     复用同一份 `createFlowEntries` 配对）：两半互指对方 ID，标记文字是
     `T<轮次>·#<另一半的 LOG 行号>`（轮次取起始事件的 `buildTraceTurnIndex` 结果，
@@ -808,7 +811,18 @@ ASTRO_HOME=/tmp/astro-check ASTRO_PORT=4401 node server/server.mjs
 - 至少覆盖三种数据：窗口内的已完成消息、窗口外的旧消息、正在执行的消息；再验证
   一次 `POST /api/events` 触发新 Prompt 后的自动定位。
 
-## 13. 常见错误
+## 13. 原子化映射规则
+
+规则引擎、内置事件→原子表、解析算法各只有一处定义：`shared/mapping-rules.cjs`（TS 门面 `shared/mapping-rules.ts` 只加类型）；`atom-platforms.ts` 的内置表来自引擎导出，禁止第二张手写表。第四画布视图 `mapping` 由 `activeViewOptions` 末项驱动，AGENT RECORD 首位不变。
+
+- 规则只叠加画布原子落点：`getAtomIdForEvent` 的 `effectiveAtomMap` 是唯一点；异常分类、waiting、N LIVE、同步超时都不读规则。
+- 谓词词表封闭（`eq`/`in`/`exists`/`gt`），整份文档校验失败即拒绝，解析无时钟依赖。
+- L1 的单一写者是服务 `POST /api/mapping-rules`；L2 只服务侧拉取，allowlist + TLS + 512 KiB + 10 s，默认关闭。
+- 新增规则行为须补差分门禁：无规则文件时逐位等于 `defaultEventAtomMap`。
+
+完整契约见 [原子化映射规则](mapping-rules-zh.md)。
+
+## 14. 常见错误
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |

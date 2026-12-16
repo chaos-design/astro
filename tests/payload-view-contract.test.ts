@@ -425,7 +425,12 @@ test("the payload view resolves every row from the one document", () => {
 test("the overlay rail is the run's message chain built from the LOG's own entries", () => {
   // The LOG entries come from the app's single projection; the row vocabulary
   // is folded onto the rail by the one `buildPayloadAtoms` in the document.
-  assert.match(app, /buildLogEntries\(activeEvents, platformId\)/);
+  // The rail passes the displayed window count so a START row never pre-spends
+  // the future partner's row number/duration before that node is on screen.
+  assert.match(
+    app,
+    /buildLogEntries\(activeEvents, platformId, displayedEvents\.length\)/,
+  );
   // One data standard with the LOG list: the same builder yields the row
   // number, turn, pair duration and pair link the LOG row prints.
   assert.match(railBinding, /sequence: formatLogSequence\(index \+ 1\)/);

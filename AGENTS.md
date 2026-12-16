@@ -92,15 +92,28 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   — pi's `model`/`provider` keys, deepseek's model source object, opencode's
   step notification, zcode's session-start model — into one display string;
   the UI shows the tag only when a run reports a model.
+  The atomic mapping-rule engine, the builtin event→atom table and the rule
+  resolution algorithm live only in `shared/mapping-rules.cjs`; the browser uses
+  the typed facade `shared/mapping-rules.ts` and the service/hooks require the
+  CJS file directly, so one interpreter serves all three. The canvas imports
+  the builtin table from the engine (no second hand-written map), and the fourth
+  view `mapping` is the last `activeViewOptions` entry with AGENT RECORD first.
+  Rules only overlay `getAtomIdForEvent`'s atom landing; they never touch run
+  state, exception classification, waiting, N LIVE or the sync timeout.
   Paired-event duration (the start→result span of a closed pair, e.g.
   `PreToolUse` → `PostToolUse`/`PostToolUseFailure`) lives only in
   `src/lib/trace-model.ts` (`buildPairArtifacts`, one `createFlowEntries` pass
   producing both the span map and the pair links; `buildPairDurations` /
   `buildPairLinks` delegate to it); unpaired events are never counted, and a
   turn's `totalPairDuration` counts each closed pair once even though both
-  halves and every projected atom carry the same span. The LOG row, the
-  trajectory data layer (`pairDuration` / `totalPairDuration`), the Agent
-  step's own duration, and the hover block card all read from this one source.
+  halves and every projected atom carry the same span. A row never pre-spends a
+  future node: `isPairLinkInWindow` (same module) withholds both the span and
+  the partner marker until the partner's 1-based LOG row is inside the displayed
+  window; `buildLogEntries(events, platformId, visibleEventCount)` applies it
+  from the payload rail and the right LOG column (`displayedEvents.length`).
+  The LOG row, the trajectory data layer (`pairDuration` / `totalPairDuration`),
+  the Agent step's own duration, and the hover block card all read from this
+  one source.
   AGENT RECORD is the canvas's first view (`ActiveView`, the first item of
   `.canvas-view-switch` and of `activeViewOptions`, which also drives Settings),
   not a left-column pane and not a dialog: while it is on screen the workspace

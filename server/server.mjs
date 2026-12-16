@@ -33,6 +33,14 @@ import {
 } from "./retention.mjs";
 import { writeTraceDirectory } from "./runtime-settings.mjs";
 import {
+  assembleLayers,
+  fetchRemoteLayer,
+  mappingRulesEngine,
+  readLocalLayer,
+  resolveRulesFile,
+  writeLocalLayer,
+} from "./mapping-rules.mjs";
+import {
   InteractionStoreError,
   buildInteractionNotification,
   createInteractionStore,
@@ -1164,6 +1172,133 @@ async function handleRequest(request, response) {
       return;
     }
     restartInPlace(response, { dataRoot: result.dataRoot });
+    return;
+  }
+
+  // Atomic mapping rules (#40). No SSE: this is a page the reader opens and
+  // refreshes, not per-second telemetry. L1 is read/written here as the single
+  // writer; L2 is fetched server-side only (no CORS/SSRF surface in the page).
+  if (requestUrl.pathname.startsWith("/api/mapping-rules")) {
+    const rulesFile = resolveRulesFile(
+      runtimeConfig.environment,
+      resolveAstroHome(runtimeConfig.environment),
+    );
+
+    // GET /api/mapping-rules — assembled layers + effective projection table.
+    if (request.method === "GET" && requestUrl.pathname === "/api/mapping-rules") {
+      try {
+        const localLayer = readLocalLayer(rulesFile);
+        const remoteLayer = await fetchRemoteLayer(
+          runtimeConfig.config,
+          runtimeConfig.environment,
+        );
+        const assembled = assembleLayers({ localLayer, remoteLayer });
+        sendJson(response, 200, {
+          generatedAt: new Date().toISOString(),
+          ...assembled,
+        });
+      } catch (error) {
+        sendJson(response, 500, { error: `读取映射规则失败：${error.message}` });
+      }
+      return;
+    }
+
+    // GET /api/mapping-rules/remote — remote layer source only.
+    if (
+      request.method === "GET" &&
+      requestUrl.pathname === "/api/mapping-rules/remote"
+    ) {
+      try {
+        const remoteLayer = await fetchRemoteLayer(
+          runtimeConfig.config,
+          runtimeConfig.environment,
+        );
+        if (!remoteLayer.ok) {
+          sendJson(response, 200, {
+            configured: true,
+            status: "error",
+            error: remoteLayer.error,
+            diagnostics: remoteLayer.diagnostics || [],
+          });
+          return;
+        }
+        if (!remoteLayer.present) {
+          sendJson(response, 404, {
+            configured: false,
+            status: remoteLayer.status || "not-configured",
+            reason: remoteLayer.reason || "远程规则未配置",
+          });
+          return;
+        }
+        sendJson(response, 200, {
+          configured: true,
+          status: "loaded",
+          source: remoteLayer.source,
+          ruleCount: remoteLayer.rules.length,
+          doc: remoteLayer.doc,
+        });
+      } catch (error) {
+        sendJson(response, 500, { error: `读取远程规则失败：${error.message}` });
+      }
+      return;
+    }
+
+    // POST /api/mapping-rules/preview — dry-run, never writes a file.
+    if (
+      request.method === "POST" &&
+      requestUrl.pathname === "/api/mapping-rules/preview"
+    ) {
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        sendJson(response, 400, { error: error.message || "请求体不是合法 JSON" });
+        return;
+      }
+      if (!body || typeof body !== "object") {
+        sendJson(response, 400, { error: "请求体必须是对象" });
+        return;
+      }
+      const validation = mappingRulesEngine.validateMappingRules(
+        body.rules || { version: 1, rules: [] },
+      );
+      if (!validation.ok) {
+        sendJson(response, 400, { error: "规则文档校验失败", diagnostics: validation.diagnostics });
+        return;
+      }
+      const ruleSet = (body.rules.rules || []).map((rule) => ({ ...rule, layer: body.rules.sourceLayer || "local" }));
+      const preview = mappingRulesEngine.previewEvent(
+        body.event,
+        ruleSet,
+        body.platform,
+      );
+      sendJson(response, 200, preview);
+      return;
+    }
+
+    // POST /api/mapping-rules — write L1 (single writer).
+    if (request.method === "POST" && requestUrl.pathname === "/api/mapping-rules") {
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        sendJson(response, 400, { error: error.message || "请求体不是合法 JSON" });
+        return;
+      }
+      const doc = body?.doc ?? body;
+      const result = writeLocalLayer(rulesFile, doc);
+      if (!result.ok) {
+        sendJson(response, 400, {
+          error: result.error,
+          diagnostics: result.diagnostics || [],
+        });
+        return;
+      }
+      sendJson(response, 200, { ok: true, source: result.source });
+      return;
+    }
+
+    sendJson(response, 404, { error: "Not found" });
     return;
   }
 

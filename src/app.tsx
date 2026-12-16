@@ -20,6 +20,7 @@ import {
   FileInput,
   Focus,
   Folder,
+  Grid2X2,
   History,
   ListTree,
   LocateFixed,
@@ -84,6 +85,7 @@ import { MarkdownView } from "./components/markdown-view";
 import { MessageStepper } from "./components/message-stepper";
 import { RepositoryLink } from "./components/repo-link";
 import { RuntimeCanvas } from "./components/runtime-canvas";
+import { MappingRulesView } from "./components/mapping-rules-view";
 import { SettingsDialog } from "./components/settings-dialog";
 import { PlatformIcon } from "@/components/platform-icon";
 import { Badge } from "@/components/ui/badge";
@@ -185,6 +187,7 @@ import {
   atomPlatformOptions,
   getAtomIdForEvent,
   getAtomPlatformConfig,
+  setEffectiveEventAtomMap,
 } from "./config/atom-platforms";
 import {
   buildSessionPromptRuns,
@@ -192,6 +195,7 @@ import {
   buildHarnessFlow,
   buildPairDurations,
   buildPairLinks,
+  isPairLinkInWindow,
   createSessionProjection,
   eventMeta,
   formatDuration,
@@ -632,7 +636,11 @@ function getShortId(id: unknown) {
     : value;
 }
 
-function buildLogEntries(events: TraceEvent[], platformId: string) {
+function buildLogEntries(
+  events: TraceEvent[],
+  platformId: string,
+  visibleEventCount: number = events.length,
+) {
   const turnByEventId = buildTraceTurnIndex(events);
   // The paired duration map is the single place a LOG row learns how long a
   // closed pair took; unpaired events get `null` and show no badge.
@@ -642,16 +650,25 @@ function buildLogEntries(events: TraceEvent[], platformId: string) {
   // names the LOG separator above the row and `#<row>` names the partner's
   // LOG row — both come from the same indices this row is printed with.
   const pairLinks = buildPairLinks(events, turnByEventId);
-  return events.map((event, index) => ({
-    event,
-    index,
-    // The TYPE badge reads the primary atom's key/kind, the same atom data
-    // the trajectory badge and hover card use — never the event name.
-    atomType: eventAtomType(event, platformId),
-    pairDuration: pairDurations.get(event.id) ?? null,
-    pairLink: pairLinks.get(event.id) ?? null,
-    turn: turnByEventId.get(event.id) ?? 1,
-  }));
+  return events.map((event, index) => {
+    // Issue: a replay/delivery window can end before the result of a pair has
+    // been revealed. The pair artifacts are computed from the full event list,
+    // so without this gate a START row would pre-spend the future partner's row
+    // number and duration before that node exists on screen. Withhold BOTH
+    // badges until the partner is inside the displayed window.
+    const link = pairLinks.get(event.id) ?? null;
+    const inWindow = isPairLinkInWindow(link, visibleEventCount);
+    return {
+      event,
+      index,
+      // The TYPE badge reads the primary atom's key/kind, the same atom data
+      // the trajectory badge and hover card use — never the event name.
+      atomType: eventAtomType(event, platformId),
+      pairDuration: inWindow ? (pairDurations.get(event.id) ?? null) : null,
+      pairLink: inWindow ? link : null,
+      turn: turnByEventId.get(event.id) ?? 1,
+    };
+  });
 }
 
 /**
@@ -3060,6 +3077,7 @@ const AtomicLogRow = memo(function AtomicLogRow({
 const AtomicLog = memo(function AtomicLog({
   events,
   platformId,
+  visibleEventCount,
   runningEventId,
   selectedEventId,
   locateRequest,
@@ -3072,6 +3090,7 @@ const AtomicLog = memo(function AtomicLog({
 }: {
   events: TraceEvent[];
   platformId: string;
+  visibleEventCount: number;
   runningEventId: string;
   selectedEventId: string;
   locateRequest: number;
@@ -3133,8 +3152,8 @@ const AtomicLog = memo(function AtomicLog({
   // re-runs the (cached-haystack) filter, so a keystroke never pays for
   // rebuilding every turn separator.
   const entries = useMemo(
-    () => buildLogEntries(events, platformId),
-    [events, platformId],
+    () => buildLogEntries(events, platformId, visibleEventCount),
+    [events, platformId, visibleEventCount],
   );
   const visibleEntries = useMemo(() => {
     const needle = deferredQuery.trim().toLowerCase();
@@ -5274,6 +5293,15 @@ export default function App() {
   // playback bar are graph-view chrome, and keeping them would squeeze a tool
   // result into 700px. Both step aside while this view is on screen.
   const payloadView = activeView === "payload";
+  // Atomic mapping rules are a global page: they take over the workspace like
+  // the payload view, but do not depend on an open session.
+  const mappingView = activeView === "mapping";
+  const mappingNotice = useCallback(
+    (message: string, tone: "info" | "error" = "info") => {
+      pushNotice(tone, "原子化规则", message);
+    },
+    [pushNotice],
+  );
   // The trajectory view builds its turn model from every event and atom. That
   // is real work for a long run, so the view is mounted on first use instead
   // of on every session selection while the topology is what is on screen.
@@ -7376,7 +7404,7 @@ export default function App() {
         return event ? matchesEventQuery(event, needle) : false;
       },
       atoms: buildPayloadAtoms(
-        buildLogEntries(activeEvents, platformId),
+        buildLogEntries(activeEvents, platformId, displayedEvents.length),
         platformId,
         formatDate,
         formatClock,
@@ -7396,6 +7424,7 @@ export default function App() {
     inspectedQuestionEvent,
     executingLive,
     pendingEvent,
+    displayedEvents.length,
   ]);
 
   useEffect(() => {
@@ -8439,6 +8468,7 @@ export default function App() {
           !historyOpen && "is-left-collapsed",
           !consoleOpen && "is-right-collapsed",
           payloadView && "is-payload-view",
+          mappingView && "is-mapping-view",
         )}
         onTransitionEnd={(event) => {
           if (event.propertyName === "grid-template-columns") {
@@ -8484,6 +8514,7 @@ export default function App() {
           className={cn(
             "canvas-column relative grid min-h-0 min-w-0 grid-rows-[48px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
+            mappingView && "is-mapping-view",
           )}
         >
           <div className="canvas-toolbar flex min-w-0 items-center gap-2 border-b border-[var(--line)] px-2.5">
@@ -8631,6 +8662,14 @@ export default function App() {
                 >
                   <ListTree />
                 </IconAction>
+                <IconAction
+                  label="原子化规则视图"
+                  className={activeView === "mapping" ? "is-active" : ""}
+                  aria-pressed={activeView === "mapping"}
+                  onClick={() => setActiveView("mapping")}
+                >
+                  <Grid2X2 />
+                </IconAction>
               </div>
               <IconAction
                 label="原子与连线指南"
@@ -8768,9 +8807,30 @@ export default function App() {
                 />
               ) : null}
             </div>
+            <div
+              aria-hidden={activeView !== "mapping"}
+              className={cn(
+                "runtime-view-layer pointer-events-none invisible absolute inset-0 min-h-0 min-w-0",
+                activeView === "mapping" &&
+                  "is-active pointer-events-auto visible",
+              )}
+            >
+              {mappingView ? (
+                <MappingRulesView
+                  apiBase={apiBase}
+                  joinApi={joinApi}
+                  sources={agentOptions.map((option) => ({
+                    id: option.id,
+                    label: option.label,
+                  }))}
+                  onNotice={mappingNotice}
+                  onEffectiveMapChange={setEffectiveEventAtomMap}
+                />
+              ) : null}
+            </div>
           </div>
 
-          {!payloadView ? (
+          {!payloadView && !mappingView ? (
             <ReplayFooter
               events={activeEvents}
             cursor={replayCursor}
@@ -8800,6 +8860,7 @@ export default function App() {
               <AtomicLog
                 events={activeEvents}
                 platformId={platformId}
+                visibleEventCount={displayedEvents.length}
                 runningEventId={
                   executingLive && pendingEvent ? pendingEvent.id : ""
                 }

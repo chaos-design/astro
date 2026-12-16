@@ -8,7 +8,7 @@ import type { PlatformId } from "@/types/trace";
  * view now, so the 240px RUN HISTORY track keeps its full height and the
  * payload gets the width a tool result needs.
  */
-export type ActiveView = "topology" | "trajectory" | "payload";
+export type ActiveView = "topology" | "trajectory" | "payload" | "mapping";
 /**
  * The reading surface of AGENT RECORD: agent steps, a Markdown preview, or the
  * raw JSON. One presentation choice, held once in App and persisted; the
@@ -255,6 +255,9 @@ export const activeViewOptions: ReadonlyArray<{
   { id: "payload", label: "Agent 记录" },
   { id: "topology", label: "执行拓扑" },
   { id: "trajectory", label: "运行轨迹" },
+  // Fourth canvas view: atomic mapping rules. AGENT RECORD stays first; this
+  // list is the single source for both the toolbar switch and Settings.
+  { id: "mapping", label: "原子化规则" },
 ];
 
 export function isActiveView(
@@ -268,6 +271,7 @@ export const activeViewEyebrows: Readonly<Record<ActiveView, string>> = {
   topology: "EXECUTION TOPOLOGY",
   trajectory: "RUN TRAJECTORY",
   payload: "AGENT RECORD",
+  mapping: "ATOM MAPPING",
 };
 
 export const payloadViewModeOptions: ReadonlyArray<{

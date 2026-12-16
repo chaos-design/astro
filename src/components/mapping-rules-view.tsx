@@ -1,0 +1,609 @@
+import {
+  AlertTriangle,
+  Check,
+  CircleHelp,
+  Cloud,
+  FileJson,
+  Grid2X2,
+  Loader2,
+  RotateCcw,
+  Save,
+  Send,
+  Table2,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, memo } from "react";
+import {
+  ATOM_IDS,
+  CANONICAL_EVENT_NAMES,
+  PREDICATES,
+  type Diagnostic,
+  type MappingRule,
+  type RuleDocument,
+  type RuleLayer,
+  builtinCaptureRules,
+  builtinEventAtomMap,
+  previewEvent,
+  validateMappingRules,
+} from "../../shared/mapping-rules.ts";
+import { cn } from "@/lib/utils";
+
+type LayerSummary = {
+  layer: RuleLayer | "builtin";
+  present: boolean;
+  status: string;
+  reason?: string | null;
+  source?: Record<string, unknown> | null;
+  ruleCount?: number;
+  diagnostics?: Diagnostic[];
+  error?: string;
+};
+
+export type MappingRulesPayload = {
+  generatedAt?: string;
+  layers: LayerSummary[];
+  rules: MappingRule[];
+  builtinEventAtomMap: Record<string, string>;
+};
+
+export type MappingRulesViewProps = {
+  apiBase: string;
+  joinApi: (base: string, path: string) => string;
+  sources: ReadonlyArray<{ id: string; label: string }>;
+  onNotice: (message: string, tone?: "info" | "error") => void;
+  onEffectiveMapChange: (map: Record<string, string> | null) => void;
+};
+
+type TableMode = "table" | "graph";
+type EditMode = "form" | "json";
+
+const emptyDoc = (): RuleDocument => ({ version: 1, rules: [] });
+const emptyRule = (source: string): MappingRule => ({
+  id: `rule-${Date.now().toString(36)}`,
+  kind: "projection",
+  source,
+  when: { event: "Stop", match: {} },
+  then: { atom: "output-commit" },
+});
+
+const layerLabel: Record<string, string> = {
+  builtin: "内置",
+  local: "本地文件",
+  remote: "远程 URL",
+};
+
+function effectiveAtom(eventName: string, rules: MappingRule[], base: Record<string, string>, source: string) {
+  const winners = sortForDisplay(rules).filter(
+    (r) => r.kind === "projection" && r.when?.event === eventName && (!r.source || r.source === source),
+  );
+  return winners[0]?.then?.atom || base[eventName] || "trace-append";
+}
+
+function sortForDisplay(rules: MappingRule[]) {
+  const spec = (r: MappingRule) =>
+    (r.when?.event ? 1 : 0) +
+    Object.keys(r.when?.match || {}).length +
+    (r.source ? 1 : 0);
+  const rank = (r: MappingRule) => ({ builtin: 0, local: 1, remote: 2 })[r.layer || "builtin"] ?? -1;
+  return [...rules].sort((a, b) => spec(b) - spec(a) || rank(b) - rank(a) || a.id.localeCompare(b.id));
+}
+
+function LayerBadge({ layer }: { layer: RuleLayer | "builtin" }) {
+  return <span className={cn("mapping-layer-badge", `is-${layer}`)}>{layerLabel[layer] || layer}</span>;
+}
+
+const MappingRulesView = memo(function MappingRulesView({
+  apiBase,
+  joinApi,
+  sources,
+  onNotice,
+  onEffectiveMapChange,
+}: MappingRulesViewProps) {
+  const [payload, setPayload] = useState<MappingRulesPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [source, setSource] = useState<string>(sources[0]?.id || "opencode");
+  const [tableMode, setTableMode] = useState<TableMode>("table");
+  const [editMode, setEditMode] = useState<EditMode>("form");
+  const [docText, setDocText] = useState<string>(() => JSON.stringify(emptyDoc(), null, 2));
+  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [previewEventName, setPreviewEventName] = useState<string>("Stop");
+  const [previewPayload, setPreviewPayload] = useState<string>('{\n  "status": "failed"\n}');
+  const [previewResult, setPreviewResult] = useState<Record<string, unknown> | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch(joinApi(apiBase, "/api/mapping-rules"));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = (await response.json()) as MappingRulesPayload;
+      setPayload(data);
+      const local = data.layers?.find((l) => l.layer === "local" && l.present);
+      if (local) {
+        const full = await fetch(joinApi(apiBase, "/api/mapping-rules"));
+        if (full.ok) {
+          const all = (await full.json()) as MappingRulesPayload;
+          const localDoc: RuleDocument = {
+            version: 1,
+            rules: all.rules.filter((r) => r.layer === "local"),
+          };
+          setDocText(JSON.stringify(localDoc, null, 2));
+        }
+      }
+    } catch (error) {
+      onNotice(`加载原子化规则失败：${(error as Error).message}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [apiBase, joinApi, onNotice]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const baseMap = payload?.builtinEventAtomMap || builtinEventAtomMap();
+  const userRules = payload?.rules || [];
+
+  // Install the effective projection overlay for the canvas.
+  useEffect(() => {
+    const eff = { ...baseMap };
+    for (const rule of sortForDisplay(userRules)) {
+      if (rule.kind === "projection" && rule.when?.event && rule.then?.atom) {
+        eff[rule.when.event] = rule.then.atom;
+      }
+    }
+    onEffectiveMapChange(eff);
+    return () => onEffectiveMapChange(null);
+  }, [baseMap, userRules, onEffectiveMapChange]);
+
+  const tableRows = useMemo(() => {
+    const names = [...CANONICAL_EVENT_NAMES];
+    const extra = new Set([
+      ...Object.keys(baseMap),
+      ...userRules.map((r) => r.when?.event).filter(Boolean),
+    ]);
+    for (const name of extra) if (!names.includes(name)) names.push(name);
+    return names.map((eventName) => ({
+      eventName,
+      builtin: baseMap[eventName] || "trace-append",
+      effective: effectiveAtom(eventName, userRules, baseMap, source),
+      overridden: userRules.some(
+        (r) => r.kind === "projection" && r.when?.event === eventName && (!r.source || r.source === source),
+      ),
+    }));
+  }, [baseMap, userRules, source]);
+
+  const captureRows = useMemo(() => builtinCaptureRules(source), [source]);
+
+  const validateText = useCallback((text: string) => {
+    let doc: unknown;
+    try {
+      doc = JSON.parse(text);
+    } catch (error) {
+      setDiagnostics([{ path: "$", message: `JSON 解析失败：${(error as Error).message}` }]);
+      return null;
+    }
+    const result = validateMappingRules(doc, text);
+    setDiagnostics(result.diagnostics);
+    return result.ok ? (doc as RuleDocument) : null;
+  }, []);
+
+  const handleSave = useCallback(async () => {
+    const doc = validateText(docText);
+    if (!doc) {
+      onNotice("规则未保存：请先修复校验错误", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const response = await fetch(joinApi(apiBase, "/api/mapping-rules"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(doc),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setDiagnostics(result.diagnostics || []);
+        throw new Error(result.error || `HTTP ${response.status}`);
+      }
+      onNotice("规则已保存到本地文件", "info");
+      await load();
+    } catch (error) {
+      onNotice(`保存失败：${(error as Error).message}`, "error");
+    } finally {
+      setSaving(false);
+    }
+  }, [validateText, docText, joinApi, apiBase, onNotice, load]);
+
+  const handlePreview = useCallback(async () => {
+    const doc = validateText(docText);
+    if (!doc) {
+      onNotice("无法试算：请先修复校验错误", "error");
+      return;
+    }
+    let parsedPayload: Record<string, unknown>;
+    try {
+      parsedPayload = JSON.parse(previewPayload);
+    } catch (error) {
+      onNotice(`示例 payload 不是合法 JSON：${(error as Error).message}`, "error");
+      return;
+    }
+    try {
+      const response = await fetch(joinApi(apiBase, "/api/mapping-rules/preview"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event: { eventName: previewEventName, source, payload: parsedPayload },
+          platform: source,
+          rules: doc,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+      setPreviewResult(result);
+    } catch (error) {
+      onNotice(`试算失败：${(error as Error).message}`, "error");
+    }
+  }, [validateText, docText, previewEventName, previewPayload, source, joinApi, apiBase, onNotice]);
+
+  const handleAddRule = useCallback(() => {
+    let doc: unknown;
+    try {
+      doc = JSON.parse(docText);
+    } catch {
+      doc = emptyDoc();
+    }
+    if (!doc || typeof doc !== "object" || !Array.isArray((doc as RuleDocument).rules)) doc = emptyDoc();
+    const next: RuleDocument = { ...(doc as RuleDocument), rules: [...(doc as RuleDocument).rules, emptyRule(source)] };
+    const text = JSON.stringify(next, null, 2);
+    setDocText(text);
+    validateText(text);
+    setEditMode("json");
+  }, [docText, source, validateText]);
+
+  if (loading && !payload) {
+    return (
+      <div className="mapping-view mapping-view--loading">
+        <Loader2 className="mapping-spin" size={20} /> 正在加载原子化规则…
+      </div>
+    );
+  }
+
+  return (
+    <div className="mapping-view">
+      <div className="mapping-col mapping-col--rules">
+        <div className="mapping-col__head">
+          <div className="mapping-col__title">
+            <Table2 size={15} /> 映射规则
+            <span className="mapping-col__hint">宿主事件 → 规范事件 → 原子</span>
+          </div>
+          <select
+            className="mapping-select"
+            aria-label="选择来源"
+            value={source}
+            onChange={(event) => setSource(event.target.value)}
+          >
+            {sources.map((option) => (
+              <option key={option.id} value={option.id}>{option.label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="mapping-mode-switch" role="group" aria-label="规则展示模式">
+          <button
+            type="button"
+            className={cn("mapping-mode-btn", tableMode === "table" && "is-active")}
+            onClick={() => setTableMode("table")}
+          >
+            <Table2 size={14} /> 规则表
+          </button>
+          <button
+            type="button"
+            className={cn("mapping-mode-btn", tableMode === "graph" && "is-active")}
+            onClick={() => setTableMode("graph")}
+          >
+            <Grid2X2 size={14} /> 泳道图
+          </button>
+        </div>
+        {tableMode === "table" ? (
+          <div className="mapping-table-wrap">
+            <table className="mapping-table">
+              <thead>
+                <tr>
+                  <th>规范事件</th>
+                  <th>内置原子</th>
+                  <th>生效原子</th>
+                  <th>来源</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableRows.map((row) => {
+                  const rule = sortForDisplay(userRules).find(
+                    (r) => r.kind === "projection" && r.when?.event === row.eventName && (!r.source || r.source === source),
+                  );
+                  return (
+                    <tr key={row.eventName} className={cn(row.overridden && "is-overridden")}>
+                      <td className="mapping-cell-event">{row.eventName}</td>
+                      <td className="mapping-cell-muted">{row.builtin}</td>
+                      <td className="mapping-cell-atom">
+                        {row.overridden ? (
+                          <><span className="mapping-before">{row.builtin}</span><span className="mapping-arrow">→</span><strong>{row.effective}</strong></>
+                        ) : (
+                          <>{row.effective}</>
+                        )}
+                      </td>
+                      <td>{rule ? <LayerBadge layer={rule.layer || "local"} /> : <LayerBadge layer="builtin" />}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="mapping-graph">
+            <div className="mapping-lane">
+              <div className="mapping-lane__title">规范事件</div>
+              {tableRows.slice(0, 18).map((row) => (
+                <div key={row.eventName} className="mapping-graph-node">{row.eventName}</div>
+              ))}
+            </div>
+            <div className="mapping-lane mapping-lane--atoms">
+              <div className="mapping-lane__title">原子</div>
+              {[...new Set(tableRows.map((r) => r.effective))].map((atom) => (
+                <div key={atom} className="mapping-graph-node mapping-graph-node--atom">{atom}</div>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="mapping-subhead">内置采集规则 · {source}</div>
+        <div className="mapping-capture-list">
+          {captureRows.length === 0 ? (
+            <div className="mapping-empty">该来源暂无内置采集规则（宿主事件原样透传）。</div>
+          ) : (
+            captureRows.map((rule) => (
+              <div key={rule.id} className="mapping-capture-row">
+                <code>{rule.when?.event}</code>
+                <span className="mapping-arrow">→</span>
+                <code>{rule.then?.eventName || rule.when?.event}</code>
+                {rule.then?.status && <span className="mapping-tag">{rule.then.status}</span>}
+                {rule.then?.rename && <span className="mapping-tag">改名 {Object.keys(rule.then.rename).length}</span>}
+                <span className="mapping-capture-id">{rule.id}</span>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="mapping-col mapping-col--editor">
+        <div className="mapping-col__head">
+          <div className="mapping-col__title"><FileJson size={15} /> 规则编辑器</div>
+          <button type="button" className="mapping-btn" onClick={handleAddRule}>
+            + 新增规则
+          </button>
+        </div>
+        <div className="mapping-mode-switch" role="group" aria-label="编辑模式">
+          <button
+            type="button"
+            className={cn("mapping-mode-btn", editMode === "form" && "is-active")}
+            onClick={() => setEditMode("form")}
+          >
+            表单
+          </button>
+          <button
+            type="button"
+            className={cn("mapping-mode-btn", editMode === "json" && "is-active")}
+            onClick={() => setEditMode("json")}
+          >
+            JSON 源码
+          </button>
+        </div>
+        {editMode === "form" ? (
+          <FormEditor docText={docText} setDocText={setDocText} validateText={validateText} source={source} />
+        ) : (
+          <textarea
+            className="mapping-editor"
+            aria-label="规则 JSON 源码"
+            spellCheck={false}
+            value={docText}
+            onChange={(event) => {
+              setDocText(event.target.value);
+              validateText(event.target.value);
+            }}
+          />
+        )}
+        {diagnostics.length > 0 ? (
+          <div className="mapping-diagnostics">
+            {diagnostics.map((d, i) => (
+              <div key={i} className="mapping-diagnostic">
+                <AlertTriangle size={12} />
+                <span>{d.line ? `第 ${d.line} 行 · ` : ""}{d.path}: {d.message}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mapping-valid"><Check size={12} /> 文档校验通过</div>
+        )}
+        <button type="button" className="mapping-btn mapping-btn--primary" onClick={handleSave} disabled={saving}>
+          {saving ? <Loader2 className="mapping-spin" size={14} /> : <Save size={14} />} 保存到本地文件
+        </button>
+
+        <div className="mapping-subhead">示例映射 · 不落盘试算</div>
+        <div className="mapping-preview-form">
+          <select
+            className="mapping-select"
+            aria-label="试算事件"
+            value={previewEventName}
+            onChange={(event) => setPreviewEventName(event.target.value)}
+          >
+            {CANONICAL_EVENT_NAMES.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+          <textarea
+            className="mapping-editor mapping-editor--small"
+            aria-label="示例 payload"
+            spellCheck={false}
+            value={previewPayload}
+            onChange={(event) => setPreviewPayload(event.target.value)}
+          />
+          <button type="button" className="mapping-btn" onClick={handlePreview}>
+            <Send size={14} /> 试算
+          </button>
+        </div>
+        {previewResult ? (
+          <pre className="mapping-preview-result">{JSON.stringify(previewResult, null, 2)}</pre>
+        ) : null}
+      </div>
+
+      <div className="mapping-col mapping-col--sources">
+        <div className="mapping-col__head">
+          <div className="mapping-col__title"><Cloud size={15} /> 规则来源</div>
+        </div>
+        <div className="mapping-source-list">
+          {(payload?.layers || []).map((layer) => (
+            <div key={layer.layer} className="mapping-source-card">
+              <div className="mapping-source-card__head">
+                <LayerBadge layer={layer.layer} />
+                <span className={cn("mapping-status", layer.present ? "is-loaded" : "is-off")}>
+                  {layer.present ? "已加载" : layer.status === "not-configured" ? "未配置" : layer.status}
+                </span>
+                {typeof layer.ruleCount === "number" ? (
+                  <span className="mapping-source-count">{layer.ruleCount} 条</span>
+                ) : null}
+              </div>
+              {layer.source ? (
+                <div className="mapping-source-meta">
+                  {Object.entries(layer.source).map(([key, value]) => (
+                    <div key={key}><span>{key}</span><code>{String(value)}</code></div>
+                  ))}
+                </div>
+              ) : null}
+              {layer.reason ? <div className="mapping-source-reason">{layer.reason}</div> : null}
+              {layer.error ? <div className="mapping-source-reason">{layer.error}</div> : null}
+            </div>
+          ))}
+        </div>
+        <div className="mapping-help">
+          <CircleHelp size={13} />
+          <span>规则只改变画布原子落点，不影响运行状态、异常分类或 N LIVE。远程加载需在 config.yaml 配置 mapping.remote 与 remoteOrigins，默认关闭。</span>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+type FormEditorProps = {
+  docText: string;
+  setDocText: (next: string) => void;
+  validateText: (text: string) => RuleDocument | null;
+  source: string;
+};
+
+function FormEditor({ docText, setDocText, validateText, source }: FormEditorProps) {
+  let doc: RuleDocument;
+  try {
+    doc = JSON.parse(docText) as RuleDocument;
+  } catch {
+    doc = emptyDoc();
+  }
+  const rules = Array.isArray(doc.rules) ? doc.rules : [];
+
+  const updateRule = (index: number, patch: Partial<MappingRule>) => {
+    const next: RuleDocument = {
+      ...doc,
+      rules: rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)),
+    };
+    const text = JSON.stringify(next, null, 2);
+    setDocText(text);
+    validateText(text);
+  };
+
+  if (rules.length === 0) {
+    return <div className="mapping-empty">尚无自定义规则。点「新增规则」开始，或切到 JSON 源码直接编辑。</div>;
+  }
+
+  return (
+    <div className="mapping-form-editor">
+      {rules.map((rule, index) => (
+        <div key={rule.id || index} className="mapping-form-rule">
+          <div className="mapping-form-rule__head">
+            <input
+              className="mapping-input"
+              aria-label="规则 id"
+              value={rule.id}
+              onChange={(e) => updateRule(index, { id: e.target.value })}
+            />
+            <select
+              className="mapping-select"
+              aria-label="规则类型"
+              value={rule.kind}
+              onChange={(e) => updateRule(index, { kind: e.target.value as "capture" | "projection" })}
+            >
+              <option value="projection">projection</option>
+              <option value="capture">capture</option>
+            </select>
+          </div>
+          <div className="mapping-form-row">
+            <label>来源
+              <input
+                className="mapping-input"
+                aria-label="规则来源"
+                value={rule.source || source}
+                onChange={(e) => updateRule(index, { source: e.target.value })}
+              />
+            </label>
+            <label>事件
+              <select
+                className="mapping-select"
+                aria-label="规则事件"
+                value={rule.when?.event || "Stop"}
+                onChange={(e) => updateRule(index, { when: { ...rule.when, event: e.target.value as MappingRule["when"]["event"] } })}
+              >
+                {CANONICAL_EVENT_NAMES.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="mapping-form-row">
+            <label>目标原子
+              <select
+                className="mapping-select"
+                aria-label="目标原子"
+                value={rule.then?.atom || "output-commit"}
+                onChange={(e) => updateRule(index, { then: { ...rule.then, atom: e.target.value } })}
+              >
+                {ATOM_IDS.map((atom) => <option key={atom} value={atom}>{atom}</option>)}
+              </select>
+            </label>
+            <label>status（可选）
+              <input
+                className="mapping-input"
+                aria-label="规则 status"
+                placeholder="留空不改"
+                value={rule.then?.status || ""}
+                onChange={(e) => {
+                  const then = { ...rule.then };
+                  if (e.target.value) then.status = e.target.value;
+                  else delete then.status;
+                  updateRule(index, { then });
+                }}
+              />
+            </label>
+          </div>
+          <div className="mapping-form-hint">
+            谓词词表：{PREDICATES.join(" / ")}。复杂 match / rename / drop 请切到 JSON 源码编辑（JSON 权威）。
+          </div>
+          <button
+            type="button"
+            className="mapping-btn mapping-btn--danger"
+            onClick={() => {
+              const next: RuleDocument = { ...doc, rules: rules.filter((_, i) => i !== index) };
+              const text = JSON.stringify(next, null, 2);
+              setDocText(text);
+              validateText(text);
+            }}
+          >
+            <RotateCcw size={12} /> 删除规则
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export { MappingRulesView };

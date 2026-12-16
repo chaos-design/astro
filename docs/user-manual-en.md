@@ -557,8 +557,9 @@ parent row *is* that message). The left panel can collapse to a `RUNS` rail to
 give the topology more desktop workspace.
 The expanded state is stored in `ASTROX_HISTORY_OPEN` and restored after refresh.
 
-**The canvas's first view: AGENT RECORD.** The canvas view switch has three items —
-**agent record** (the braces icon), topology and trajectory — with the record first,
+**The canvas's first view: AGENT RECORD.** The canvas view switch has four items —
+**agent record** (the braces icon), topology, trajectory and **atomic mapping rules**
+(last; see [Atomic Mapping Rules](mapping-rules-en.md)) — with the record first,
 because reading what the agent actually said and did is the first question a trace
 answers. It fills the centre column: no longer the lower half of the left column, no
 longer a global dialog. RUN HISTORY gets the whole left track back (240 px, 220 px
@@ -596,13 +597,17 @@ The workspace renders the selected prompt run. It provides:
 - **Execution Topology**: semantic atoms grouped into domains;
 - **Run Trajectory**: observed steps grouped by turn and Input / Model / Tools lanes;
 - **Agent Record**: the run's per-event captured record (previous section); its view
-  hides the EVENTS column and the playback bar.
+  hides the EVENTS column and the playback bar;
+- **Atomic Mapping Rules**: a global page independent of the selected run, showing
+  the built-in host → canonical → atom mapping per source, editing the local rule
+  file and dry-running a preview; its view hides both side columns and the playback
+  bar (see [Atomic Mapping Rules](mapping-rules-en.md)).
 
 Toolbar controls:
 
 - platform context: ChatGPT, Claude Code, Trae, and other configured agents,
   plus an **Others** catch-all;
-- agent record / topology / trajectory switch (the record leads);
+- agent record / topology / trajectory / atomic mapping rules switch (the record leads);
 - atom and edge guide;
 - all atoms/runtime atoms switch (topology only);
 - open event panel.
@@ -650,7 +655,11 @@ The upper LOG area:
   its `PostToolUse` / `PostToolUseFailure`) report the same span from start to
   result; events that never paired — a lone `Reasoning`, an open tool call —
   show no badge. The badge uses the same stepped units (`ms/s/m/h/d`) and the
-  same duration heat colour as the trajectory;
+  same duration heat colour as the trajectory. **No future node is spent early**:
+  the badge appears only once the other half is inside the displayed window
+  (within the replay cursor / already delivered). While the window still ends
+  at `#475`, the START row at `#475` does not pre-spend the partner number
+  `#477` or its duration — both appear together when that node exists;
 - puts a **pair-link marker** next to that badge (a chain icon plus
   `#<the other half's LOG row>`, e.g. `#027`). For a pair made of
   LOG rows `#027` (START) and `#029` (END), the `#027` row reads `#029`

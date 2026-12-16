@@ -37,6 +37,14 @@ clients:
     home: ~/.codebuddy
     command: codebuddy
 
+# Atomic mapping rules (issue #40). With no rules file and no remote, capture
+# and projection behave exactly as before rules existed.
+# mapping:
+#   rulesFile: null          # default <ASTRO_HOME>/mapping-rules.json
+#   applyOnCapture: false    # capture application, off by default (follow-up)
+#   remote: null             # remote rule file URL, supports ${ENV} references
+#   remoteOrigins: []        # allowlist; empty = no remote loading
+
 # Integration-specific settings may reference values from the plugin .env:
 #
 # integrations:
