@@ -3,7 +3,6 @@ import test from "node:test";
 
 import {
   applyUptimePause,
-  capChangeResumesSync,
   getSyncStopDelay,
   resetUptimePause,
   resolveDisplayedUptime,
@@ -41,24 +40,19 @@ test("treats a missing start time as a fresh window", () => {
   assert.equal(getSyncStopDelay(Number.NaN, 4, NOW), 4 * HOUR);
 });
 
-test("a cap change resumes a budget-stopped stream when time is still left", () => {
-  // The cap is the only reason a budget pause exists: moving it so that time
-  // is left — or to `off` — must lift the pause at once, with the resume
-  // path's fresh snapshot.
-  assert.equal(capChangeResumesSync(true, 4 * HOUR), true);
-  assert.equal(capChangeResumesSync(true, 0.5 * HOUR), true);
-  assert.equal(capChangeResumesSync(true, null), true);
+test("a spent window stays spent no matter how the cap moves", () => {
+  // The lock is terminal: a cap that still holds — or `off` — must NOT
+  // reopen the capped array. Only a fresh load / restarted service starts a
+  // new window, so a stopped stream never lifts on its own.
+  assert.equal(getSyncStopDelay(NOW - 9 * HOUR, 8, NOW), 0);
+  assert.equal(getSyncStopDelay(NOW - 9 * HOUR, 0, NOW), null);
 });
 
-test("a cap change keeps a stopped stream stopped when its time is spent", () => {
-  // Lowering the cap below what already elapsed, or re-arming an already
-  // spent one, must not silently reopen the capped array.
-  assert.equal(capChangeResumesSync(true, 0), false);
-  // An open stream is untouched by the predicate: the caller re-arms the
-  // timer for the remaining time, or stops it when the cap is spent.
-  assert.equal(capChangeResumesSync(false, 0), false);
-  assert.equal(capChangeResumesSync(false, 4 * HOUR), false);
-  assert.equal(capChangeResumesSync(false, null), false);
+test("an open stream keeps counting from its own start", () => {
+  // A stream that is still running (not yet stopped) always returns the time
+  // left under the current cap; `off` returns null, meaning no timer at all.
+  assert.equal(getSyncStopDelay(NOW, 4, NOW), 4 * HOUR);
+  assert.equal(getSyncStopDelay(NOW, 0, NOW), null);
 });
 
 test("pausing the sync freezes the service clock at its displayed value", () => {

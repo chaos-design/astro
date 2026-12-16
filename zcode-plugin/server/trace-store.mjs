@@ -118,10 +118,14 @@ export class TraceStore extends EventEmitter {
   append(inputEvents) {
     this.generation += 1;
     this.readPendingSync();
-    const knownIds = new Set(this.eventIds);
+    // Copying the whole id Set per batch was O(total events) on every append;
+    // only the ids arriving in this batch need a secondary lookup.
+    const batchIds = new Set();
     const events = inputEvents.filter((event) => {
-      if (event.id && knownIds.has(event.id)) return false;
-      if (event.id) knownIds.add(event.id);
+      if (event.id && (this.eventIds.has(event.id) || batchIds.has(event.id))) {
+        return false;
+      }
+      if (event.id) batchIds.add(event.id);
       return true;
     });
     if (!events.length) {

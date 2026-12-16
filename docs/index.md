@@ -61,5 +61,10 @@ This directory separates task-oriented guides from protocol, architecture, and o
 ## Visual Assets
 
 - `assets/astro-desktop.png`: source dashboard screenshot used by Markdown documents.
+- `assets/astro-hero-banner.png`: the README hero's brand banner, a design asset
+  kept as the image itself. `astro-hero.png` is the banner over a fresh console
+  capture; `scripts/capture-doc-screenshots.mjs` re-composes it (and re-shots
+  the other `docs/assets/*.png`) from a running service. A brand change means
+  replacing the banner asset, not the script.
 - `project-overview-slides-zh.html`: fully self-contained 22-page presentation. Screenshots, diagrams, CSS, and JavaScript are embedded; it includes a delivery map and a clearly labeled configuration plan.
 - `project-interview-zh.html`: self-contained 14-page technical interview deck and 41-question practice bank with fact-versus-plan guidance, implementation evidence, follow-ups, exam scoring, responsive layouts, and local progress persistence.

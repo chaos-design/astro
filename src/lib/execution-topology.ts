@@ -10,6 +10,10 @@ import {
   questionCandidateEventNames,
 } from "./trace-event-kind.ts";
 import { isWaitingTraceEvent } from "./trace-status.ts";
+import {
+  hashEventPrefixKey,
+  matchesEventPrefix,
+} from "./event-prefix.ts";
 import type {
   AtomDefinition,
   AtomStatus,
@@ -509,33 +513,21 @@ type TopologyFoldState = {
 // gets a fresh slot. Include the timestamp so a rewritten capture cannot masquerade
 // as an append.
 function topologyEventHash(event: TraceEvent): number {
-  const key = `${event.id}\u0000${event.capturedAt}\u0000${event.eventName}`;
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < key.length; index += 1) {
-    hash ^= key.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
+  return hashEventPrefixKey(
+    `${event.id}\u0000${event.capturedAt}\u0000${event.eventName}`,
+  );
 }
 
 function topologyPrefixMatches(
   state: TopologyFoldState,
   events: readonly TraceEvent[],
 ): boolean {
-  const count = state.count;
-  if (events.length < count) {
-    return false;
-  }
-  if (count === 0) {
-    return true;
-  }
-  const spacing = Math.max(1, Math.ceil(count / 16));
-  for (let index = 0; index < count; index += spacing) {
-    if (state.eventHashes[index] !== topologyEventHash(events[index])) {
-      return false;
-    }
-  }
-  return state.eventHashes[count - 1] === topologyEventHash(events[count - 1]);
+  return matchesEventPrefix(
+    state.eventHashes,
+    events,
+    state.count,
+    topologyEventHash,
+  );
 }
 
 /** Fold only the appended slice into previously accumulated topology state. */

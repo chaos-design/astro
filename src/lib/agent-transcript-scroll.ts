@@ -135,6 +135,103 @@ export function latestStepHiddenOutside(
 export const PROGRESS_TICK_INSET = 7;
 
 /**
+ * The floor gap between two adjacent dots, in the layer's own (un-stretched)
+ * pixels. Every turn pair gets at least this much space, so a dense run can
+ * never collapse into a dotted line — it overflows the track and pans instead.
+ */
+export const PROGRESS_TICK_MIN_GAP_PX = 11;
+
+/**
+ * Extra space a time gap between two turns buys, per unit of
+ * `PROGRESS_TICK_REF_GAP_MS` of real elapsed time. This is the "spacing by
+ * time" part of the minimum: the further apart two turns sat in the wall clock,
+ * the more room their dots get, so a run with long idle gaps reads as a true
+ * timeline rather than an even row of beads.
+ */
+export const PROGRESS_TICK_SPREAD_PX = 10;
+
+/** How much real time (ms) maps to one extra spread unit between two dots. */
+export const PROGRESS_TICK_REF_GAP_MS = 800;
+
+/** Cap on the extra spread a single gap can add, so one long idle pause does
+ *  not carve an absurd hole out of the strip. */
+export const PROGRESS_TICK_CAP_UNITS = 6;
+
+/**
+ * Lay out the progress dots on a **time axis** instead of a uniform one.
+ *
+ * Each tick owns the gap to the next one. That gap is a minimum floor plus a
+ * time-scaled, capped extra: two turns captured far apart in the wall clock
+ * get more room, two near-instant turns get the floor. The function returns
+ * (a) each dot's position as a fraction `0..1` of the *natural* layer — the
+ * same coordinate space the pan maths already works in — and (b) that natural
+ * width in pixels, so the caller can compare it against the visible track and
+ * let the dots either fill the track (sparse run) or overflow it and pan
+ * (dense run).
+ *
+ * Timestamps are `ms` since the epoch; a missing one is treated as `0`, which
+ * degrades a run with no usable clock to even spacing (a pure minimum-floor
+ * layout) rather than clumping the dots.
+ */
+export function progressTickLayout(
+  timestamps: readonly number[],
+  minNatural = 0,
+): {
+  /** One 0..1 position per tick, in time order; `fracs[0]` is 0, last is 1. */
+  fracs: number[];
+  /** The natural (un-stretched) layer width in px, incl. both insets. */
+  natural: number;
+} {
+  const n = timestamps.length;
+  if (n === 0) {
+    return { fracs: [], natural: Math.max(minNatural, 2 * PROGRESS_TICK_INSET) };
+  }
+  if (n === 1) {
+    // A lone turn is the newest turn: it sits at the far right (frac 1), the
+    // same edge the multi-turn layout gives its last tick. The reader is
+    // almost always at the bottom (progress 100%) when a run has just one
+    // turn, so a far-left dot sat on the opposite side of the bar from where
+    // the fill had reached and read as "the dot vanished". As turns
+    // accumulate, the earlier ones spread left from this edge.
+    return { fracs: [1], natural: Math.max(minNatural, 2 * PROGRESS_TICK_INSET) };
+  }
+  // Per-segment gap: floor + capped, time-scaled extra.
+  const gaps: number[] = [];
+  let totalGaps = 0;
+  for (let i = 0; i < n - 1; i += 1) {
+    const from = Number.isFinite(timestamps[i]) ? (timestamps[i] as number) : 0;
+    const to = Number.isFinite(timestamps[i + 1]) ? (timestamps[i + 1] as number) : 0;
+    const deltaMs = Math.max(0, to - from);
+    const units = Math.min(deltaMs / PROGRESS_TICK_REF_GAP_MS, PROGRESS_TICK_CAP_UNITS);
+    const gap = PROGRESS_TICK_MIN_GAP_PX + PROGRESS_TICK_SPREAD_PX * units;
+    gaps.push(gap);
+    totalGaps += gap;
+  }
+  const minInner = Math.max(0, minNatural - 2 * PROGRESS_TICK_INSET);
+  // Two regimes. When the time gaps already overflow the visible track, the
+  // layer is as wide as the timeline asks and the dots sit at their true
+  // cumulative time positions — a long idle gap visibly carves a wide hole.
+  // When they do not, the layer is stretched to the caller's minimum and the
+  // dots fill it evenly: not enough real time has passed to justify panning,
+  // so the strip just spreads across the space it has.
+  const timeDrives = totalGaps > minInner;
+  const natural = 2 * PROGRESS_TICK_INSET + (timeDrives ? totalGaps : minInner);
+  const fracs: number[] = [0];
+  if (timeDrives) {
+    let cum = 0;
+    for (let i = 0; i < n - 1; i += 1) {
+      cum += gaps[i];
+      fracs.push(cum / totalGaps);
+    }
+  } else {
+    for (let i = 0; i < n - 1; i += 1) {
+      fracs.push((i + 1) / (n - 1));
+    }
+  }
+  return { fracs, natural };
+}
+
+/**
  * Where the tick layer's pan window has to sit for the newest turn to remain
  * visible. The dot is positioned from the *target* layer width, so the maths
  * uses that width rather than a width still easing in a CSS transition. The

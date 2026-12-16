@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
 const test = require("node:test");
 const {
   adaptZcodePayload,
@@ -132,4 +134,118 @@ test("UserPromptSubmit payloads keep their prompt text", () => {
 
   assert.equal(event.eventName, "UserPromptSubmit");
   assert.equal(adapted.prompt, "Run the test suite");
+});
+
+test("the ZCode adapter recovers transcript thinking before the host event", () => {
+  // ZCode's thinking lives in the transcript its hook names, never in the
+  // hook payload. The adapter bypasses the recorder's run(), so it must call
+  // the same recovery the other hook-only clients get — before writing the
+  // host event, so the LOG reads in the order the model produced it. Both the
+  // canonical recorder and the portable plugin mirror must carry it.
+  for (const file of [
+    "plugin/zcode-adapter.cjs",
+    "zcode-plugin/plugin/zcode-adapter.cjs",
+  ]) {
+    const source = readFileSync(join(__dirname, "..", file), "utf8");
+    assert.match(source, /recorder\.recoverTranscriptEvents\(/);
+    const recoverAt = source.indexOf("recorder.recoverTranscriptEvents(");
+    const hostWriteAt = source.indexOf("appendTraceEvents(payloads");
+    assert.ok(
+      recoverAt >= 0 && hostWriteAt > recoverAt,
+      `${file}: recovery must precede the host event write`,
+    );
+  }
+});
+
+test("ZCode rollout recovery yields reasoning, dedupes, and is incremental", () => {
+  const { recoverZcodeRollout, payloadsFromEntry } = require("../plugin/zcode-rollout.cjs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const fs = require("node:fs");
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astro-rollout-"));
+  const rollDir = path.join(tmp, "rollout");
+  fs.mkdirSync(rollDir);
+  const target = path.join(rollDir, "model-io-sess_test.jsonl");
+  fs.writeFileSync(target, [
+    JSON.stringify({
+      type: "model_io",
+      requestId: "req-1",
+      attempt: 1,
+      completedAt: "2026-12-06T10:00:00.000Z",
+      response: { reasoningText: "thinking one", text: "reply one" },
+    }),
+    JSON.stringify({
+      type: "model_io",
+      requestId: "req-2",
+      attempt: 2,
+      completedAt: "2026-12-06T10:01:00.000Z",
+      response: { reasoningText: "thinking two", text: "" },
+    }),
+    JSON.stringify({ type: "other", response: {} }),
+  ].join("\n") + "\n");
+  const env = { ASTRO_ZCODE_ROLLOUT_DIR: rollDir };
+  const stateDir = path.join(tmp, "state");
+
+  const first = recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir });
+  assert.deepEqual(first.map((p) => p.eventName), [
+    "Reasoning", "AgentMessage", "Reasoning",
+  ]);
+  assert.equal(first[0].payload.text, "thinking one");
+  assert.equal(first[1].payload.message, "reply one");
+  assert.equal(first[0].payload.recoveredFrom, "zcode-rollout");
+  assert.ok(first[0].payload.messageId);
+
+  // A second read of the unchanged file adds nothing.
+  assert.deepEqual(
+    recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir }),
+    [],
+  );
+
+  // A newly appended call is picked up incrementally.
+  fs.appendFileSync(target, JSON.stringify({
+    type: "model_io",
+    requestId: "req-3",
+    attempt: 1,
+    completedAt: "2026-12-06T10:02:00.000Z",
+    response: { reasoningText: "thinking three", text: "" },
+  }) + "\n");
+  const appended = recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir });
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].payload.text, "thinking three");
+
+  // Two id-less calls (a capture predating request ids) key off their capture
+  // time, not one shared empty key: the second must survive the seen-key ring.
+  fs.appendFileSync(target, [
+    JSON.stringify({ type: "model_io", completedAt: "2026-12-06T10:03:00.000Z", response: { reasoningText: "thinking id-less one", text: "" } }),
+    JSON.stringify({ type: "model_io", completedAt: "2026-12-06T10:04:00.000Z", response: { reasoningText: "thinking id-less two", text: "" } }),
+  ].join("\n") + "\n");
+  const idLess = recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir });
+  assert.deepEqual(
+    idLess.map((payload) => [payload.eventName, payload.id, payload.payload.text]),
+    [
+      ["Reasoning", "zcode-rollout:sess_test:2026-12-06T10:03:00.000Z:reasoning", "thinking id-less one"],
+      ["Reasoning", "zcode-rollout:sess_test:2026-12-06T10:04:00.000Z:reasoning", "thinking id-less two"],
+    ],
+  );
+  // ...and the id-less keys stay deduped on a re-read.
+  assert.deepEqual(
+    recoverZcodeRollout({ sessionId: "sess_test", environment: env, source: "zcode", stateDirectory: stateDir }),
+    [],
+  );
+
+  // A non-model_io entry and one with no artifacts yield nothing.
+  assert.deepEqual(payloadsFromEntry({ type: "other", response: {} }, {
+    sessionId: "s", cwd: null, source: "zcode", now: new Date().toISOString(),
+  }), []);
+});
+
+test("both ZCode adapter copies recover from the durable rollout", () => {
+  for (const file of [
+    "plugin/zcode-adapter.cjs",
+    "zcode-plugin/plugin/zcode-adapter.cjs",
+  ]) {
+    const source = readFileSync(join(__dirname, "..", file), "utf8");
+    assert.match(source, /recoverZcodeRollout\(/);
+  }
 });

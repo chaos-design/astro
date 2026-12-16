@@ -1,5 +1,7 @@
 import {
   Activity,
+  Bot,
+  Braces,
   Boxes,
   CheckCircle2,
   ChevronDown,
@@ -10,12 +12,15 @@ import {
   CircleStop,
   CircleX,
   Clock3,
+  Code2,
   CornerUpRight,
   Download,
+  Eye,
   File,
   FileInput,
   Focus,
   Folder,
+  History,
   ListTree,
   LocateFixed,
   Loader2,
@@ -74,15 +79,13 @@ import {
 } from "./components/question-content";
 import { InteractionPanel } from "./components/interaction-panel";
 import { PairLinkMarker } from "./components/pair-link-marker";
-import {
-  PayloadOverlay,
-  preparePreview,
-  type PayloadOverlayAtom,
-} from "./components/payload-overlay";
+import { PayloadSurface, preparePreview } from "./components/payload-surface";
 import { MarkdownView } from "./components/markdown-view";
+import { MessageStepper } from "./components/message-stepper";
 import { RepositoryLink } from "./components/repo-link";
 import { RuntimeCanvas } from "./components/runtime-canvas";
 import { SettingsDialog } from "./components/settings-dialog";
+import { PlatformIcon } from "@/components/platform-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -117,6 +120,10 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@/components/ui/toggle-group";
 import {
   Tooltip,
   TooltipContent,
@@ -156,6 +163,9 @@ import {
   retiredStorageKeys,
   resolvePerfHudInitial,
   resolveRetentionPreference,
+  resolvePayloadViewMode,
+  activeViewEyebrows,
+  isActiveView,
   isDemoGateOpen,
   shouldShowDemo,
   storageKeys,
@@ -165,6 +175,7 @@ import {
   type ChimeStyleId,
   type HistoryRangeId,
   type MaxSyncId,
+  type PayloadViewMode,
   type QuestionPanelMode,
   type RetentionPreference,
   type Theme,
@@ -234,6 +245,11 @@ import {
 } from "./lib/duration-label";
 import { buildAgentView, type AgentView } from "./lib/agent-view";
 import {
+  buildPayloadAtoms,
+  buildPayloadDocument,
+  type PayloadDocument,
+} from "./lib/payload-document";
+import {
   OTHERS_AGENT_ID,
   canLoadMoreRunHistory,
   filterSessionsByAgent,
@@ -246,7 +262,6 @@ import {
 } from "./lib/run-history-window";
 import {
   applyUptimePause,
-  capChangeResumesSync,
   getSyncStopDelay,
   resetUptimePause,
   resolveDisplayedUptime,
@@ -323,11 +338,14 @@ import {
   getRunHistoryDisplayStatus,
   getRunHistoryParentDuration,
   getRunHistoryTerminalInfo,
+  getRunStatusTone,
   isLiveRunStatus,
   isSparseRunHistoryList,
   isUserQuestionWaitingRun,
   RUN_HISTORY_COARSE_REFRESH_MS,
   runTerminalReasonLabels,
+  RUN_RESUMED_MARKER,
+  RUN_RESUMED_MARKER_TITLE,
   quantizeTimestamp,
   toggleExpandedRun,
 } from "./lib/run-history-state";
@@ -427,13 +445,25 @@ const EMPTY_AGENT_VIEW: AgentView = {
   diagnostics: [],
 };
 /**
- * The message chain while the overlay is closed — the same frozen-empty idea
- * as `EMPTY_AGENT_VIEW`: the chain derivation is gated on the open dialog, and
- * the stable empty reference keeps the closed dialog's props unchanged.
+ * The AGENT RECORD document while the canvas is showing another view — the same
+ * frozen-empty idea as `EMPTY_AGENT_VIEW`: the chain projection is gated on
+ * `historyOpen`, and the stable empty reference keeps the closed panel's props
+ * unchanged without re-deriving the run.
  */
-const EMPTY_OVERLAY_ATOMS: PayloadOverlayAtom[] = [];
-/** The closed dialog's row lookup: one frozen empty map, same idea as above. */
-const EMPTY_OVERLAY_EVENT_BY_ID = new Map<string, TraceEvent>();
+const EMPTY_PAYLOAD_DOCUMENT: PayloadDocument = buildPayloadDocument({
+  key: "",
+  label: "AGENT RECORD",
+  platform: "claude",
+  events: EMPTY_EVENTS,
+  nodes: [],
+  questionAtomIds: new Set(),
+  questionBinding: null,
+  questionEventId: null,
+  runningEventId: "",
+  searchEvent: () => false,
+  atoms: [],
+  agentView: EMPTY_AGENT_VIEW,
+});
 /**
  * Minimum horizontal slot per node in the trajectory lane overview. Below
  * roughly this width the segments stop being distinguishable (and clickable),
@@ -458,6 +488,7 @@ function scrollRowWithinContainer(
   container: HTMLElement | null,
   row: HTMLElement | null,
   center: boolean,
+  smooth = false,
 ) {
   if (!container || !row) {
     return;
@@ -468,11 +499,19 @@ function scrollRowWithinContainer(
   }
   const containerBounds = container.getBoundingClientRect();
   const rowBounds = row.getBoundingClientRect();
-  container.scrollTop =
+  const top =
     container.scrollTop +
     rowBounds.top -
     containerBounds.top -
     (container.clientHeight - rowBounds.height) / 2;
+  // An explicit locate (e.g. clicking an atom) animates the window so the
+  // travel reads as a slide. Live jumps keep the instant assignment — a
+  // streamed batch must not fight an in-flight animation.
+  if (smooth) {
+    container.scrollTo({ top, behavior: "smooth" });
+  } else {
+    container.scrollTop = top;
+  }
 }
 
 /**
@@ -792,23 +831,50 @@ function IconAction({
   );
 }
 
-function StatusIcon({ status }: { status: string }) {
-  if (status === "failed") {
+/**
+ * The row's status icon follows the *outcome*, not the raw status word: a
+ * terminated run that ended normally (host closed the session) reads as a
+ * success, a timeout as a warning, and aborted / interrupted / error as a
+ * failure. `getRunStatusTone` owns that classification; this only picks glyphs.
+ */
+function StatusIcon({
+  status,
+  tone,
+}: {
+  status?: string;
+  tone?: string;
+}) {
+  // A tone is the reason-aware outcome; when absent, derive one from the raw
+  // status so simple callers (the history filter chips) keep their old glyph.
+  const effective =
+    tone ??
+    (status === "active"
+      ? "running"
+      : status === "waiting"
+        ? "waiting"
+        : status === "failed"
+          ? "abnormal"
+          : status === "terminated"
+            ? "idle"
+            : status === "complete"
+              ? "normal"
+              : "idle");
+  if (effective === "abnormal") {
     return <CircleX className="status-failure" aria-hidden="true" />;
   }
-  if (status === "active") {
+  if (effective === "running") {
     return <Activity className="status-running" aria-hidden="true" />;
   }
-  if (status === "waiting") {
+  if (effective === "waiting") {
     return <Clock3 className="status-waiting" aria-hidden="true" />;
   }
-  if (status === "terminated") {
-    return <CircleStop className="status-terminated" aria-hidden="true" />;
+  if (effective === "warning") {
+    return <TriangleAlert className="status-warning" aria-hidden="true" />;
   }
-  if (status === "complete") {
+  if (effective === "normal") {
     return <CheckCircle2 className="status-success" aria-hidden="true" />;
   }
-  return <Clock3 aria-hidden="true" />;
+  return <CircleStop className="status-terminated" aria-hidden="true" />;
 }
 
 function PanelToggle({
@@ -999,15 +1065,20 @@ function ServiceStatus({
   };
   // The uptime reads as a clock, but a suspended tab has nothing to advance:
   // the value is recomputed from `fetchedAt` the moment the console resumes.
+  // A spent sync budget is the same kind of stop — the clock must hold at the
+  // frozen value instead of ticking on, so the interval runs only while the
+  // tab is visible AND the stream has not been stopped by the cap. It restarts
+  // on a service restart / fresh load, which lift `syncPaused` again.
   const { suspended } = usePageVisibility();
+  const clockFrozen = suspended || syncPaused;
   useEffect(() => {
-    if (suspended) {
+    if (clockFrozen) {
       return undefined;
     }
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
-  }, [suspended]);
+  }, [clockFrozen]);
 
   const rawUptime = service
     ? Math.max(0, service.uptimeMs + (now - service.fetchedAt))
@@ -1343,6 +1414,12 @@ type RunHistoryRowDetails = {
   live?: boolean;
   /** Recorded cause of a terminal state (`interrupted`, `error`, …). */
   reason?: string | null;
+  /**
+   * The run failed (recoverably) and was later re-awoken before it ended. The
+   * row carries the RESUMED chip so that history is not hidden behind the live
+   * status.
+   */
+  resumedFromFailure?: boolean;
   /** Milliseconds of silence for an executing run, when it looks dead. */
   staleFor?: number;
   source: string;
@@ -1354,6 +1431,9 @@ type RunHistoryRowDetails = {
    * stays `waiting` for the long freshness window.
    */
   runningStatus?: "demo" | TraceSession["status"];
+  /** Outcome tone (normal / abnormal / warning / running / waiting) for the
+   * status icon; a terminated run is classified by its recorded reason. */
+  tone: string;
   title: string;
   /** LLM model the prompt ran on, when a client recorded one. */
   model?: string;
@@ -1459,17 +1539,19 @@ function RunHistoryRowContent({
   live = false,
   model,
   reason,
+  resumedFromFailure,
   runningStatus,
   staleFor,
   source,
   start,
   status,
+  tone,
   title,
 }: RunHistoryRowDetails) {
   const presentedStatus = runningStatus ?? status;
   return (
     <>
-      <StatusIcon status={presentedStatus} />
+      <StatusIcon tone={tone} />
       <span className="run-history__copy">
         <strong>{title}</strong>
         <RunHistoryPath cwd={cwd} git={git} />
@@ -1484,6 +1566,15 @@ function RunHistoryRowContent({
             ) : (
               <RunHistoryLiveTag status={presentedStatus} />
             )
+          ) : null}
+          {resumedFromFailure ? (
+            <span
+              className="run-history__resumed-tag"
+              title={RUN_RESUMED_MARKER_TITLE}
+            >
+              <History aria-hidden="true" />
+              {RUN_RESUMED_MARKER}
+            </span>
           ) : null}
           <span>
             AGENT <b>{source}</b>
@@ -1519,6 +1610,7 @@ function RunHistoryDetailsCard({
   git,
   model,
   reason,
+  resumedFromFailure,
   runningStatus,
   source,
   staleFor,
@@ -1544,6 +1636,9 @@ function RunHistoryDetailsCard({
   const lines: Array<[string, string]> = [
     ["AGENT", source],
     ["STATUS", reason ? `${presentedStatus} · ${reason}` : presentedStatus],
+    ...(resumedFromFailure
+      ? ([["NOTE", RUN_RESUMED_MARKER_TITLE]] as Array<[string, string]>)
+      : []),
     ["DURATION", formatDuration(duration)],
     [extraLabel, String(extraValue)],
     ["WORKING DIR", path.full || "not recorded"],
@@ -1895,11 +1990,15 @@ const RunHistoryItem = memo(function RunHistoryItem({
       parentTerminal.reason,
       parentTerminal.detail,
     ),
+    resumedFromFailure: parentTerminal.resumedFromFailure,
     staleFor: parentFreshness.stale ? parentFreshness.idleFor : undefined,
     source: session.source,
     start: firstPromptRun?.start ?? session.start,
     status: isDemo ? "demo" : status,
     runningStatus: isDemo ? "demo" : presentedStatus,
+    tone: isDemo
+      ? "demo"
+      : getRunStatusTone(presentedStatus, parentTerminal.reason),
     title: session.title,
     // The session row is the only row for single-prompt runs, so it carries
     // the newest prompt's model; multi-prompt rows show it per sub-row.
@@ -2019,6 +2118,7 @@ const RunHistoryItem = memo(function RunHistoryItem({
                   promptTerminal.reason,
                   promptTerminal.detail,
                 ),
+                resumedFromFailure: promptTerminal.resumedFromFailure,
                 staleFor: promptFreshness.stale
                   ? promptFreshness.idleFor
                   : undefined,
@@ -2026,6 +2126,12 @@ const RunHistoryItem = memo(function RunHistoryItem({
                 start: promptRun.start,
                 status: isDemo ? "demo" : displayState.status,
                 runningStatus: isDemo ? "demo" : presentedPromptStatus,
+                tone: isDemo
+                  ? "demo"
+                  : getRunStatusTone(
+                      presentedPromptStatus,
+                      promptTerminal.reason,
+                    ),
                 title: promptRun.title,
                 model: promptRun.model,
               };
@@ -2233,6 +2339,13 @@ const RunHistory = memo(function RunHistory({
   const activePromptRunRef = useRef<HTMLDivElement | null>(null);
   const hoverCardRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  // Widening the window ("load earlier") re-subscribes for a superset of the
+  // current list. The reader is mid-scroll when they ask for it, so remember
+  // where they were and restore that offset when the snapshot lands — jumping
+  // to the live row or the top would yank them out of the history they were
+  // reading. An explicit "reload latest" clears this and keeps the old
+  // point-at-newest behaviour.
+  const loadMoreScrollRef = useRef<number | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const hoverAnchorRef = useRef<HTMLElement | null>(null);
   const liveItemRef = useRef<HTMLElement | null>(null);
@@ -2368,6 +2481,15 @@ const RunHistory = memo(function RunHistory({
     if (!finished) {
       return;
     }
+    // A widened window is a superset of what was on screen: put the reader
+    // back at the offset they were reading instead of yanking them to the
+    // live row / top. Only an explicit "reload latest" points at the newest.
+    if (loadMoreScrollRef.current !== null) {
+      const offset = loadMoreScrollRef.current;
+      loadMoreScrollRef.current = null;
+      listRef.current?.scrollTo({ top: offset });
+      return;
+    }
     if (liveSummary.firstLiveKey) {
       jumpToLiveRun();
     } else {
@@ -2415,6 +2537,7 @@ const RunHistory = memo(function RunHistory({
         // load, so a still-armed observer would immediately load the next.
         loadArmedRef.current = false;
         setLoadArmed(false);
+        loadMoreScrollRef.current = list.scrollTop;
         onLoadMore();
       },
       { root: list, rootMargin: "120px" },
@@ -2439,6 +2562,7 @@ const RunHistory = memo(function RunHistory({
   const requestMore = useCallback(() => {
     loadArmedRef.current = false;
     setLoadArmed(false);
+    loadMoreScrollRef.current = listRef.current?.scrollTop ?? 0;
     onLoadMore();
   }, [onLoadMore]);
 
@@ -2643,7 +2767,10 @@ const RunHistory = memo(function RunHistory({
                 )}
                 disabled={reloading || isDemo}
                 aria-label="重新加载最新消息列表"
-                onClick={onReloadLatest}
+                onClick={() => {
+                  loadMoreScrollRef.current = null;
+                  onReloadLatest();
+                }}
               >
                 <RefreshCw aria-hidden="true" />
               </button>
@@ -2894,18 +3021,22 @@ const AtomicLogRow = memo(function AtomicLogRow({
         <span className="atomic-log__summary">
           {getEventSummary(event)}
         </span>
-        {durationLabel !== null ? (
-          <span
-            className={`atomic-log__duration heat-${durationHeatClass(
-              pairDuration as number,
-            )}`}
-            title={`成对耗时 ${durationLabel}`}
-          >
-            {durationLabel}
+        {durationLabel !== null || pairLink ? (
+          <span className="atomic-log__tail">
+            {durationLabel !== null ? (
+              <span
+                className={`atomic-log__duration heat-${durationHeatClass(
+                  pairDuration as number,
+                )}`}
+                title={`成对耗时 ${durationLabel}`}
+              >
+                {durationLabel}
+              </span>
+            ) : null}
+            {pairLink ? (
+              <PairLinkMarker link={pairLink} onLocate={onLocatePartner} />
+            ) : null}
           </span>
-        ) : null}
-        {pairLink ? (
-          <PairLinkMarker link={pairLink} onLocate={onLocatePartner} />
         ) : null}
       </small>
     </div>
@@ -3421,30 +3552,12 @@ function InspectorOverview({
 
 function TraceInspector({
   activeTab,
-  agentView,
   atom,
   event,
   index,
   node,
   onActiveTabChange,
-  overlayAtoms,
-  overlaySelectedEventId,
-  overlayRunningEventId,
-  overlayFollowing,
-  overlayFollowAvailable,
-  overlayAgentRunDurationMs,
-  overlayAgentRunExecuting,
-  overlayAgentRunState,
   apiBase,
-  messageStepper,
-  overlayAgentPlatform,
-  overlaySearchEvent,
-  onOverlayFollowingChange,
-  onOverlayReturnToBottom,
-  onOverlaySelectEvent,
-  overlayPayloadForAtom,
-  overlayVariantForAtom,
-  overlayQuestionEventId,
   matchedQuestion,
   answerDrafts,
   onAnswerDraftChange,
@@ -3455,63 +3568,18 @@ function TraceInspector({
   onQuestionPanelModeChange,
   questionDocked,
   settledQuestion,
-  overlayOpen,
-  onOverlayOpenChange,
+  onOpenPayloadView,
 }: {
   activeTab: string;
-  /** Same events as the overlay rail, projected as the Agent artifacts. */
-  agentView: AgentView;
+  /** Switch the canvas to AGENT RECORD — the record's only home. */
+  onOpenPayloadView: () => void;
   atom: HarnessNodeData | null;
   event: TraceEvent | null;
   index: number;
   node: TraceNodeType | null;
   onActiveTabChange: (tab: string) => void;
-  /** The run's message chain (LOG-standard rows) for the overlay's left rail. */
-  overlayAtoms: PayloadOverlayAtom[];
-  /** The console's selected event — the rail highlights and previews it. */
-  overlaySelectedEventId: string;
-  /** The event the LOG marks as executing (its START row), for the rail marker. */
-  overlayRunningEventId: string;
-  /** Whether the console is live-following the executing run. */
-  overlayFollowing: boolean;
-  /** Whether the open run is executing at all (the follow toggle's gate). */
-  overlayFollowAvailable: boolean;
-  /**
-   * The displayed message's execution time for the Agent view's header:
-   * the root display state's duration (prompt-anchored, timeout-capped),
-   * `null` when the message has no clock of its own.
-   */
-  overlayAgentRunDurationMs?: number | null;
-  /**
-   * The displayed message's status and cause, for the Agent header's hover
-   * card: `timeout` is derived, every other reason is recorded.
-   */
-  overlayAgentRunState?: {
-    status: TraceRunStatus;
-    reason: RunTerminalReason | null;
-    detail: string | null;
-  } | null;
   /** The service base, for the image preview window's file endpoint. */
   apiBase: string;
-  /** ‹ n/N › message stepping, rendered in the overlay's header. */
-  messageStepper?: {
-    activeKey: string;
-    onStep: (delta: 1 | -1) => void;
-    runs: import("./types/trace").TracePromptRun[];
-  } | null;
-  /** Whether the selected message is executing — drives the Agent view's loading / scroll control. */
-  overlayAgentRunExecuting: boolean;
-  /** The agent that produced the run, for the dialog header's brand mark. */
-  overlayAgentPlatform?: PlatformId;
-  /** Deep payload match for the rail's search (shared per-event haystacks). */
-  overlaySearchEvent: (eventId: string, needle: string) => boolean;
-  onOverlayFollowingChange: (following: boolean) => void;
-  onOverlayReturnToBottom: () => void;
-  onOverlaySelectEvent: (atomId: string, eventId: string) => void;
-  overlayPayloadForAtom: (atomId: string, eventId?: string) => unknown;
-  overlayVariantForAtom: (atomId: string, eventId?: string) => "default" | "question";
-  /** The question that matches the current view, for the Agent view's form. */
-  overlayQuestionEventId: string | null;
   matchedQuestion: MatchedQuestionInteraction | null;
   answerDrafts: Readonly<Record<string, string>>;
   onAnswerDraftChange: (question: string, text: string) => void;
@@ -3532,9 +3600,6 @@ function TraceInspector({
   questionDocked: boolean;
   /** The request that just closed, kept for the settle window. */
   settledQuestion: InteractionDraft | null;
-  /** Whether the wide payload layer is open — hoisted so the footer can open it too. */
-  overlayOpen: boolean;
-  onOverlayOpenChange: (open: boolean) => void;
 }) {
   // The Output tab shows the same prepared content the wide layer previews:
   // one extraction pipeline for both surfaces, with the raw JSON still one
@@ -3692,9 +3757,9 @@ function TraceInspector({
         </Badge>
         {activeTab !== "overview" ? (
           <Button
-            aria-label="放大查看完整内容"
+            aria-label="在画布中查看 Agent 记录"
             className="inspector-header__expand"
-            onClick={() => onOverlayOpenChange(true)}
+            onClick={onOpenPayloadView}
             size="console-icon"
             type="button"
             variant="console"
@@ -3759,20 +3824,30 @@ function TraceInspector({
                 ) : tab === "output" ? (
                   <div className="inspector-output">
                     <div className="inspector-output__bar">
-                      <Button
-                        onClick={() => setOutputView("preview")}
-                        size="sm"
-                        variant={outputView === "preview" ? "secondary" : "ghost"}
+                      {/* The same pill switch the canvas and prompt panes use:
+                          one segmented control, not two loose buttons. */}
+                      <ToggleGroup
+                        aria-label="Output view"
+                        className="prompt-input__mode prompt-input__mode--compact"
+                        onValueChange={(value) => {
+                          if (value) {
+                            setOutputView(value as "preview" | "code");
+                          }
+                        }}
+                        spacing={0}
+                        type="single"
+                        value={outputView}
+                        variant="outline"
                       >
-                        Preview
-                      </Button>
-                      <Button
-                        onClick={() => setOutputView("code")}
-                        size="sm"
-                        variant={outputView === "code" ? "secondary" : "ghost"}
-                      >
-                        Code
-                      </Button>
+                        <ToggleGroupItem aria-label="Preview output" value="preview">
+                          <Eye data-icon="inline-start" />
+                          Preview
+                        </ToggleGroupItem>
+                        <ToggleGroupItem aria-label="View output code" value="code">
+                          <Code2 data-icon="inline-start" />
+                          Code
+                        </ToggleGroupItem>
+                      </ToggleGroup>
                     </div>
                     {outputView === "preview" ? (
                       <MarkdownView source={outputPreview.source} />
@@ -3801,42 +3876,6 @@ function TraceInspector({
           ) : null}
         </div>
       </Tabs>
-      <PayloadOverlay
-        atoms={overlayAtoms}
-        agentView={agentView}
-        agentRunDurationMs={overlayAgentRunDurationMs}
-        agentRunExecuting={overlayAgentRunExecuting}
-        agentRunState={overlayAgentRunState}
-        apiBase={apiBase}
-        messageStepper={messageStepper}
-        platform={overlayAgentPlatform}
-        cacheScope={activeTab}
-        followAvailable={overlayFollowAvailable}
-        following={overlayFollowing}
-        label={`事件载荷检视 · ${activeTab === "input" ? "输入载荷" : activeTab === "output" ? "输出载荷" : "原始数据"}`}
-        onFollowingChange={onOverlayFollowingChange}
-        onOpenChange={onOverlayOpenChange}
-        onReturnToBottom={onOverlayReturnToBottom}
-        onSelectAtom={onOverlaySelectEvent}
-        open={overlayOpen}
-        payloadForAtom={overlayPayloadForAtom}
-        questionBinding={questionBinding}
-        questionEventId={overlayQuestionEventId}
-        variantForAtom={overlayVariantForAtom}
-        runningEventId={overlayRunningEventId}
-        searchEvent={overlaySearchEvent}
-        selectedEventId={overlaySelectedEventId}
-        payload={
-          activeTab === "input" && questionEvent
-            ? questionEvent.payload
-            : activeTab === "input" && promptEvent
-              ? promptEvent.payload
-              : activeTab === "input" || activeTab === "output" || activeTab === "raw"
-                ? payloadByTab[activeTab]
-                : null
-        }
-        variant={activeTab === "input" && questionEvent ? "question" : "default"}
-      />
     </section>
   );
 }
@@ -3862,8 +3901,8 @@ function TrajectoryRow({
   depth,
   expandable = false,
   expanded = false,
+  locating = false,
   onActivate,
-  onHover,
   onLocatePartner,
   onToggle,
   partnerSelected = false,
@@ -3875,8 +3914,9 @@ function TrajectoryRow({
   depth: number;
   expandable?: boolean;
   expanded?: boolean;
+  /** Brief flash while this row is the target of an explicit locate. */
+  locating?: boolean;
   onActivate: () => void;
-  onHover?: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onLocatePartner?: (eventId: string) => void;
   onToggle?: () => void;
   partnerSelected?: boolean;
@@ -3896,11 +3936,11 @@ function TrajectoryRow({
         "trajectory-row",
         expandable && "is-loop",
         selected && "is-selected",
+        locating && "is-locating",
         partnerSelected && !selected && "is-pair-partner",
       )}
       style={{ "--depth": depth } as CSSProperties}
       onClick={onActivate}
-      onPointerOver={onHover}
       onKeyDown={(keyEvent) => {
         if (keyEvent.key === "Enter" || keyEvent.key === " ") {
           keyEvent.preventDefault();
@@ -4004,219 +4044,6 @@ function loopRowForTurn(turn: TrajectoryTurn): TrajectoryDisplayRow {
   };
 }
 
-/**
- * The hover card's body, fed by the *paired* duration statistics:
- * `pairDuration` is the hovered block's own closed start→end span (null when
- * it is not part of a closed pair), and `pairTotal` is the sum of the closed
- * pair spans in the block — set for a turn block, undefined for a single atom.
- * Unpaired events contribute nothing to either, so a block with no closed pair
- * simply omits the badge instead of printing a 0.
- */
-type TrajectoryHoverDetails = {
-  /** The atom's closed start→end span, `null` when it is not a closed pair. */
-  pairDuration: number | null;
-  /** `T<turn>·#<start> ↔ #<end>`: both LOG rows of the pair, turn included. */
-  pairLabel?: string;
-  /** Sum of the closed pair spans inside the block; a turn block only. */
-  pairTotal?: number;
-  /** The atom's own wall-time span; a single atom only. */
-  duration?: number;
-  /** The concrete event name this atom stands for (e.g. `Read`). */
-  eventName?: string;
-  /** The tool a tool atom runs, when its event carries one. */
-  toolName?: string;
-  /** The atom's category (TYPE) — resolves the same way as the row badge. */
-  type?: string;
-  status: string;
-  subtitle: string;
-  title: string;
-};
-
-type TrajectoryHoverCard = {
-  details: TrajectoryHoverDetails;
-  key: string;
-};
-
-function TrajectoryDetailsCard({ details }: { details: TrajectoryHoverDetails }) {
-  const pairShown = details.pairDuration !== null;
-  // A lane slot's title is already the tool (`Read`), so repeating the same
-  // tool on the EVENT line reads as a second, unexplained field. Only show it
-  // when it adds information the title does not already carry.
-  const toolName =
-    details.toolName &&
-    details.toolName !== details.title &&
-    !details.title.includes(details.toolName)
-      ? details.toolName
-      : null;
-  // Every field uses one value size and one label size (see the card's CSS
-  // type scale); colour, not font size, tells the fields apart. The duration
-  // carries its heat class and the status keeps its own semantic colour, so
-  // "how long" and "how it ended" never read as the same thing.
-  return (
-    <div className="trajectory-hover__card">
-      <strong>{details.title}</strong>
-      <span className="trajectory-hover__subtitle">{details.subtitle}</span>
-      {details.type ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">TYPE</b> ·{" "}
-          <i className="trajectory-hover__value is-type">{details.type}</i>
-        </span>
-      ) : null}
-      {details.eventName ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">EVENT</b> ·{" "}
-          <i className="trajectory-hover__value is-event">
-            {details.eventName}
-          </i>
-          {toolName ? (
-            <i className="trajectory-hover__tool"> {toolName}</i>
-          ) : null}
-        </span>
-      ) : null}
-      {pairShown ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">PAIR</b> ·{" "}
-          {details.pairLabel ? (
-            <i className="trajectory-hover__pair">{details.pairLabel} · </i>
-          ) : null}
-          <i
-            className={`trajectory-hover__duration heat-${durationHeatClass(
-              details.pairDuration as number,
-            )}`}
-          >
-            {formatDurationMs(details.pairDuration as number)}
-          </i>
-        </span>
-      ) : null}
-      {details.duration !== undefined && !pairShown ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">DURATION</b> ·{" "}
-          <i
-            className={`trajectory-hover__duration heat-${durationHeatClass(
-              details.duration,
-            )}`}
-          >
-            {formatDurationMs(details.duration)}
-          </i>
-        </span>
-      ) : null}
-      {details.pairTotal !== undefined ? (
-        <span className="trajectory-hover__field">
-          <b className="trajectory-hover__label">PAIRS</b> ·{" "}
-          <i className="trajectory-hover__duration">
-            {formatDurationMs(details.pairTotal)}
-          </i>
-        </span>
-      ) : null}
-      <span className="trajectory-hover__field">
-        <b className="trajectory-hover__label">STATUS</b> ·{" "}
-        <i className={`trajectory-hover__status status-${details.status}`}>
-          {details.status}
-        </i>
-      </span>
-    </div>
-  );
-}
-
-/**
- * One hover card serves the whole trajectory list, mirroring the RUN HISTORY
- * controlled layer: a single fixed layer that follows the hovered block and
- * re-positions imperatively, so a fast sweep across rows never leaves a stale
- * card behind and the card stays open while the pointer moves onto it.
- */
-const TrajectoryHoverCardLayer = memo(function TrajectoryHoverCardLayer({
-  anchorRef,
-  card,
-  cardRef,
-  onCardPointerLeave,
-}: {
-  anchorRef: RefObject<HTMLElement | null>;
-  card: TrajectoryHoverCard | null;
-  cardRef: RefObject<HTMLDivElement | null>;
-  onCardPointerLeave: (event: ReactPointerEvent<HTMLDivElement>) => void;
-}) {
-  useLayoutEffect(() => {
-    if (!card) {
-      return undefined;
-    }
-    const element = cardRef.current;
-    if (!element) {
-      return undefined;
-    }
-    let frame = 0;
-    const place = () => {
-      frame = 0;
-      const anchor = anchorRef.current;
-      if (!anchor || !anchor.isConnected) {
-        element.style.visibility = "hidden";
-        return;
-      }
-      // The card anchors to a block in either the list or the lane overview;
-      // hide it when that block has scrolled vertically out of its panel.
-      const panelBounds = anchor
-        .closest(".trajectory-list, .trajectory-map")
-        ?.getBoundingClientRect();
-      const anchorBounds = anchor.getBoundingClientRect();
-      if (
-        panelBounds &&
-        (anchorBounds.bottom < panelBounds.top ||
-          anchorBounds.top > panelBounds.bottom)
-      ) {
-        element.style.visibility = "hidden";
-        return;
-      }
-      const cardBounds = element.getBoundingClientRect();
-      const gap = 8;
-      const onRight = anchorBounds.right + gap;
-      const onLeft = anchorBounds.left - gap - cardBounds.width;
-      const left =
-        onRight + cardBounds.width <= window.innerWidth - gap
-          ? onRight
-          : Math.max(
-              gap,
-              Math.min(onLeft, window.innerWidth - gap - cardBounds.width),
-            );
-      const top = Math.min(
-        Math.max(gap, anchorBounds.top),
-        Math.max(gap, window.innerHeight - gap - cardBounds.height),
-      );
-      element.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
-      element.style.visibility = "visible";
-    };
-    const schedule = () => {
-      if (frame) {
-        return;
-      }
-      frame = window.requestAnimationFrame(place);
-    };
-    place();
-    document.addEventListener("scroll", schedule, true);
-    window.addEventListener("resize", schedule);
-    return () => {
-      if (frame) {
-        window.cancelAnimationFrame(frame);
-      }
-      document.removeEventListener("scroll", schedule, true);
-      window.removeEventListener("resize", schedule);
-    };
-  }, [anchorRef, card, cardRef]);
-
-  if (!card) {
-    return null;
-  }
-
-  return (
-    <div
-      className="trajectory-hover__layer"
-      onPointerLeave={onCardPointerLeave}
-      ref={cardRef}
-      role="tooltip"
-    >
-      <TrajectoryDetailsCard key={card.key} details={card.details} />
-    </div>
-  );
-});
-
 const TrajectoryView = memo(function TrajectoryView({
   atomNodes,
   atomicEvents,
@@ -4276,166 +4103,19 @@ const TrajectoryView = memo(function TrajectoryView({
   );
   const listRef = useRef<HTMLDivElement | null>(null);
   const locateRequestRef = useRef(locateRequest);
-  // One controlled hover layer per list (mirrors RUN HISTORY): the card is a
-  // single fixed layer that follows the hovered block, so sweeping across the
-  // trajectory rows never leaves a stale tooltip behind.
-  const [hoverCard, setHoverCard] = useState<TrajectoryHoverCard | null>(null);
-  const hoverCardRef = useRef<HTMLDivElement | null>(null);
-  const hoverAnchorRef = useRef<HTMLElement | null>(null);
-
-  const closeHoverCard = useCallback(() => {
-    hoverAnchorRef.current = null;
-    setHoverCard((current) => (current === null ? current : null));
-  }, []);
-
-  const hasHoverCard = hoverCard !== null;
-  // Capture-phase watchdog: hide the card the moment the pointer is over
-  // neither the card nor its anchor row (leaving through a gap, scrolling the
-  // row away, or the window losing focus).
-  useEffect(() => {
-    if (!hasHoverCard) {
-      return undefined;
-    }
-    const handlePointerMove = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) {
-        return;
+  // A locate briefly lights the target row so a smooth scroll that lands in a
+  // dense list still says *which* atom was picked. Cleared on a timer so a
+  // later selection re-arms the flash even for the same atom.
+  const [locatingAtomId, setLocatingAtomId] = useState("");
+  const locateFlashTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (locateFlashTimerRef.current !== null) {
+        window.clearTimeout(locateFlashTimerRef.current);
       }
-      if (
-        hoverCardRef.current?.contains(target) ||
-        hoverAnchorRef.current?.contains(target)
-      ) {
-        return;
-      }
-      closeHoverCard();
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeHoverCard();
-      }
-    };
-    window.addEventListener("pointermove", handlePointerMove, true);
-    window.addEventListener("blur", closeHoverCard);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove, true);
-      window.removeEventListener("blur", closeHoverCard);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [closeHoverCard, hasHoverCard]);
-
-  // Entering a block (any part of it) shows the card; the state update is
-  // skipped when nothing changed so a fast sweep doesn't re-render at
-  // pointer-event rate.
-  const handleRowHover = useCallback(
-    (
-      event: ReactPointerEvent<HTMLElement>,
-      key: string,
-      details: TrajectoryHoverDetails,
-    ) => {
-      hoverAnchorRef.current = event.currentTarget;
-      setHoverCard((current) =>
-        current !== null && current.key === key
-          ? current
-          : { details, key },
-      );
     },
     [],
   );
-
-  // Leaving the list only dismisses the card when the pointer did not move
-  // onto it; leaving the card only dismisses when it did not move back onto a
-  // row.
-  const handleListPointerLeave = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const card = hoverCardRef.current;
-      if (
-        card &&
-        event.relatedTarget instanceof Node &&
-        card.contains(event.relatedTarget)
-      ) {
-        return;
-      }
-      closeHoverCard();
-    },
-    [closeHoverCard],
-  );
-
-  const handleCardPointerLeave = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const list = listRef.current;
-      const anchor = hoverAnchorRef.current;
-      if (
-        event.relatedTarget instanceof Node &&
-        (list?.contains(event.relatedTarget) ||
-          anchor?.contains(event.relatedTarget))
-      ) {
-        return;
-      }
-      closeHoverCard();
-    },
-    [closeHoverCard],
-  );
-
-  // The two kinds of block each carry their closed-pair statistics: an atom
-  // block shows its own pair span, a turn block shows the sum of the pair
-  // spans inside it.
-  const atomHoverDetails = useCallback(
-    (atom: TrajectoryAtom): TrajectoryHoverDetails => ({
-      duration: atom.duration,
-      eventName: atom.event.eventName,
-      pairDuration: atom.pairDuration,
-      // The hover card names *both* rows of the pair, while the compact row
-      // marker names only the other half. Both come from the same link.
-      pairLabel: atom.pairLink
-        ? `T${atom.pairLink.turn}·${atom.pairLink.rows}`
-        : undefined,
-      status: atom.status,
-      subtitle: `${atom.key} · turn ${atom.turn}`,
-      title: atom.label,
-      toolName: atom.event.toolName || undefined,
-      type: atomTypeLabel(atom.key, atom.kind),
-    }),
-    [],
-  );
-  const turnHoverDetails = useCallback(
-    (turn: TrajectoryTurn): TrajectoryHoverDetails => ({
-      pairDuration: null,
-      // A turn with no closed pair omits PAIRS entirely; a pair that really
-      // spans 0ms still prints `0ms`.
-      pairTotal: turn.pairCount > 0 ? turn.totalPairDuration : undefined,
-      status: turn.status,
-      subtitle: `turn ${turn.turn} · ${turn.atoms.length} atoms`,
-      title: "Loop Turn",
-      type: "LOOP",
-    }),
-    [],
-  );
-  // The lane overview's slots stand for a node range; hovering one shows the
-  // range, the newest event it maps to, its tool and its status — the same
-  // lean, accurate card the rows use, so the map and the list agree. A slot
-  // lives on one lane, so its TYPE is that lane's label (Input / Model / Tools)
-  // — the only category that is still true for a range of atoms.
-  const slotHoverDetails = useCallback(
-    (slot: TrajectoryMapSlot): TrajectoryHoverDetails => {
-      const target = nodes[slot.end];
-      const event = target?.data.endEvent || target?.data.startEvent;
-      const laneLabel =
-        trajectoryLanes.find((lane) => lane.lane === slot.lane)?.label;
-      return {
-        duration: undefined,
-        eventName: event?.eventName,
-        pairDuration: null,
-        status: slot.status,
-        subtitle: `#${slot.start + 1}–#${slot.end + 1} · ${slot.count} 事件`,
-        title: target?.data.label ?? "Atom",
-        toolName: event?.toolName || undefined,
-        type: laneLabel,
-      };
-    },
-    [nodes],
-  );
-
   const allAtoms = useMemo(
     () => [
       ...model.context,
@@ -4519,7 +4199,18 @@ const TrajectoryView = memo(function TrajectoryView({
       list,
       list?.querySelector<HTMLElement>(".trajectory-row.is-selected") ?? null,
       explicitLocate,
+      true,
     );
+    // Flash the row we just brought into view; the timer re-arms on every
+    // locate, so picking the same atom twice still lights it up.
+    setLocatingAtomId(selectedTrajectoryAtomId);
+    if (locateFlashTimerRef.current !== null) {
+      window.clearTimeout(locateFlashTimerRef.current);
+    }
+    locateFlashTimerRef.current = window.setTimeout(() => {
+      locateFlashTimerRef.current = null;
+      setLocatingAtomId("");
+    }, 900);
     return undefined;
   }, [
     locateRequest,
@@ -4552,36 +4243,6 @@ const TrajectoryView = memo(function TrajectoryView({
     () => buildTrajectoryMapSlots(nodes, TRAJECTORY_MAP_MAX_SLOTS),
     [nodes],
   );
-  // A card anchored to a block stays open while that block is still rendered.
-  // The model is rebuilt on every streamed batch, so keying this off `model`
-  // identity closed the card on every event while the pointer sat still (a
-  // pointerenter does not fire again by itself). Only a block that disappears
-  // — a collapsed turn, an atom that leaves the window, a re-bucketed slot —
-  // invalidates its card; a live batch that appends atoms leaves it open.
-  useEffect(() => {
-    if (!hoverCard) {
-      return;
-    }
-    const rendered = new Set<string>();
-    for (const turn of model.turns) {
-      rendered.add(`turn-${turn.turn}`);
-      if (!expandedTurns.has(turn.turn)) {
-        continue;
-      }
-      for (const atom of turn.atoms) {
-        rendered.add(atom.id);
-      }
-    }
-    for (const atom of model.context) {
-      rendered.add(atom.id);
-    }
-    for (const slot of mapSlots) {
-      rendered.add(`slot-${slot.key}`);
-    }
-    if (!rendered.has(hoverCard.key)) {
-      closeHoverCard();
-    }
-  }, [closeHoverCard, expandedTurns, hoverCard, mapSlots, model]);
   // Width comes from the *busiest* lane: every slot then has room for at least
   // TRAJECTORY_MIN_SLOT_PX and the track scrolls instead of compressing.
   const maxLaneSlotCount = useMemo(() => {
@@ -4746,13 +4407,6 @@ const TrajectoryView = memo(function TrajectoryView({
                           (target.data.endEvent || target.data.startEvent).id,
                         )
                       }
-                      onPointerOver={(hoverEvent) =>
-                        handleRowHover(
-                          hoverEvent,
-                          `slot-${slot.key}`,
-                          slotHoverDetails(slot),
-                        )
-                      }
                       onKeyDown={(keyEvent) => {
                         if (
                           keyEvent.key === "Enter" ||
@@ -4780,13 +4434,11 @@ const TrajectoryView = memo(function TrajectoryView({
       </div>
       <div
         className="trajectory-list"
-        onPointerLeave={handleListPointerLeave}
         ref={listRef}
       >
         {display.turns.map((turn) => {
           const isExpanded = expandedTurns.has(turn.turn);
           const loopRow = loopRowForTurn(turn);
-          const turnKey = `turn-${turn.turn}`;
           return (
             <section
               key={turn.turn}
@@ -4802,13 +4454,6 @@ const TrajectoryView = memo(function TrajectoryView({
                 expandable
                 expanded={isExpanded}
                 onActivate={() => onSelect(turn.event.id)}
-                onHover={(hoverEvent) =>
-                  handleRowHover(
-                    hoverEvent,
-                    turnKey,
-                    turnHoverDetails(turn),
-                  )
-                }
                 onToggle={() => toggleTurn(turn.turn)}
                 row={loopRow}
                 selected={false}
@@ -4819,14 +4464,8 @@ const TrajectoryView = memo(function TrajectoryView({
                     <TrajectoryRow
                       depth={1}
                       key={atom.id}
+                      locating={atom.id === locatingAtomId}
                       onActivate={() => onSelect(atom.event.id, atom.atomId)}
-                      onHover={(hoverEvent) =>
-                        handleRowHover(
-                          hoverEvent,
-                          atom.id,
-                          atomHoverDetails(atom),
-                        )
-                      }
                       onLocatePartner={onLocatePartner}
                       partnerSelected={
                         pairMarkerOwnerIds.has(atom.id) &&
@@ -4853,14 +4492,8 @@ const TrajectoryView = memo(function TrajectoryView({
               <TrajectoryRow
                 depth={0}
                 key={atom.id}
+                locating={atom.id === locatingAtomId}
                 onActivate={() => onSelect(atom.event.id, atom.atomId)}
-                onHover={(hoverEvent) =>
-                  handleRowHover(
-                    hoverEvent,
-                    atom.id,
-                    atomHoverDetails(atom),
-                  )
-                }
                 onLocatePartner={onLocatePartner}
                 partnerSelected={
                   pairMarkerOwnerIds.has(atom.id) &&
@@ -4875,12 +4508,6 @@ const TrajectoryView = memo(function TrajectoryView({
           </section>
         ) : null}
       </div>
-      <TrajectoryHoverCardLayer
-        anchorRef={hoverAnchorRef}
-        card={hoverCard}
-        cardRef={hoverCardRef}
-        onCardPointerLeave={handleCardPointerLeave}
-      />
     </section>
   );
 });
@@ -4897,8 +4524,8 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay,
   onSpeedChange,
   onExit,
-  canOpenOverlay,
-  onOpenOverlay,
+  canOpenPayload,
+  onOpenPayload,
 }: {
   events: TraceEvent[];
   cursor: number;
@@ -4912,10 +4539,10 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay: () => void;
   onSpeedChange: (speed: number) => void;
   onExit: () => void;
-  /** Whether a message is selected — the expand affordance is pointless without one. */
-  canOpenOverlay: boolean;
-  /** Open the wide payload layer for the selected message. */
-  onOpenOverlay: () => void;
+  /** Whether a message is selected — the payload affordance is pointless without one. */
+  canOpenPayload: boolean;
+  /** Switch the canvas to AGENT RECORD for the selected message. */
+  onOpenPayload: () => void;
 }) {
   const move = (nextCursor: number) => {
     onSeek(Math.max(0, Math.min(events.length - 1, nextCursor)));
@@ -5013,15 +4640,15 @@ const ReplayFooter = memo(function ReplayFooter({
           <Radio data-icon="inline-start" />
           Live
         </Button>
-        {canOpenOverlay ? (
+        {canOpenPayload ? (
           <IconAction
-            label="展开全局弹窗查看选中消息"
+            label="在画布中查看 Agent 记录"
             variant="playback"
             size="playback-icon"
             side="top"
-            onClick={onOpenOverlay}
+            onClick={onOpenPayload}
           >
-            <Maximize2 />
+            <Braces />
           </IconAction>
         ) : null}
       </div>
@@ -5625,11 +5252,13 @@ export default function App() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedAtomId, setSelectedAtomId] =
     useState<AtomSelection>(undefined);
-  // The wide payload layer's open state lives here (not in the inspector) so
-  // the replay footer can open it too — an affordance shown only when a
-  // message is selected, letting a reader jump from the transport bar to the
-  // full inspector without first clicking into the inspector header.
-  const [overlayOpen, setOverlayOpen] = useState(false);
+  // AGENT RECORD's Agent / Preview / Code reading. A browser preference:
+  // it persists across reloads so the payload view reopens the way it was left,
+  // and an invalid stored value falls back to the default without a legacy key
+  // to migrate.
+  const [payloadViewMode, setPayloadViewMode] = useState<PayloadViewMode>(
+    () => resolvePayloadViewMode(window.localStorage),
+  );
   // The canvas view and the runtime-atom filter are user preferences, not
   // session state: both survive a reload through localStorage so the studio
   // reopens the way it was left.
@@ -5639,10 +5268,12 @@ export default function App() {
       storageKeys.activeView,
       appDefaults.activeView,
     );
-    return stored === "topology" || stored === "trajectory"
-      ? stored
-      : appDefaults.activeView;
+    return isActiveView(stored) ? stored : appDefaults.activeView;
   });
+  // AGENT RECORD reads like a page, not a canvas: the EVENTS column and the
+  // playback bar are graph-view chrome, and keeping them would squeeze a tool
+  // result into 700px. Both step aside while this view is on screen.
+  const payloadView = activeView === "payload";
   // The trajectory view builds its turn model from every event and atom. That
   // is real work for a long run, so the view is mounted on first use instead
   // of on every session selection while the topology is what is on screen.
@@ -5818,6 +5449,10 @@ export default function App() {
   );
   const [locateRequest, setLocateRequest] = useState(0);
   const [trajectoryLocateRequest, setTrajectoryLocateRequest] = useState(0);
+  // AGENT RECORD's own locate token: the global search, the inspector and the
+  // record's rail all reveal an event through this one counter, exactly like
+  // the topology and the trajectory own theirs.
+  const [payloadLocateRequest, setPayloadLocateRequest] = useState(0);
   const [logLocateRequest, setLogLocateRequest] = useState(0);
   const [inspectorTab, setInspectorTab] = useState<string>(() =>
     readStorageValue(
@@ -6242,6 +5877,14 @@ export default function App() {
       consoleOpen,
     );
   }, [consoleOpen]);
+
+  useEffect(() => {
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.payloadViewMode,
+      payloadViewMode,
+    );
+  }, [payloadViewMode]);
 
   // First committed app frame: navigation start → here, exposed through
   // window.__astroPerf as the first-screen metric.
@@ -6690,13 +6333,10 @@ export default function App() {
     }
     pushNotice("info", "示例数据不可用", demoError);
   }, [demoError, pushNotice]);
-  // The sync budget timer is armed with the resume logic below
-  // (`resumeSync`): a cap change must be able to reopen the stream, so the
-  // effect lives next to the only definition of "resume".
-
   // The budget expiring is a silent switch-over in the header; say it out loud
-  // once, together with the way back. `syncStopped` is also set on resume and
-  // restart, so the announcement is guarded by its own flag.
+  // once, together with the only two ways back: reload the page or restart the
+  // service. Neither clicking the chip nor raising the cap reopens the stream —
+  // the spent window stays spent until a fresh load starts a new one.
   const announcedSyncPauseRef = useRef(false);
   useEffect(() => {
     if (!syncStopped) {
@@ -6709,8 +6349,8 @@ export default function App() {
     announcedSyncPauseRef.current = true;
     pushNotice(
       "info",
-      `已达最长同步时长（${getMaxSyncLabel(maxSync)}），已暂停接收新事件`,
-      "点击顶部的 paused 按钮、重启服务，或在设置里调高「最长同步时长」，都可以继续同步",
+      `已达最长同步时长（${getMaxSyncLabel(maxSync)}），已停止接收新事件`,
+      "刷新页面或重启本地服务后重新开始同步；期间设置里的上限也不会重新打开事件流",
     );
   }, [maxSync, pushNotice, syncStopped]);
 
@@ -7089,19 +6729,11 @@ export default function App() {
   const latestPromptRun = activePromptRuns.at(-1);
   const activeEvents =
     activePromptRun?.events ?? activeSession?.events ?? EMPTY_EVENTS;
-  // The Agent view is a pure projection of the same events the overlay rail
-  // uses. Memoize it so a once-per-second `now` tick never rebuilds the steps —
-  // and only build it while the overlay is open: the projection walks every
-  // event of the run (turn index, pair spans, steps), which is the single most
-  // expensive derivation per streaming batch, and the dialog mounts nothing
-  // while closed. Opening the overlay derives it once, on that render.
-  const overlayAgentView = useMemo(
-    () =>
-      overlayOpen
-        ? buildAgentView(activeEvents, platformId)
-        : EMPTY_AGENT_VIEW,
-    [activeEvents, overlayOpen, platformId],
-  );
+  // The Agent view is a pure projection of the same events the AGENT RECORD
+  // chain uses. It is built once inside the single `payloadDocument` projection
+  // (below), gated on the left column being open — not on the enlarged dialog —
+  // so the docked panel and the dialog share one chain. The per-second `now`
+  // tick stays out of that memo's deps, so a live run never rebuilds the steps.
   const activeDisplayState = activePromptRun
     ? getRunDisplayState(
         activePromptRun,
@@ -7121,7 +6753,7 @@ export default function App() {
   // timeout-capped), so the two surfaces can never disagree. The root's
   // secondly `now` tick advances it while the run is live; an ended message
   // keeps its recorded total.
-  const overlayAgentRunDurationMs = activeDisplayState?.duration ?? null;
+  const payloadRunDurationMs = activeDisplayState?.duration ?? null;
   // Why the displayed message ended, for the header clock's hover card. The
   // recorded reason wins; a live run past its budget reports `timeout` through
   // the same helper the RUN HISTORY row uses, so the two surfaces agree.
@@ -7140,17 +6772,13 @@ export default function App() {
           appTimings.activeRunTimeoutMs,
         )
       : null;
-  const overlayAgentRunState = activeDisplayState
+  const payloadRunState = activeDisplayState
     ? {
         status: activeDisplayState.status,
         reason: overlayAgentTerminal?.reason ?? null,
         detail: overlayAgentTerminal?.detail ?? null,
       }
     : null;
-  // The dialog header carries the producing agent's brand; the recorder's
-  // client version is deliberately not shown — it belongs to the envelope,
-  // not to the captured event.
-  const overlayAgentPlatform = platformId;
   // Clicking any executing run opens Live: follow mode is allowed while the
   // ACTIVE run executes, not only for the newest session in the window.
   const promptExecuting = isPromptExecuting(
@@ -7383,64 +7011,11 @@ export default function App() {
     () => activeEvents.findIndex((event) => event.id === selectedEventId),
     [activeEvents, selectedEventId],
   );
-  // The payload overlay's left rail is the run's message chain in the LOG's
-  // own data standard: every event of the run the LOG renders, with the same
-  // `buildLogEntries` result the LOG row prints — sequence number, TYPE badge,
-  // turn, pair duration and pair link — plus the harness atom id the event
-  // commits to. It is a view of this one selection, never a second one:
-  // picking a row lands on the same state the LOG's own select handler writes.
-  // Store only display fields here so the overlay needs no knowledge of
-  // TraceEvent / HarnessNodeData. (The LOG computes the same builder inside
-  // AtomicLog; two O(n) passes per batch keep both readers on one definition
-  // without widening the LOG's contract.) Both passes are **gated on the open
-  // dialog** like `overlayAgentView` above: while the overlay is closed no
-  // consumer reads the chain, and a 20k-event run paid the walks on every
-  // batch anyway.
-  const overlayAtoms = useMemo<PayloadOverlayAtom[]>(
-    () =>
-      overlayOpen
-        ? buildLogEntries(activeEvents, platformId).map(
-            ({ event, index, atomType, pairDuration, pairLink, turn }) => {
-              const durationLabel =
-                pairDuration === null ? null : formatDurationMs(pairDuration);
-              return {
-                id: event.id,
-                atomId: getAtomIdForEvent(event, platformId),
-                index: index + 1,
-                key: getTraceEventKey(event),
-                eventName: event.eventName,
-                status: event.status || "complete",
-                sequence: formatLogSequence(index + 1),
-                turn,
-                timestamp: event.capturedAt,
-                dateLabel: formatDate(event.capturedAt),
-                clockLabel: formatClock(event.capturedAt),
-                action: getEventAction(event),
-                summary: getEventSummary(event),
-                // The TYPE badge reads the primary atom's label *and tone* —
-                // the same atom the canvas colours — so the badge and the
-                // highlighted node on the canvas agree at a glance.
-                type: atomType?.label ?? "",
-                typeTone: atomType?.tone ?? "unknown",
-                tone: eventMeta[event.eventName]?.tone || "unknown",
-                pairDuration,
-                durationLabel,
-                durationHeat:
-                  pairDuration === null ? null : durationHeatClass(pairDuration),
-                pairLink,
-              };
-            },
-          )
-        : EMPTY_OVERLAY_ATOMS,
-    [activeEvents, overlayOpen, platformId],
-  );
-  // Resolve any overlay row's payload for the active tab without rebuilding
-  // the inspector's whole tab model. The dialog caches each prepared preview
-  // by event id, so switching rows in its rail is a lookup, not a re-render of
-  // this tree — the source of the old switch lag. A stable Set of question
-  // atom ids keeps the question variant scoped to the atom that is actually
-  // being previewed; a row whose own event carries the question display key
-  // (or a plan) previews as a question even when its atom aggregates more.
+  // The stable set of question atoms: the AGENT RECORD document scopes the
+  // question variant to the atom actually being previewed — a row whose own
+  // event carries the question display key (or a plan) previews as a question
+  // even when its atom aggregates more. The atom chain and the Agent view are
+  // built once inside the single `payloadDocument` projection below.
   const questionAtomIds = useMemo(
     () =>
       new Set(
@@ -7449,82 +7024,6 @@ export default function App() {
           .map((node) => node.id),
       ),
     [harnessFlow.nodes],
-  );
-  // The row-event lookup the dialog's payload resolution needs. Gated on the
-  // open dialog like the other overlay derivations: while it is closed none of
-  // the consumers below is invoked, so building the id→event Map (one entry
-  // per run event, rebuilt per batch) would be pure per-batch waste.
-  const overlayEventById = useMemo(
-    () =>
-      overlayOpen
-        ? new Map(activeEvents.map((event) => [event.id, event]))
-        : EMPTY_OVERLAY_EVENT_BY_ID,
-    [activeEvents, overlayOpen],
-  );
-  const overlayPayloadForAtom = useCallback(
-    (atomId: string, eventId?: string): unknown => {
-      const node = harnessFlow.nodes.find((candidate) => candidate.id === atomId);
-      if (!node) {
-        return null;
-      }
-      // The picked row's own event wins — and it decides the payload, not the
-      // atom's start event. One atom aggregates many events, so resolving
-      // every row from `startEvent` made the pane show the same content (or
-      // the same empty one) no matter which step of the chain was picked.
-      const rowEvent = eventId ? overlayEventById.get(eventId) ?? null : null;
-      const boundEvent = rowEvent ?? node.data.event ?? node.data.startEvent;
-      if (!boundEvent) {
-        return null;
-      }
-      if (inspectorTab === "input") {
-        if (
-          questionAtomIds.has(atomId) ||
-          getTraceEventKey(boundEvent) === "user.question" ||
-          hasPlanContent(boundEvent.payload)
-        ) {
-          return boundEvent.payload;
-        }
-        // A row is what the chain carried at that step: a tool call row reads
-        // its own arguments, a prompt row its own prompt, anything else its
-        // captured payload. The atom start stays only as the last fallback
-        // for a row without one — both through the one shared resolver, so a
-        // row without a tool_input previews its own payload instead of a
-        // `{prompt: undefined, message: null}` shell.
-        if (boundEvent.eventName === "UserPromptSubmit") {
-          return boundEvent.payload;
-        }
-        if (rowEvent) {
-          return resolveInputPayload(boundEvent, node.data.startEvent);
-        }
-        return resolveInputPayload(node.data.startEvent, node.data.startEvent);
-      }
-      if (inspectorTab === "output") {
-        // The step's own result first, then the atom's closed result, then a
-        // real reply / thinking text, then the row payload itself — never a
-        // `{message: null}` stub (a prompt row or a recovered Reasoning has
-        // no response object, and the stub hid the data the row summary
-        // showed). One shared resolver with the inspector tabs.
-        return resolveOutputPayload(boundEvent, node.data.endEvent);
-      }
-      return boundEvent;
-    },
-    [harnessFlow.nodes, inspectorTab, overlayEventById, questionAtomIds],
-  );
-  const overlayVariantForAtom = useCallback(
-    (atomId: string, eventId?: string): "default" | "question" => {
-      if (inspectorTab !== "input") {
-        return "default";
-      }
-      const rowEvent = eventId ? overlayEventById.get(eventId) : null;
-      if (rowEvent) {
-        return getTraceEventKey(rowEvent) === "user.question" ||
-          hasPlanContent(rowEvent.payload)
-          ? "question"
-          : "default";
-      }
-      return questionAtomIds.has(atomId) ? "question" : "default";
-    },
-    [inspectorTab, overlayEventById, questionAtomIds],
   );
   // The question the inspector shows is also the question an answer must be
   // keyed to. Prefer the selected event (a LOG row may be the question itself,
@@ -7586,11 +7085,23 @@ export default function App() {
   );
   // Where the question surface lives. `float` keeps the card over the canvas;
   // the two dock layouts move it under the inspector tabs, which only exists
-  // while the EVENTS column is open — a collapsed column would leave a live
+  // while the EVENTS column is open — a collapsed column leaves a live
   // question with nowhere to land inside its synchronous window, so the card
   // takes over until the column is reopened.
+  //
+  // AGENT RECORD's *Agent* sub-mode is the exception: it renders the live
+  // question inline in its step card, so a floating card would only cover the
+  // record the reader is answering from. The Preview / Code sub-modes have no
+  // such inline surface — their content pane is read-only — so when the atom is
+  // still running and a question is open, the floating card is the only place
+  // to answer it and must keep showing. Topology and trajectory never have an
+  // inline surface either. One predicate: float everywhere except the Agent
+  // sub-mode, and never when the reader has chosen the docked layout.
+  const effectiveQuestionPanelMode = questionPanelMode;
   const questionDocked =
-    isDockedQuestionPanelMode(questionPanelMode) && consoleOpen;
+    isDockedQuestionPanelMode(effectiveQuestionPanelMode) && consoleOpen;
+  const questionFloats =
+    !(payloadView && payloadViewMode === "agent") && !questionDocked;
   // The floating card is a live answer affordance, not a history preview. It
   // only floats while the task being inspected is actually executing — active
   // (running) or waiting — and the reader is not replaying a snapshot. A
@@ -7626,7 +7137,7 @@ export default function App() {
   const sessionRecordedStatus = activeSession
     ? getRunHistoryDisplayStatus(activeSession.status, activePromptRuns)
     : undefined;
-  const overlayFollowAvailable =
+  const payloadFollowAvailable =
     Boolean(activeSession) &&
     !isDemo &&
     !replayMode &&
@@ -7635,17 +7146,8 @@ export default function App() {
   // executing message keeps advancing the selection to its newest atom. A run
   // that is only recorded-running (STALE) lands on its newest event and
   // resumes following the moment it produces an event again.
-  const overlayFollowing =
-    overlayFollowAvailable && selectedAtomId === undefined;
-  // The rail's search matches payload content too, through the shared
-  // per-event haystacks the LOG warms for the same run.
-  const overlaySearchEvent = useCallback(
-    (eventId: string, needle: string) => {
-      const event = overlayEventById.get(eventId);
-      return event ? matchesEventQuery(event, needle) : false;
-    },
-    [overlayEventById],
-  );
+  const payloadFollowing =
+    payloadFollowAvailable && selectedAtomId === undefined;
   // After a refresh the SSE interaction frames are gone (the service never
   // replays them), so `interactions.requests` is empty and the waiting
   // question would read as read-only. Recover the *original* request from the
@@ -7752,6 +7254,149 @@ export default function App() {
     }, INTERACTION_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [activeInteraction, interactions]);
+
+  // AGENT RECORD's live answer binding, built once at the app level so the
+  // docked panel and the enlarged dialog answer through the *same* rule: it is
+  // the open (or just-settled) request, only when it matches the current view
+  // and is actionable. This mirrors the inspector's own question surface — the
+  // two must never diverge about which question is answerable.
+  const buildQuestionAnswerBinding = useCallback(
+    (
+      match: MatchedQuestionInteraction | null,
+      draft: InteractionDraft | null,
+    ): QuestionAnswerBinding | null => {
+      const source = match?.draft ?? draft;
+      if (!source) {
+        return null;
+      }
+      return {
+        questions: source.request.questions,
+        drafts: questionAnswerDrafts,
+        onDraftChange: (question, text) =>
+          setQuestionAnswerDrafts((current) => ({
+            ...current,
+            [question]: text,
+          })),
+        onSend: (answers) => {
+          if (match) {
+            handleQuestionAnswer(match, answers);
+          }
+        },
+        onCancel: () => handleInteractionCancel(source.request.requestId),
+        pending: Boolean(source.pending),
+        readOnly:
+          !questionActionable ||
+          Boolean(source.result) ||
+          Boolean(source.lockedBy && source.lockedBy !== consoleDeviceId),
+        result: source.result,
+      };
+    },
+    [
+      questionAnswerDrafts,
+      questionActionable,
+      handleQuestionAnswer,
+      handleInteractionCancel,
+    ],
+  );
+  const payloadQuestionBinding = useMemo<QuestionAnswerBinding | null>(
+    () =>
+      buildQuestionAnswerBinding(
+        matchedQuestionInteraction,
+        settlingMatchesView ? settlingInteraction : null,
+      ),
+    [
+      buildQuestionAnswerBinding,
+      matchedQuestionInteraction,
+      settlingMatchesView,
+      settlingInteraction,
+    ],
+  );
+  // A blocking question must stay reachable even when the LOG selection has
+  // already moved past it (WorkBuddy can record follow-up events behind the
+  // AskUserQuestion): find the newest open request still bound to this
+  // message, without changing the inspector's strict selection binding. The
+  // canvas alone uses this fallback so the Agent header can surface and
+  // answer the question that is actually holding the run open.
+  const liveQuestion = useMemo(() => {
+    if (!questionActionable) {
+      return null;
+    }
+    for (let index = activeEvents.length - 1; index >= 0; index -= 1) {
+      const event = activeEvents[index];
+      if (
+        getTraceEventKey(event) !== "user.question" &&
+        !hasPlanContent(event.payload)
+      ) {
+        continue;
+      }
+      const match = matchQuestionInteraction(interactions.requests, event, {
+        promptRunEvents: activeEvents,
+        atomId: getAtomIdForEvent(event, platformId),
+        platformId,
+      });
+      if (match && !match.draft.result) {
+        return { event, match };
+      }
+    }
+    return null;
+  }, [
+    activeEvents,
+    interactions.requests,
+    platformId,
+    questionActionable,
+  ]);
+  const liveQuestionBinding = useMemo(
+    () => buildQuestionAnswerBinding(liveQuestion?.match ?? null, null),
+    [buildQuestionAnswerBinding, liveQuestion],
+  );
+  // The single AGENT RECORD projection: one atom chain (the LOG's own
+  // rows), one Agent view, one event index, one payload resolver and one
+  // question binding. Gated on the payload view being the visible canvas — no
+  // other surface renders it — so switching to the topology costs nothing. The
+  // per-second `now` clock is a separate surface prop, so a live run never
+  // rebuilds the chain.
+  const payloadDocument = useMemo<PayloadDocument>(() => {
+    if (activeView !== "payload") {
+      return EMPTY_PAYLOAD_DOCUMENT;
+    }
+    const eventById = new Map(activeEvents.map((event) => [event.id, event]));
+    return buildPayloadDocument({
+      key: activePromptRun?.key || activeSession?.key || "",
+      label: "AGENT RECORD",
+      platform: platformId,
+      events: activeEvents,
+      nodes: harnessFlow.nodes,
+      questionAtomIds,
+      questionBinding: payloadQuestionBinding ?? liveQuestionBinding,
+      questionEventId:
+        inspectedQuestionEvent?.id ?? liveQuestion?.event.id ?? null,
+      runningEventId: executingLive && pendingEvent ? pendingEvent.id : "",
+      searchEvent: (eventId, needle) => {
+        const event = eventById.get(eventId);
+        return event ? matchesEventQuery(event, needle) : false;
+      },
+      atoms: buildPayloadAtoms(
+        buildLogEntries(activeEvents, platformId),
+        platformId,
+        formatDate,
+        formatClock,
+        getEventAction,
+      ),
+      agentView: buildAgentView(activeEvents, platformId),
+    });
+  }, [
+    activeView,
+    activeEvents,
+    activePromptRun,
+    activeSession,
+    platformId,
+    harnessFlow,
+    questionAtomIds,
+    payloadQuestionBinding,
+    inspectedQuestionEvent,
+    executingLive,
+    pendingEvent,
+  ]);
 
   useEffect(() => {
     if (!animatingFlow || !activeExecutionAtomId) {
@@ -7866,7 +7511,9 @@ export default function App() {
     setSelectedAtomId(
       getAtomIdForEvent(entry.event, targetPlatform) || null,
     );
-    setActiveView("topology");
+    // Keep the canvas the reader is on: the record, the graph and the lanes
+    // each reveal the picked event through their own token, so a search made
+    // from AGENT RECORD does not throw the reader back to the topology.
     setHistoryOpen(true);
     setConsoleOpen(true);
     setLogQueryResetToken((current) => current + 1);
@@ -7874,6 +7521,8 @@ export default function App() {
     setPlaying(false);
     setHistorySearchOpen(false);
     setLocateRequest((current) => current + 1);
+    setTrajectoryLocateRequest((current) => current + 1);
+    setPayloadLocateRequest((current) => current + 1);
     setLogLocateRequest((current) => current + 1);
   };
 
@@ -8289,7 +7938,7 @@ export default function App() {
    * the picked event plus the harness atom it maps to — so the rail, the LOG,
    * the canvas and the inspector cannot disagree about what is selected.
    */
-  const handleOverlaySelectEvent = useCallback(
+  const handlePayloadSelectEvent = useCallback(
     (atomId: string, eventId: string) => {
       setPlaying(false);
       setReplayMode(false);
@@ -8309,7 +7958,7 @@ export default function App() {
    * card's status), not only the selected prompt run — drilling into an
    * older message must not freeze the follow control while the task runs.
    */
-  const handleOverlayFollowingChange = useCallback(
+  const handlePayloadFollowingChange = useCallback(
     (armed: boolean) => {
       if (armed) {
         if (latestPromptRun && latestPromptRun.key !== activePromptRunKey) {
@@ -8328,11 +7977,11 @@ export default function App() {
   // pick that disarmed the toggle. Re-arm only when the session can still be
   // followed and the toggle is currently off, so a reader who deliberately
   // armed/disarmed it keeps their choice.
-  const handleOverlayReturnToBottom = useCallback(() => {
-    if (overlayFollowAvailable && !overlayFollowing) {
-      handleOverlayFollowingChange(true);
+  const handlePayloadReturnToBottom = useCallback(() => {
+    if (payloadFollowAvailable && !payloadFollowing) {
+      handlePayloadFollowingChange(true);
     }
-  }, [overlayFollowAvailable, overlayFollowing, handleOverlayFollowingChange]);
+  }, [payloadFollowAvailable, payloadFollowing, handlePayloadFollowingChange]);
 
   const handleReplaySeek = useCallback((index: number) => {
     // Seeking truncates the displayed event prefix and rebuilds the flow;
@@ -8484,45 +8133,21 @@ export default function App() {
   }, [reloadingEvents]);
 
   /*
-   * Resume after the sync budget stopped the stream. The missed tail is pulled
-   * as a fresh snapshot rather than replayed event by event: appending hours of
-   * deltas would grow the very array the budget capped, while the snapshot is
-   * the current state the list wants anyway. Restarting the local service does
-   * the same reset from the other side.
-   */
-  const resumeSync = useCallback(() => {
-    setSyncStartedAt(Date.now());
-    setSyncStopped(false);
-    handleReloadLatestEvents();
-  }, [handleReloadLatestEvents]);
-
-  /*
-   * Sync budget. One timeout, re-armed only when the cap or the start of the
-   * current sync window changes — no interval, so an idle console costs
-   * nothing. When it fires, the stream effect closes its EventSource, which
-   * is what stops the appending, the re-derivation and the memory growth;
-   * the header chip then offers to resume.
-   *
-   * The cap is wall-clock from the sync start, so a pause stops the counting
-   * too: no timer is armed while `syncStopped`, and the clock only starts
-   * over on a resume. Changing the cap re-arms the timer for the time left
-   * under the new cap; when the cap moves while the budget had stopped the
-   * stream and the new cap still holds — `off` included — the pause lifts
-   * through the same reset `resumeSync` performs, so the new cap takes
-   * effect without a second click.
+   * Sync budget. One timeout, armed only while the console is actually
+   * syncing — no interval, so an idle console costs nothing. When it fires the
+   * stream effect closes its EventSource, which stops the appending, the
+   * re-derivation and the memory growth. A spent window is terminal for this
+   * page: changing the cap does not lift it, and the header chip is no longer
+   * a button. Only a fresh load (or a restarted service, which reloads the
+   * console) starts a new window with a new `syncStartedAt`.
    */
   useEffect(() => {
-    if (isDemo) {
+    if (isDemo || syncStopped) {
       return undefined;
     }
     const delay = getSyncStopDelay(syncStartedAt, maxSyncHours, Date.now());
-    if (capChangeResumesSync(syncStopped, delay)) {
-      resumeSync();
-      return undefined;
-    }
     if (delay === null) {
-      // No cap configured: make sure a previously armed stop is lifted.
-      setSyncStopped(false);
+      // No cap configured: nothing to arm, and a spent window stays spent.
       return undefined;
     }
     if (delay <= 0) {
@@ -8531,7 +8156,7 @@ export default function App() {
     }
     const timer = window.setTimeout(() => setSyncStopped(true), delay);
     return () => window.clearTimeout(timer);
-  }, [isDemo, maxSyncHours, resumeSync, syncStartedAt, syncStopped]);
+  }, [isDemo, maxSyncHours, syncStartedAt, syncStopped]);
 
   const headerNavActions: ReadonlyArray<HeaderNavAction> = [
     {
@@ -8670,18 +8295,16 @@ export default function App() {
               {restarting ? "restarting" : "reloading"}
             </span>
           ) : syncStopped ? (
-            // Spent budget, not a dropped socket: the chip becomes the way
-            // back in, and says what happened in its tooltip. The restart
-            // button in the service card does the same thing from its side.
-            <button
-              type="button"
+            // The spent window is terminal for this page: the chip is a status
+            // report, not a button. Only a fresh load (or a restarted service,
+            // which reloads the console) starts a new sync window.
+            <span
               className="run-status status-paused"
-              onClick={resumeSync}
-              title={`已达最长同步时长（${getMaxSyncLabel(maxSync)}），已停止接收新事件 · 点击继续同步`}
+              title={`已达最长同步时长（${getMaxSyncLabel(maxSync)}），已停止接收新事件 · 刷新页面或重启本地服务后重新开始`}
             >
               <i />
               paused
-            </button>
+            </span>
           ) : (
             <span
               className={cn(
@@ -8815,6 +8438,7 @@ export default function App() {
           "studio-workspace",
           !historyOpen && "is-left-collapsed",
           !consoleOpen && "is-right-collapsed",
+          payloadView && "is-payload-view",
         )}
         onTransitionEnd={(event) => {
           if (event.propertyName === "grid-template-columns") {
@@ -8829,41 +8453,98 @@ export default function App() {
             side="left"
           />
           {historyOpen ? (
-            <RunHistory
-              sessions={visibleSessions}
-              activeKey={activeSession?.key || ""}
-              activePromptRunKey={activePromptRun?.key || ""}
-              demoError={demoError}
-              gitInfo={gitInfo}
-              isDemo={isDemo}
-              liveFilter={liveFilter}
-              liveKeys={liveSessionKeys}
-              now={now}
-              promptRunsBySession={promptRunsBySession}
-              canLoadMore={canLoadMoreHistory}
-              initialLoading={!eventsLoaded && !isDemo}
-              onLoadMore={handleLoadMoreRunHistory}
-              onReloadLatest={handleReloadLatestEvents}
-              onToggleLiveFilter={() => setLiveFilter((current) => !current)}
-              rangeLabel={historyRangeLabel}
-              reloading={reloadingEvents}
-              onSelect={selectSession}
-            />
+            <div className="history-pane">
+              <RunHistory
+                sessions={visibleSessions}
+                activeKey={activeSession?.key || ""}
+                activePromptRunKey={activePromptRun?.key || ""}
+                demoError={demoError}
+                gitInfo={gitInfo}
+                isDemo={isDemo}
+                liveFilter={liveFilter}
+                liveKeys={liveSessionKeys}
+                now={now}
+                promptRunsBySession={promptRunsBySession}
+                canLoadMore={canLoadMoreHistory}
+                initialLoading={!eventsLoaded && !isDemo}
+                onLoadMore={handleLoadMoreRunHistory}
+                onReloadLatest={handleReloadLatestEvents}
+                onToggleLiveFilter={() => setLiveFilter((current) => !current)}
+                rangeLabel={historyRangeLabel}
+                reloading={reloadingEvents}
+                onSelect={selectSession}
+              />
+            </div>
           ) : (
             <span className="panel-rail-label">RUNS</span>
           )}
         </aside>
 
-        <section className="canvas-column relative grid min-h-0 min-w-0 grid-rows-[48px_minmax(0,1fr)_62px]">
+        <section
+          className={cn(
+            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[48px_minmax(0,1fr)_62px]",
+            payloadView && "is-payload-view",
+          )}
+        >
           <div className="canvas-toolbar flex min-w-0 items-center gap-2 border-b border-[var(--line)] px-2.5">
             <div className="toolbar-summary flex min-w-0 flex-1 flex-col">
-              <span className="eyebrow">
-                {activeView === "topology"
-                  ? "EXECUTION TOPOLOGY"
-                  : "RUN TRAJECTORY"}
-              </span>
-              <strong>{selectedAtom?.label || "Live execution"}</strong>
+              <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
+              <strong>
+                {selectedAtom?.label ||
+                  (activeView === "payload"
+                    ? "逐条事件的 Agent 记录"
+                    : "Live execution")}
+              </strong>
             </div>
+            {/* The producing agent and the Agent / Preview / Code reading live
+                in this top toolbar, not in a second header inside the record.
+                The summary above stays flex-1 so the right-hand actions keep
+                their place; this group only takes the width its content needs. */}
+            {payloadView ? (
+              <div className="toolbar-payload-head">
+                <span className="payload-surface__agent">
+                  <PlatformIcon
+                    platform={platformId}
+                    width={20}
+                    height={20}
+                  />
+                  <span className="payload-surface__agent-name">
+                    {getAtomPlatformConfig(platformId).label}
+                  </span>
+                </span>
+                <MessageStepper
+                  activeKey={activePromptRun?.key || ""}
+                  onStep={stepPromptRun}
+                  runs={activePromptRuns}
+                />
+                <ToggleGroup
+                  aria-label="Payload view"
+                  className="prompt-input__mode"
+                  onValueChange={(value) => {
+                    if (value) {
+                      setPayloadViewMode(value as PayloadViewMode);
+                    }
+                  }}
+                  spacing={0}
+                  type="single"
+                  value={payloadViewMode}
+                  variant="outline"
+                >
+                  <ToggleGroupItem aria-label="Agent data view" value="agent">
+                    <Bot data-icon="inline-start" />
+                    <span className="prompt-input__mode-label">Agent</span>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem aria-label="Preview as markdown" value="preview">
+                    <Eye data-icon="inline-start" />
+                    <span className="prompt-input__mode-label">Preview</span>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem aria-label="View raw code" value="code">
+                    <Code2 data-icon="inline-start" />
+                    <span className="prompt-input__mode-label">Code</span>
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+            ) : null}
             <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
               {/* The picker shows the agent name and a chevron, so "切换智能体平台"
                   was a hover card that only restated the control. */}
@@ -8924,6 +8605,14 @@ export default function App() {
               </div>
               <div className="canvas-view-switch" role="group" aria-label="画布视图">
                 <IconAction
+                  label="Agent 记录视图"
+                  className={activeView === "payload" ? "is-active" : ""}
+                  aria-pressed={activeView === "payload"}
+                  onClick={() => setActiveView("payload")}
+                >
+                  <Braces />
+                </IconAction>
+                <IconAction
                   label="拓扑视图"
                   className={activeView === "topology" ? "is-active" : ""}
                   aria-pressed={activeView === "topology"}
@@ -8963,14 +8652,14 @@ export default function App() {
             </div>
           </div>
 
-          {questionActionable && activeInteraction && !questionDocked ? (
+          {questionActionable && activeInteraction && questionFloats ? (
             <InteractionPanel
               className="interaction-panel--floating"
               deviceId={consoleDeviceId}
               key={activeInteraction.request.requestId}
               keyboard
               lockedBy={activeInteraction.lockedBy}
-              mode={questionPanelMode}
+              mode={effectiveQuestionPanelMode}
               onCancel={() =>
                 handleInteractionCancel(activeInteraction.request.requestId)
               }
@@ -8989,7 +8678,7 @@ export default function App() {
           ) : questionActionable &&
             settlingInteraction &&
             settlingMatchesView &&
-            !questionDocked ? (
+            questionFloats ? (
             // The request just closed: same key and position as the open card,
             // so the collapsed/expanded state carries over without a remount
             // flicker while the result is shown and the card slides away.
@@ -8998,7 +8687,7 @@ export default function App() {
               deviceId={consoleDeviceId}
               key={settlingInteraction.request.requestId}
               lockedBy={settlingInteraction.lockedBy}
-              mode={questionPanelMode}
+              mode={effectiveQuestionPanelMode}
               onModeChange={changeQuestionPanelMode}
               request={settlingInteraction.request}
               result={settlingInteraction.result}
@@ -9050,10 +8739,40 @@ export default function App() {
                 />
               ) : null}
             </div>
+            <div
+              aria-hidden={activeView !== "payload"}
+              className={cn(
+                "runtime-view-layer pointer-events-none invisible absolute inset-0 min-h-0 min-w-0",
+                activeView === "payload" &&
+                  "is-active pointer-events-auto visible",
+              )}
+            >
+              {activeView === "payload" ? (
+                <PayloadSurface
+                  agentRunDurationMs={payloadRunDurationMs}
+                  agentRunExecuting={executingLive}
+                  agentRunState={payloadRunState}
+                  apiBase={apiBase}
+                  document={payloadDocument}
+                  followAvailable={payloadFollowAvailable}
+                  following={payloadFollowing}
+                  label="AGENT RECORD"
+                  loading={!eventsLoaded && !isDemo}
+                  locateRequest={payloadLocateRequest}
+                  onFollowingChange={handlePayloadFollowingChange}
+                  onReturnToBottom={handlePayloadReturnToBottom}
+                  onSelectAtom={handlePayloadSelectEvent}
+                  selectedEventId={selectedEventId || ""}
+                  viewMode={payloadViewMode}
+                  onViewModeChange={setPayloadViewMode}
+                />
+              ) : null}
+            </div>
           </div>
 
-          <ReplayFooter
-            events={activeEvents}
+          {!payloadView ? (
+            <ReplayFooter
+              events={activeEvents}
             cursor={replayCursor}
             live={liveActive}
             liveRun={liveSessionKeys.size > 0}
@@ -9064,9 +8783,10 @@ export default function App() {
             onTogglePlay={handleReplayTogglePlay}
             onSpeedChange={setReplaySpeed}
             onExit={handleReplayExit}
-            canOpenOverlay={Boolean(selectedEvent)}
-            onOpenOverlay={() => setOverlayOpen(true)}
-          />
+              canOpenPayload={Boolean(selectedEvent)}
+              onOpenPayload={() => setActiveView("payload")}
+            />
+          ) : null}
         </section>
 
         <aside className="log-column">
@@ -9095,34 +8815,12 @@ export default function App() {
               <TraceInspector
                 activeTab={inspectorTab}
                 apiBase={apiBase}
-                agentView={overlayAgentView}
+                onOpenPayloadView={() => setActiveView("payload")}
                 node={selectedNode}
                 event={selectedEvent}
                 atom={selectedAtom}
                 index={selectedEventIndex}
                 onActiveTabChange={setInspectorTab}
-                messageStepper={{
-                  activeKey: activePromptRun?.key || "",
-                  onStep: stepPromptRun,
-                  runs: activePromptRuns,
-                }}
-                overlayAtoms={overlayAtoms}
-                overlaySelectedEventId={selectedEventId || ""}
-                overlayRunningEventId={
-                  executingLive && pendingEvent ? pendingEvent.id : ""
-                }
-                overlayFollowing={overlayFollowing}
-                overlayFollowAvailable={overlayFollowAvailable}
-                overlayAgentRunDurationMs={overlayAgentRunDurationMs}
-                overlayAgentRunExecuting={executingLive}
-                overlayAgentPlatform={overlayAgentPlatform}
-                overlaySearchEvent={overlaySearchEvent}
-                onOverlayFollowingChange={handleOverlayFollowingChange}
-                onOverlayReturnToBottom={handleOverlayReturnToBottom}
-                onOverlaySelectEvent={handleOverlaySelectEvent}
-                overlayPayloadForAtom={overlayPayloadForAtom}
-                overlayVariantForAtom={overlayVariantForAtom}
-                overlayQuestionEventId={inspectedQuestionEvent?.id ?? null}
                 matchedQuestion={matchedQuestionInteraction}
                 answerDrafts={questionAnswerDrafts}
                 onAnswerDraftChange={(question, text) =>
@@ -9140,8 +8838,6 @@ export default function App() {
                 settledQuestion={
                   settlingMatchesView ? settlingInteraction : null
                 }
-                overlayOpen={overlayOpen}
-                onOverlayOpenChange={setOverlayOpen}
               />
             </>
           ) : (

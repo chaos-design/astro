@@ -11,6 +11,7 @@ import {
   chimeStyleOptions,
   defaultChimeStyle,
   defaultHistoryRange,
+  defaultPayloadViewMode,
   getHistoryRangeHours,
   getMaxSyncHours,
   getMaxSyncLabel,
@@ -22,6 +23,7 @@ import {
   legacyStorageKeys,
   maxSyncOptions,
   retiredStorageKeys,
+  resolvePayloadViewMode,
   resolvePerfHudInitial,
   shouldShowDemo,
   storageKeys,
@@ -47,6 +49,23 @@ test("keeps user preference defaults and storage keys in app config", () => {
   assert.ok(
     Object.values(storageKeys).every((key) => key.startsWith("ASTROX_")),
   );
+});
+
+test("shares one persisted payload view between the docked panel and the dialog", () => {
+  // The reading mode is a preference of the permanent CAPTURED PAYLOAD region,
+  // not a third ActiveView and not a second state inside the enlarged dialog.
+  assert.equal(appDefaults.payloadViewMode, "agent");
+  assert.equal(defaultPayloadViewMode, "agent");
+  assert.equal(storageKeys.payloadViewMode, "ASTROX_PAYLOAD_VIEW");
+  assert.equal(
+    resolvePayloadViewMode(createMemoryStorage({ ASTROX_PAYLOAD_VIEW: "code" })),
+    "code",
+  );
+  assert.equal(
+    resolvePayloadViewMode(createMemoryStorage({ ASTROX_PAYLOAD_VIEW: "banana" })),
+    "agent",
+  );
+  assert.equal(resolvePayloadViewMode(createMemoryStorage()), "agent");
 });
 
 test("defaults the loaded message range to the last three hours", () => {

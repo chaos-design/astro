@@ -349,3 +349,57 @@ test("a numbered Read result keeps its captured file path when the split has no 
   assert.doesNotMatch(markdown, /WorkBuddy/);
   assert.doesNotMatch(markdown, /5\.11\.3/);
 });
+
+test("a value carried by two sibling fields renders once in the generic view", () => {
+  // The ZCode adapter persists every tool field in both spellings
+  // (`toolInput` + `tool_input`, the same data under two names). The pane
+  // reads the data once; a second alias wearing the same value must not
+  // reprint the command or the description.
+  const markdown = payloadToMarkdown({
+    tool_input: { command: "grep -r quick src", description: "Find quick" },
+    toolInput: { command: "grep -r quick src", description: "Find quick" },
+  });
+  assert.equal(markdown.split("grep -r quick src").length - 1, 1);
+  assert.equal(markdown.split("Find quick").length - 1, 1);
+  assert.doesNotMatch(markdown, /circular reference/);
+});
+
+test("a nested copy of the same result renders once, not per field", () => {
+  // A host writes its result on tool_response and echoes the same object on a
+  // sibling key: the block the reader came for shows once.
+  const error = { name: "SandboxUnavailableError", code: "SANDBOX_UNAVAILABLE" };
+  const markdown = payloadToMarkdown({
+    tool_response: { content: [], error },
+    error,
+  });
+  assert.equal(markdown.split("SandboxUnavailableError").length - 1, 1);
+});
+
+test("a shared object reference on two keys is not a circular reference", () => {
+  // A live (in-memory) payload keeps the same object on the alias pair; the
+  // second key must not trip the cycle guard and print its alias as a
+  // `[circular reference]` block.
+  const input = { command: "ls -la" };
+  const markdown = payloadToMarkdown({ tool_input: input, toolInput: input });
+  assert.equal(markdown.split("ls -la").length - 1, 1);
+  assert.doesNotMatch(markdown, /circular reference/);
+});
+
+test("the captured wrapper's readable fields render a value once", () => {
+  // The `{ contract, captured }` wrapper walks captured through readableFields:
+  // the alias pair there must not print its lines twice.
+  const input = { command: "ls -la" };
+  const markdown = payloadToMarkdown({
+    contract: { atomId: "a1" },
+    captured: { tool_input: input, toolInput: input },
+  });
+  assert.equal(markdown.split("ls -la").length - 1, 1);
+});
+
+test("two fields with different values keep their own blocks", () => {
+  // The dedupe is on the value, not on the count of fields: two genuinely
+  // different texts both stay in the pane.
+  const markdown = payloadToMarkdown({ message: "Alpha body", text: "Beta body" });
+  assert.match(markdown, /Alpha body/);
+  assert.match(markdown, /Beta body/);
+});

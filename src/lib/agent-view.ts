@@ -34,6 +34,10 @@ import {
   type UserQuestionAnswer,
   type UserQuestionContent,
 } from "./user-question-content.ts";
+import {
+  hashEventPrefixKey,
+  matchesEventPrefix,
+} from "./event-prefix.ts";
 
 /**
  * One event sequence, projected as the artifacts an Agent actually produces.
@@ -66,6 +70,18 @@ export interface AgentStepStatus {
   readonly detail: string | null;
 }
 
+/**
+ * The host's own closing note on a `Stop` event. `response` is one OR chain —
+ * preview first, then the full text, then the legacy assistant message — so a
+ * producer that only writes one of the three still reads. Kept beside the
+ * exception status, never instead of it: a failed Stop has both a failure and
+ * a last thing the model said.
+ */
+export interface StopSummary {
+  readonly mode: string | null;
+  readonly response: string | null;
+}
+
 export interface AgentStepBase {
   /** Stable step id: bound to the event id, or `stream:<messageId>`. */
   readonly id: string;
@@ -86,6 +102,12 @@ export interface AgentStepBase {
   readonly durationMs: number | null;
   /** Non-normal outcome for this step's own event; `null` when it is normal. */
   readonly status: AgentStepStatus | null;
+  /**
+   * How the host closed a Stop turn and what it last said, read from the same
+   * immutable payload. `null` for every other event, so the card opens a note
+   * only when the host actually captured one.
+   */
+  readonly stop: StopSummary | null;
   /**
    * The event came from a subagent, never the main Agent. Derived once by
    * `getSubagentAttribution` so the badge and the reply grouping cannot drift.
@@ -217,6 +239,31 @@ function replyText(event: TraceEvent): string {
   );
 }
 
+/**
+ * The Stop event's own closing fields. One OR chain for the response — a
+ * preview is preferred when present, then the full text, then the long-lived
+ * `last_assistant_message` spelling — so every producer reads with the same
+ * rule and an empty string never shadows a later non-empty one. `mode` comes
+ * straight from the host and is shown as recorded, never translated into a
+ * status word.
+ */
+function readStopSummary(event: TraceEvent): StopSummary | null {
+  if (event.eventName !== "Stop") {
+    return null;
+  }
+  const payload = event.payload ?? {};
+  const mode = stringValue(payload.mode).trim();
+  const response = (
+    stringValue(payload.responsePreview) ||
+    stringValue(payload.responseText) ||
+    stringValue(payload.last_assistant_message)
+  ).trim();
+  if (!mode && !response) {
+    return null;
+  }
+  return { mode: mode || null, response: response || null };
+}
+
 function messageIdOf(event: TraceEvent): string | null {
   const payload = event.payload ?? {};
   const value = payload.messageId ?? payload.messageID;
@@ -248,10 +295,6 @@ interface Placement {
 }
 
 /**
- * Project a run into thinking / reply / tool-result / question / event steps.
- * The result is computed from the given array only; callers may memoize it.
- */
-/**
  * `base()` used to allocate a fresh status / attribution / sequence object for
  * every event on every batch. Events are immutable and their LOG index and
  * paired span only change when the trace actually gains a partner, so a cached
@@ -266,49 +309,58 @@ type CachedBase = {
 };
 const baseCache = new WeakMap<TraceEvent, CachedBase>();
 
-export function buildAgentView(
+/**
+ * Reply text and prefix hashes are tied to immutable events, so they survive
+ * the array replacement that happens on every streamed batch.
+ */
+const replyTextCache = new WeakMap<TraceEvent, string>();
+const agentEventHashCache = new WeakMap<TraceEvent, number>();
+// Unlike the flow fold, the Agent view caches whole step objects, so one
+// rewritten payload must never slip through a sampled check. Verify every
+// folded position; the hashes are cached per immutable event, making this a
+// cheap WeakMap scan compared with re-projecting the prefix.
+const AGENT_VIEW_CHECKPOINTS = Number.POSITIVE_INFINITY;
+
+function agentEventHash(event: TraceEvent): number {
+  const cached = agentEventHashCache.get(event);
+  if (cached !== undefined) {
+    return cached;
+  }
+  // The payload is part of the identity: a rewritten status, answer or reply
+  // prefix must invalidate the cached prefix even when ids and times match.
+  const key = `${event.sessionId ?? ""}\u0000${event.source ?? ""}\u0000${event.id}\u0000${event.capturedAt}\u0000${event.eventName}\u0000${event.toolUseId ?? ""}\u0000${event.parentId ?? ""}\u0000${event.turnId ?? ""}\u0000${event.status ?? ""}\u0000${JSON.stringify(event.payload ?? {})}`;
+  const hash = hashEventPrefixKey(key);
+  agentEventHashCache.set(event, hash);
+  return hash;
+}
+
+type SliceProjection = {
+  placements: Placement[];
+  diagnostics: AgentViewDiagnostic[];
+  snapshotsMerged: number;
+  consumedIds: Set<string>;
+  replyGroupKeys: Set<string>;
+  stopReplyOrigins: Set<string>;
+  hasNoIdAgentMessage: boolean;
+};
+
+/**
+ * Project one slice of an event array. The full build starts at 0; a streamed
+ * append starts at the cached prefix length. Cross-boundary state (pairs,
+ * reply groups, turn numbering) is validated by the caller before an append
+ * is allowed, so a slice can reuse the prefix's steps without rewriting them.
+ */
+function projectSlice(
   events: readonly TraceEvent[],
-  platformId = "chatgpt",
-): AgentView {
-  const turnByEventId = buildTraceTurnIndex(events);
-  // One flow walk produces both the per-step span and the pair marker; the
-  // separate helpers would rebuild the same flow twice per batch.
-  const { durations: pairDurations, links: pairLinks } = buildPairArtifacts(
-    events,
-    turnByEventId,
-  );
-  const indexById = new Map<string, number>();
-  events.forEach((event, index) => indexById.set(event.id, index));
-
-  // One pass buckets AgentMessages by (session, subagent origin, messageId).
-  // A per-event `events.filter` here was O(n²) on long streaming runs.
-  const replyGroups = new Map<string, TraceEvent[]>();
-  events.forEach((event) => {
-    if (event.eventName !== "AgentMessage") {
-      return;
-    }
-    const messageId = messageIdOf(event);
-    if (!messageId) {
-      return;
-    }
-    const key = `${replyScopeKey(event)}${messageId}`;
-    const group = replyGroups.get(key);
-    if (group) {
-      group.push(event);
-    } else {
-      replyGroups.set(key, [event]);
-    }
-  });
-
-  const placement: Placement[] = [];
-  const diagnostics: AgentViewDiagnostic[] = [];
-  const consumed = new Set<string>();
-  let snapshotsMerged = 0;
-  // A batch re-derives the whole view, and one long run carries thousands of
-  // AgentMessage snapshots. Reading each payload once (not once per prefix
-  // comparison) is what keeps a 20k-event run from spending the batch in
-  // string building; the WeakMap ties the text to the immutable event.
-  const replyTextCache = new WeakMap<TraceEvent, string>();
+  from: number,
+  platformId: string,
+  indexById: ReadonlyMap<string, number>,
+  turnByEventId: ReadonlyMap<string, number>,
+  pairDurations: ReadonlyMap<string, number>,
+  pairLinks: ReadonlyMap<string, TracePairLink>,
+  consumed: Set<string>,
+  agentMessageOrigins: ReadonlySet<string>,
+): SliceProjection {
   const replyTextOf = (event: TraceEvent): string => {
     const cached = replyTextCache.get(event);
     if (cached !== undefined) {
@@ -318,20 +370,34 @@ export function buildAgentView(
     replyTextCache.set(event, text);
     return text;
   };
-  // A run whose host publishes its reply as an `AgentMessage` is handled by
-  // the reply-group pass above. Some hosts (WorkBuddy's ChatGPT-style capture)
-  // publish no `AgentMessage` at all and instead carry the assistant's final
-  // text on the `Stop` event — so only when that origin published no reply,
-  // the Stop's `last_assistant_message` projects as a reply and the 回复
-  // counter stops reading 0. Scope the check by origin: Pi subagents share the
-  // parent session, so a child's AgentMessage must not suppress the main
-  // agent's own Stop reply.
-  const agentMessageOrigins = new Set<string>();
-  for (const event of events) {
-    if (event.eventName === "AgentMessage") {
-      agentMessageOrigins.add(replyScopeKey(event));
+
+  // One pass buckets AgentMessages by (session, subagent origin, messageId).
+  // A per-event `events.filter` here was O(n²) on long streaming runs.
+  const replyGroups = new Map<string, TraceEvent[]>();
+  for (let index = from; index < events.length; index += 1) {
+    const event = events[index];
+    if (event.eventName !== "AgentMessage") {
+      continue;
+    }
+    const messageId = messageIdOf(event);
+    if (!messageId) {
+      continue;
+    }
+    const key = `${replyScopeKey(event)}${messageId}`;
+    const group = replyGroups.get(key);
+    if (group) {
+      group.push(event);
+    } else {
+      replyGroups.set(key, [event]);
     }
   }
+
+  const placement: Placement[] = [];
+  const diagnostics: AgentViewDiagnostic[] = [];
+  const replyGroupKeys = new Set(replyGroups.keys());
+  const stopReplyOrigins = new Set<string>();
+  let hasNoIdAgentMessage = false;
+  let snapshotsMerged = 0;
 
   /** The host's own explanation of an abnormal step, trimmed to one string. */
   const stepDetail = (event: TraceEvent): string | null => {
@@ -407,6 +473,7 @@ export function buildAgentView(
       // report one duration.
       durationMs,
       status: stepStatus(event),
+      stop: readStopSummary(event),
       subagent: getSubagentAttribution(event),
     };
     baseCache.set(event, { platformId, index, turn, durationMs, base: value });
@@ -514,9 +581,10 @@ export function buildAgentView(
     });
   };
 
-  events.forEach((event, index) => {
+  for (let index = from; index < events.length; index += 1) {
+    const event = events[index];
     if (consumed.has(event.id)) {
-      return;
+      continue;
     }
     if (event.eventName === "Reasoning") {
       placement.push({
@@ -528,7 +596,7 @@ export function buildAgentView(
           source: "reasoning",
         },
       });
-      return;
+      continue;
     }
     if (event.eventName === "AgentMessage") {
       const messageId = messageIdOf(event);
@@ -542,6 +610,7 @@ export function buildAgentView(
         // Fallback for captures written before messageId existed: only a
         // time-adjacent `startsWith` chain is one reply. Anything else stays
         // its own step rather than risking a wrong merge across messages.
+        hasNoIdAgentMessage = true;
         const group = [event];
         consumed.add(event.id);
         let last = event;
@@ -567,7 +636,7 @@ export function buildAgentView(
         }
         addReplyGroup(group, null);
       }
-      return;
+      continue;
     }
     if (isBlockingUserQuestionStartEvent(event)) {
       const parsed = parseUserQuestionContent(event.payload);
@@ -593,7 +662,7 @@ export function buildAgentView(
           answers: mergeQuestionAnswers(parsed.answers, recorded),
         },
       });
-      return;
+      continue;
     }
     if (event.eventName === "Stop" || TOOL_RESULT_EVENTS.has(event.eventName)) {
       const pairLink = pairLinks.get(event.id) ?? null;
@@ -614,7 +683,8 @@ export function buildAgentView(
         replyText(event).trim()
       ) {
         placement.push({ index, step: singleReply(event, null) });
-        return;
+        stopReplyOrigins.add(replyScopeKey(event));
+        continue;
       }
       // A result that closes a user-question tool carries the recorded
       // answers; the option sets that build its answer chips sit on the
@@ -653,7 +723,7 @@ export function buildAgentView(
           pairLink,
         },
       });
-      return;
+      continue;
     }
     placement.push({
       index,
@@ -672,16 +742,48 @@ export function buildAgentView(
         toolName: event.toolName || stringValue(event.payload?.tool_name) || null,
       },
     });
-  });
+  }
 
   placement.sort((left, right) => left.index - right.index);
-  const steps = placement.map((entry) => entry.step);
-  // One pass for the counters and the turn span: four `filter` calls over the
-  // same array and a second walk of every event cost more than the counting.
+  return {
+    placements: placement,
+    diagnostics,
+    snapshotsMerged,
+    consumedIds: consumed,
+    replyGroupKeys,
+    stopReplyOrigins,
+    hasNoIdAgentMessage,
+  };
+}
+
+type AgentViewSlot = {
+  platformId: string;
+  count: number;
+  hashes: number[];
+  view: AgentView;
+  indexById: Map<string, number>;
+  turnByEventId: ReadonlyMap<string, number>;
+  pairDurations: ReadonlyMap<string, number>;
+  pairLinks: ReadonlyMap<string, TracePairLink>;
+  consumedIds: Set<string>;
+  replyGroupKeys: Set<string>;
+  stopReplyOrigins: Set<string>;
+  agentMessageOrigins: Set<string>;
+  turnValues: Set<number>;
+  hasNoIdAgentMessage: boolean;
+};
+
+const AGENT_VIEW_SLOT_LIMIT = 4;
+const agentViewSlots: AgentViewSlot[] = [];
+const agentViewExactCache = new WeakMap<
+  object,
+  { count: number; view: AgentView }
+>();
+
+function stepCounts(steps: readonly AgentStep[]) {
   let thinking = 0;
   let replies = 0;
   let questions = 0;
-  const turnValues = new Set<number>();
   for (const step of steps) {
     if (step.kind === "thinking") {
       thinking += 1;
@@ -691,19 +793,271 @@ export function buildAgentView(
       questions += 1;
     }
   }
-  for (const event of events) {
-    turnValues.add(turnByEventId.get(event.id) ?? 1);
-  }
+  return { thinking, replies, questions };
+}
+
+function assembleView(
+  steps: AgentStep[],
+  diagnostics: AgentViewDiagnostic[],
+  counts: ReturnType<typeof stepCounts>,
+  snapshotsMerged: number,
+  turnValues: ReadonlySet<number>,
+  events: number,
+): AgentView {
   return {
     steps,
     stats: {
-      thinking,
-      replies,
-      questions,
+      ...counts,
       snapshotsMerged,
       turns: turnValues.size,
-      events: events.length,
+      events,
     },
     diagnostics,
   };
+}
+
+function rememberAgentViewSlot(slot: AgentViewSlot) {
+  const existing = agentViewSlots.indexOf(slot);
+  if (existing >= 0) {
+    agentViewSlots.splice(existing, 1);
+  }
+  agentViewSlots.push(slot);
+  if (agentViewSlots.length > AGENT_VIEW_SLOT_LIMIT) {
+    agentViewSlots.shift();
+  }
+}
+
+function buildFullAgentView(
+  events: readonly TraceEvent[],
+  platformId: string,
+): AgentView {
+  const turnByEventId = buildTraceTurnIndex(events);
+  // One flow walk produces both the per-step span and the pair marker; the
+  // separate helpers would rebuild the same flow twice per batch.
+  const { durations, links } = buildPairArtifacts(events, turnByEventId);
+  const indexById = new Map<string, number>();
+  events.forEach((event, index) => indexById.set(event.id, index));
+  const origins = new Set<string>();
+  for (const event of events) {
+    if (event.eventName === "AgentMessage") {
+      origins.add(replyScopeKey(event));
+    }
+  }
+  const slice = projectSlice(
+    events,
+    0,
+    platformId,
+    indexById,
+    turnByEventId,
+    durations,
+    links,
+    new Set(),
+    origins,
+  );
+  const turnValues = new Set<number>();
+  for (const event of events) {
+    turnValues.add(turnByEventId.get(event.id) ?? 1);
+  }
+  const view = assembleView(
+    slice.placements.map((entry) => entry.step),
+    slice.diagnostics,
+    stepCounts(slice.placements.map((entry) => entry.step)),
+    slice.snapshotsMerged,
+    turnValues,
+    events.length,
+  );
+  const slot: AgentViewSlot = {
+    platformId,
+    count: events.length,
+    hashes: events.map(agentEventHash),
+    view,
+    indexById,
+    turnByEventId,
+    pairDurations: durations,
+    pairLinks: links,
+    consumedIds: slice.consumedIds,
+    replyGroupKeys: slice.replyGroupKeys,
+    stopReplyOrigins: slice.stopReplyOrigins,
+    agentMessageOrigins: origins,
+    turnValues,
+    hasNoIdAgentMessage: slice.hasNoIdAgentMessage,
+  };
+  rememberAgentViewSlot(slot);
+  agentViewExactCache.set(events, { count: events.length, view });
+  return view;
+}
+
+/**
+ * An append can reuse the prefix only when nothing crossing the boundary can
+ * rewrite an already-emitted step: a pair closing on an older start, a reply
+ * group growing across the cut, a no-id snapshot chain continuing, a later
+ * AgentMessage changing an earlier Stop from reply to tool-result, or a turn
+ * index that no longer agrees for the prefix.
+ */
+function canAppendAgentView(
+  slot: AgentViewSlot,
+  events: readonly TraceEvent[],
+  from: number,
+  turnByEventId: ReadonlyMap<string, number>,
+  pairLinks: ReadonlyMap<string, TracePairLink>,
+): boolean {
+  // A true append never renumbers the prefix; a history rewrite changes ids,
+  // timestamps or payloads and is rejected by the content guard above. Sample
+  // the turn map as a cheap second guard for the authoritative-path flip.
+  const spacing = Math.max(1, Math.ceil(from / 16));
+  for (let index = 0; index < from; index += spacing) {
+    const event = events[index];
+    if (turnByEventId.get(event.id) !== slot.turnByEventId.get(event.id)) {
+      return false;
+    }
+  }
+  if (from > 0) {
+    const last = events[from - 1];
+    if (turnByEventId.get(last.id) !== slot.turnByEventId.get(last.id)) {
+      return false;
+    }
+  }
+  for (let index = from; index < events.length; index += 1) {
+    const event = events[index];
+    const link = pairLinks.get(event.id);
+    if (link && link.startIndex - 1 < from) {
+      return false;
+    }
+    if (event.eventName !== "AgentMessage") {
+      continue;
+    }
+    const origin = replyScopeKey(event);
+    const messageId = messageIdOf(event);
+    if (!messageId && slot.hasNoIdAgentMessage) {
+      return false;
+    }
+    if (messageId && slot.replyGroupKeys.has(`${origin}${messageId}`)) {
+      return false;
+    }
+    if (slot.stopReplyOrigins.has(origin)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildAppendedAgentView(
+  slot: AgentViewSlot,
+  events: readonly TraceEvent[],
+  platformId: string,
+  turnByEventId: ReadonlyMap<string, number>,
+  durations: ReadonlyMap<string, number>,
+  links: ReadonlyMap<string, TracePairLink>,
+): AgentView {
+  const from = slot.count;
+  const indexById = new Map<string, number>();
+  const origins = new Set(slot.agentMessageOrigins);
+  const turnValues = new Set(slot.turnValues);
+  for (let index = from; index < events.length; index += 1) {
+    const event = events[index];
+    indexById.set(event.id, index);
+    if (event.eventName === "AgentMessage") {
+      origins.add(replyScopeKey(event));
+    }
+    turnValues.add(turnByEventId.get(event.id) ?? 1);
+  }
+  const slice = projectSlice(
+    events,
+    from,
+    platformId,
+    indexById,
+    turnByEventId,
+    durations,
+    links,
+    new Set(slot.consumedIds),
+    origins,
+  );
+  const appendedSteps = slice.placements.map((entry) => entry.step);
+  const steps = slot.view.steps.concat(appendedSteps);
+  const counts = stepCounts(appendedSteps);
+  const view = assembleView(
+    steps,
+    slot.view.diagnostics.concat(slice.diagnostics),
+    {
+      thinking: slot.view.stats.thinking + counts.thinking,
+      replies: slot.view.stats.replies + counts.replies,
+      questions: slot.view.stats.questions + counts.questions,
+    },
+    slot.view.stats.snapshotsMerged + slice.snapshotsMerged,
+    turnValues,
+    events.length,
+  );
+  const hashes = slot.hashes.slice();
+  for (let index = from; index < events.length; index += 1) {
+    hashes[index] = agentEventHash(events[index]);
+  }
+  const next: AgentViewSlot = {
+    ...slot,
+    count: events.length,
+    hashes,
+    view,
+    indexById,
+    turnByEventId,
+    pairDurations: durations,
+    pairLinks: links,
+    consumedIds: slice.consumedIds,
+    replyGroupKeys: new Set([...slot.replyGroupKeys, ...slice.replyGroupKeys]),
+    stopReplyOrigins: new Set([
+      ...slot.stopReplyOrigins,
+      ...slice.stopReplyOrigins,
+    ]),
+    agentMessageOrigins: origins,
+    turnValues,
+    hasNoIdAgentMessage:
+      slot.hasNoIdAgentMessage || slice.hasNoIdAgentMessage,
+  };
+  rememberAgentViewSlot(next);
+  agentViewExactCache.set(events, { count: events.length, view });
+  return view;
+}
+
+/**
+ * Project a run into thinking / reply / tool-result / question / event steps.
+ *
+ * The full build is O(n); a streamed append normally projects only the new
+ * tail and concatenates it onto the cached steps. The prefix guard is content
+ * based (ids, times, turn field and payload), so a rewritten history or a
+ * replay window with the same ids falls back to a full rebuild instead of
+ * serving a stale view.
+ */
+export function buildAgentView(
+  events: readonly TraceEvent[],
+  platformId = "chatgpt",
+): AgentView {
+  const exact = agentViewExactCache.get(events);
+  if (exact && exact.count === events.length) {
+    return exact.view;
+  }
+  const turnByEventId = buildTraceTurnIndex(events);
+  const { durations, links } = buildPairArtifacts(events, turnByEventId);
+  const slot = agentViewSlots.find(
+    (candidate) =>
+      candidate.platformId === platformId &&
+      matchesEventPrefix(
+        candidate.hashes,
+        events,
+        candidate.count,
+        agentEventHash,
+        AGENT_VIEW_CHECKPOINTS,
+      ),
+  );
+  if (
+    slot &&
+    canAppendAgentView(slot, events, slot.count, turnByEventId, links)
+  ) {
+    return buildAppendedAgentView(
+      slot,
+      events,
+      platformId,
+      turnByEventId,
+      durations,
+      links,
+    );
+  }
+  return buildFullAgentView(events, platformId);
 }

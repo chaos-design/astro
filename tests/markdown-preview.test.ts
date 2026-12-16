@@ -93,6 +93,23 @@ test("fenced code is highlighted without losing the sanitizer's protection", () 
   assert.match(render.html, /hljs-comment/);
 });
 
+test("a mermaid fence becomes an escaped diagram placeholder", () => {
+  // Rendering Mermaid is browser-only and async; the shared parser stays
+  // synchronous and hands the browser an inert, escaped definition to fill.
+  const render = renderMarkdownPreview(
+    "```mermaid\nflowchart TD\n  A --> B\n```",
+  );
+  assert.equal(render.valid, true);
+  assert.match(render.html, /<pre class="md-mermaid">flowchart TD\n  A --&gt; B<\/pre>/);
+  assert.doesNotMatch(render.html, /md-code/);
+
+  const hostile = renderMarkdownPreview(
+    "```mermaid\nflowchart TD\n  A --> B\n<script>alert(1)</script>\n```",
+  );
+  assert.doesNotMatch(hostile.html, /<script/i);
+  assert.match(hostile.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+});
+
 test("a shell command fence colours commands, flags and assignments", () => {
   const render = renderMarkdownPreview(
     "```bash\nASTRO_PORT=4401 pnpm service:up --quiet | head -20\n```",

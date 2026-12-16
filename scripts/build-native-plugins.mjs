@@ -35,7 +35,7 @@ const pluginDefinitions = [
   {
     directory: "zcode-plugin",
     manifest: join(".zcode-plugin", "plugin.json"),
-    extraRuntimeFiles: ["zcode-adapter.cjs"],
+    extraRuntimeFiles: ["zcode-adapter.cjs", "zcode-rollout.cjs"],
   },
   {
     directory: "deepseek-plugin",

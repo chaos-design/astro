@@ -150,12 +150,20 @@
               "header": "部署方式",
               "question": "选择部署方式？",
               "options": [
-                { "label": "本地", "description": "在本机运行服务与控制台" },
-                { "label": "云端", "description": "部署静态控制台并连接本地服务" }
+                {
+                  "label": "本地",
+                  "description": "在本机运行服务与控制台"
+                },
+                {
+                  "label": "云端",
+                  "description": "部署静态控制台并连接本地服务"
+                }
               ]
             }
           ],
-          "answers": { "选择部署方式？": "本地" }
+          "answers": {
+            "选择部署方式？": "本地"
+          }
         },
         "turn": 3,
         "turn_id": "demo-turn-3"
@@ -168,7 +176,9 @@
         "tool_use_id": "tool-ask",
         "tool_name": "AskUserQuestion",
         "tool_response": {
-          "answers": { "选择部署方式？": "本地" }
+          "answers": {
+            "选择部署方式？": "本地"
+          }
         },
         "turn": 3,
         "turn_id": "demo-turn-3"
@@ -227,7 +237,7 @@
       "offsetMs": -920,
       "eventName": "AgentMessage",
       "payload": {
-        "message": "我已理解你的需求，建议按以下步骤处理：\n\n1. 先补全派生层与回归测试；\n2. 再接入放大层的 Agent 视图；\n3. 最后同步文档并完成验收。",
+        "message": "我已理解你的需求，建议按以下步骤处理：\n\n1. 先补全派生层与回归测试；\n2. 再接入放大层的 Agent 视图；\n3. 最后同步文档并完成验收。\n\n本次运行的验收结果（格式化 JSON）：\n\n```json\n{\n  \"run\": {\n    \"session\": \"demo-runtime-7f31\",\n    \"status\": \"completed\",\n    \"turns\": 3,\n    \"durationMs\": 9200\n  },\n  \"verification\": [\n    {\n      \"check\": \"typecheck\",\n      \"passed\": true\n    },\n    {\n      \"check\": \"unit\",\n      \"passed\": true,\n      \"count\": 1135\n    },\n    {\n      \"check\": \"build\",\n      \"passed\": true\n    }\n  ]\n}\n```\n\n执行拓扑（mermaid 流程图）：\n\n```mermaid\nflowchart LR\n  A[SessionStart] --> B[UserPrompt]\n  B --> C[Read / Search / Edit]\n  C --> D[AskUserQuestion]\n  D --> E[RunCommand]\n  E --> F[Stop]\n```",
         "messageId": "demo-message-3",
         "model": "gpt-5.1-chatgpt",
         "turn": 3,

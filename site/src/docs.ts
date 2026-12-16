@@ -80,6 +80,7 @@ const sectionBySlug: Record<string, string> = {
   "operations-zh": "zh",
   "deployment-zh": "zh",
   "implementation-details-zh": "zh",
+  "payload-images-zh": "zh",
   "conventions-zh": "zh",
   "user-manual-en": "en",
   "event-protocol-en": "en",
@@ -104,6 +105,7 @@ const readingOrder: Record<string, string[]> = {
     "operations-zh",
     "deployment-zh",
     "implementation-details-zh",
+    "payload-images-zh",
     "conventions-zh",
   ],
   en: [

@@ -5,6 +5,10 @@ import {
   buildPairLinks,
   type TracePairLink,
 } from "./trace-model.ts";
+import {
+  hashEventPrefixKey,
+  matchesEventPrefix,
+} from "./event-prefix.ts";
 
 const RUN_CONTEXT_KEYS = new Set([
   "session.resume",
@@ -267,128 +271,193 @@ function turnKeyFor(event: TraceEvent): string | number | null {
   return numericTurn(event.payload?.turn ?? event.payload?.iteration);
 }
 
-/**
- * One turn index per event array. The Agent view, the trajectory lanes and
- * the app's prompt-run builder all ask for the same index of the same
- * snapshot; a streaming batch would otherwise walk every event (and parse
- * every identity) three times. Keyed weakly so a replaced array — each batch
- * is a new one — is collected with its index.
- */
-const turnIndexCache = new WeakMap<object, ReadonlyMap<string, number>>();
+/** Whether this event names a source turn rather than needing inference. */
+export function hasTurnIdentity(event: TraceEvent): boolean {
+  return turnKeyFor(event) !== null;
+}
 
+type TurnIndexFoldSlot = {
+  count: number;
+  hashes: number[];
+  /** Authoritative sources read turn ids; hook sources infer from structure. */
+  authoritative: boolean;
+  turnByEventId: Map<string, number>;
+  // Authoritative fold state.
+  numberByTurnKey: Map<string | number, number>;
+  usedTurnNumbers: Set<number>;
+  nextOrdinal: number;
+  highestTurn: number;
+  /** Events before the first named turn, assigned once that turn appears. */
+  pendingTurnIds: string[];
+  currentTurn: number;
+  // Structural fold state.
+  hasSeenPrompt: boolean;
+  loopClosed: boolean;
+};
+
+const TURN_FOLD_SLOT_LIMIT = 4;
+// Turn numbering is order-sensitive: one rewritten identity can renumber every
+// later event, so verify every folded position (hashes are cached per event).
+const TURN_FOLD_CHECKPOINTS = Number.POSITIVE_INFINITY;
+const turnFoldSlots: TurnIndexFoldSlot[] = [];
+const turnIndexCache = new WeakMap<
+  object,
+  { count: number; map: ReadonlyMap<string, number> }
+>();
+const turnEventHashCache = new WeakMap<TraceEvent, number>();
+
+function turnEventHash(event: TraceEvent): number {
+  const cached = turnEventHashCache.get(event);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const hash = hashEventPrefixKey(
+    `${event.id}\u0000${event.capturedAt}\u0000${event.eventName}\u0000${turnKeyFor(event) ?? ""}`,
+  );
+  turnEventHashCache.set(event, hash);
+  return hash;
+}
+
+function newTurnFoldSlot(authoritative: boolean): TurnIndexFoldSlot {
+  return {
+    count: 0,
+    hashes: [],
+    authoritative,
+    turnByEventId: new Map(),
+    numberByTurnKey: new Map(),
+    usedTurnNumbers: new Set(),
+    nextOrdinal: 1,
+    highestTurn: 0,
+    pendingTurnIds: [],
+    currentTurn: authoritative ? 0 : 1,
+    hasSeenPrompt: false,
+    loopClosed: false,
+  };
+}
+
+function hasTurnIdentityAfter(
+  events: readonly TraceEvent[],
+  from: number,
+): boolean {
+  for (let index = from; index < events.length; index += 1) {
+    if (hasTurnIdentity(events[index])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Fold a slice into an existing slot. The authoritative branch preserves the
+ * original two-pass semantics: an event before the first named turn belongs to
+ * that first turn, a native number larger than any seen keeps its value, and an
+ * opaque or regressed identity takes the next unused ordinal. The structural
+ * branch carries only its three counters forward.
+ */
+function foldTurnRange(
+  slot: TurnIndexFoldSlot,
+  events: readonly TraceEvent[],
+  from: number,
+  to: number,
+): void {
+  for (let index = from; index < to; index += 1) {
+    const event = events[index];
+    slot.hashes[index] = turnEventHash(event);
+    if (slot.authoritative) {
+      const key = turnKeyFor(event);
+      if (key === null) {
+        if (slot.currentTurn > 0) {
+          slot.turnByEventId.set(event.id, slot.currentTurn);
+        } else {
+          slot.pendingTurnIds.push(event.id);
+        }
+        continue;
+      }
+      let assigned = slot.numberByTurnKey.get(key);
+      if (assigned === undefined) {
+        const native = typeof key === "number" ? key : null;
+        if (native !== null && native > slot.highestTurn) {
+          assigned = native;
+        } else {
+          while (slot.usedTurnNumbers.has(slot.nextOrdinal)) {
+            slot.nextOrdinal += 1;
+          }
+          assigned = slot.nextOrdinal;
+        }
+        slot.numberByTurnKey.set(key, assigned);
+        slot.usedTurnNumbers.add(assigned);
+        slot.highestTurn = Math.max(slot.highestTurn, assigned);
+        if (assigned >= slot.nextOrdinal) {
+          slot.nextOrdinal = assigned + 1;
+        }
+        for (const pendingId of slot.pendingTurnIds) {
+          slot.turnByEventId.set(pendingId, assigned);
+        }
+        slot.pendingTurnIds.length = 0;
+      }
+      slot.currentTurn = assigned;
+      slot.turnByEventId.set(event.id, assigned);
+      continue;
+    }
+
+    if (event.eventName === "UserPromptSubmit") {
+      if (slot.hasSeenPrompt) {
+        slot.currentTurn += 1;
+      }
+      slot.hasSeenPrompt = true;
+      slot.loopClosed = false;
+    } else if (
+      slot.loopClosed &&
+      ["Reasoning", "PreToolUse", "AgentMessage"].includes(event.eventName)
+    ) {
+      slot.currentTurn += 1;
+      slot.loopClosed = false;
+    }
+    slot.turnByEventId.set(event.id, slot.currentTurn);
+    if (["PostToolUse", "PostToolUseFailure"].includes(event.eventName)) {
+      slot.loopClosed = true;
+    }
+  }
+}
+
+/**
+ * One turn index per event array, folded across streaming batches. A per-array
+ * WeakMap alone is cold on every batch (each array is new), so matched prefixes
+ * are folded forward in a bounded slot pool. An append only adds new ids and
+ * never renumbers the prefix, so callers may retain the map across batches;
+ * a rewritten prefix always gets a fresh slot and a fresh map. An appended
+ * event that introduces the first named turn flips inference to authoritative
+ * numbering and starts that fresh slot too.
+ */
 export function buildTraceTurnIndex(
   events: readonly TraceEvent[],
 ): ReadonlyMap<string, number> {
-  const cached = turnIndexCache.get(events);
-  if (cached) {
-    return cached;
+  const exact = turnIndexCache.get(events);
+  if (exact && exact.count === events.length) {
+    return exact.map;
   }
-  const turnByEventId = buildTraceTurnIndexUncached(events);
-  turnIndexCache.set(events, turnByEventId);
-  return turnByEventId;
-}
-
-function buildTraceTurnIndexUncached(
-  events: readonly TraceEvent[],
-): ReadonlyMap<string, number> {
-  const turnByEventId = new Map<string, number>();
-
-  // Authoritative path: the source names its own turns (native turnId or a
-  // numeric payload turn/iteration). Keep the number the source prints — a
-  // resumed session legitimately starts at turn 5, and renumbering it to 1
-  // would disagree with the client's own count — and hand an opaque identity
-  // the next free ordinal. First-seen order keeps the sequence monotonic, and a
-  // step/loop inside one turn never opens a new separator.
-  //
-  // The switch is "any event carries an identity", not "most events do": a
-  // source that names even one turn is treated as authoritative for the whole
-  // batch, and `UserPromptSubmit` stops incrementing the counter — identity-less
-  // events in the same batch ride in the turn that was executing (a source with
-  // *no* identity at all falls through to the structural prompt/loop inference
-  // below). The official adapters honour this: DeepSeek and ChatGPT stamp every
-  // turn, Claude/ZCode/Pi/WorkBuddy stamp none. A *partially*-stamped source
-  // (a third-party HTTP collector or future adapter that names only some turns)
-  // is the documented exception: its unnumbered later prompts fold into the
-  // previous turn rather than opening a new one, because identity presence
-  // already marked the source authoritative.
-  if (events.some((event) => turnKeyFor(event) !== null)) {
-    const numberByTurnKey = new Map<string | number, number>();
-    const used = new Set<number>();
-    let nextOrdinal = 1;
-    let highest = 0;
-    for (const event of events) {
-      const key = turnKeyFor(event);
-      if (key === null || numberByTurnKey.has(key)) {
-        continue;
-      }
-      const native = typeof key === "number" ? key : null;
-      let assigned: number;
-      if (native !== null && native > highest) {
-        assigned = native;
-      } else {
-        // Opaque identity, or a number that regressed (a restarted counter):
-        // give it the next unused ordinal so the group still reads as its own
-        // turn and the LOG never numbers a later turn lower than an earlier one.
-        while (used.has(nextOrdinal)) {
-          nextOrdinal += 1;
-        }
-        assigned = nextOrdinal;
-      }
-      numberByTurnKey.set(key, assigned);
-      used.add(assigned);
-      if (assigned > highest) {
-        highest = assigned;
-      }
-      if (assigned >= nextOrdinal) {
-        nextOrdinal = assigned + 1;
-      }
-    }
-
-    // Every event reads its own identity's number; identity-less events stay in
-    // the turn that was executing. A leading preamble (session start, the prompt
-    // itself) belongs to the first turn it introduces rather than to an invented
-    // turn 1 that would split the LOG into a stray extra group.
-    const firstNumber = numberByTurnKey.values().next().value ?? 1;
-    let current = firstNumber;
-    for (const event of events) {
-      const key = turnKeyFor(event);
-      if (key !== null) {
-        current = numberByTurnKey.get(key) ?? current;
-      }
-      turnByEventId.set(event.id, current);
-    }
-    return turnByEventId;
-  }
-
-  // Fallback path: hook-based sources report no turn identity. Derive turns
-  // from prompt/loop structure instead — a new prompt opens a turn, and a
-  // message arriving right after a closed tool loop counts as a fresh one.
-  let currentTurn = 1;
-  let hasSeenPrompt = false;
-  let loopClosed = false;
-  for (const event of events) {
-    if (event.eventName === "UserPromptSubmit") {
-      if (hasSeenPrompt) {
-        currentTurn += 1;
-      }
-      hasSeenPrompt = true;
-      loopClosed = false;
-    } else if (
-      loopClosed &&
-      ["Reasoning", "PreToolUse", "AgentMessage"].includes(event.eventName)
-    ) {
-      currentTurn += 1;
-      loopClosed = false;
-    }
-
-    turnByEventId.set(event.id, currentTurn);
-
-    if (["PostToolUse", "PostToolUseFailure"].includes(event.eventName)) {
-      loopClosed = true;
+  let slot = turnFoldSlots.find(
+    (candidate) =>
+      matchesEventPrefix(
+        candidate.hashes,
+        events,
+        candidate.count,
+        turnEventHash,
+        TURN_FOLD_CHECKPOINTS,
+      ) &&
+      (candidate.authoritative || !hasTurnIdentityAfter(events, candidate.count)),
+  );
+  if (!slot) {
+    slot = newTurnFoldSlot(hasTurnIdentityAfter(events, 0));
+    turnFoldSlots.push(slot);
+    if (turnFoldSlots.length > TURN_FOLD_SLOT_LIMIT) {
+      turnFoldSlots.shift();
     }
   }
-
-  return turnByEventId;
+  foldTurnRange(slot, events, slot.count, events.length);
+  slot.count = events.length;
+  turnIndexCache.set(events, { count: events.length, map: slot.turnByEventId });
+  return slot.turnByEventId;
 }
 
 export function buildTrajectoryModel(
