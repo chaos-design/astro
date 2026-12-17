@@ -8,7 +8,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { once } from "node:events";
 import {
   dirname,
   extname,
@@ -276,12 +275,31 @@ function writeSseFrame(response, eventName, value) {
   return response.write(sseFrame(eventName, value));
 }
 
-/** Wait until a slow client drains the socket, or give up if it left. */
+/**
+ * Wait until a slow client drains the socket, or give up if it left.
+ *
+ * Both listeners are removed the moment either fires: the `events.once`
+ * helper used here previously left the losing side's `error` listener on
+ * the response forever, so every drain cycle added one — a busy console
+ * crossed Node's 10-listener cap and the service logged
+ * MaxListenersExceededWarning on every subsequent request.
+ */
 async function waitForDrain(response) {
   if (response.destroyed || response.writableEnded) {
     return false;
   }
-  await Promise.race([once(response, "drain"), once(response, "close")]);
+  await new Promise((resolveWait) => {
+    const onDrain = () => {
+      response.removeListener("close", onClose);
+      resolveWait();
+    };
+    const onClose = () => {
+      response.removeListener("drain", onDrain);
+      resolveWait();
+    };
+    response.once("drain", onDrain);
+    response.once("close", onClose);
+  });
   return !response.destroyed && !response.writableEnded;
 }
 
@@ -369,6 +387,90 @@ function broadcast(eventName, value) {
   for (const response of clients) {
     response.write(frame);
   }
+}
+
+/**
+ * A mid-stream `reset` used to be a single frame carrying the WHOLE history:
+ * one `JSON.stringify` of every captured event crossed V8's ~512 MB string
+ * limit on a real install — `RangeError: Invalid string length` escaped the
+ * `store.on("reset")` listener back into the poll loop's catch and was logged
+ * as `[trace-store] Invalid string length`, and no client ever saw the reset,
+ * so a pruned run stayed on screen until a manual reload.
+ *
+ * The broadcast now reuses the connect-snapshot protocol: an empty `reset`
+ * metadata frame, the history in `trace` batches (the same frame type the
+ * live path already sends, so the client needs no second parser), then a
+ * `ready` commit marker. The console already treats an in-stream reset
+ * exactly like the initial snapshot — chunked frames buffer until `ready`.
+ *
+ * Resets are chained, never interleaved: retention prune, a new trace-file
+ * discovery and a manual clear can all fire within one poll interval, and
+ * two concurrent chunked streams on one connection would interleave their
+ * `trace` batches. A reset that fires while one is in flight waits its turn.
+ */
+let resetBroadcastChain = Promise.resolve();
+function broadcastReset() {
+  resetBroadcastChain = resetBroadcastChain.then(async () => {
+    const events = store.getEvents();
+    // No `truncated` / `hours` in the mid-stream meta: the console keeps the
+    // window it asked for on connect; only `totalEventCount` and the
+    // snapshot key move.
+    const meta = {
+      eventCount: events.length,
+      totalEventCount: events.length,
+      snapshot: store.getSnapshotKey(),
+    };
+    const git = gitMapForEvents(events);
+    for (const response of clients) {
+      try {
+        if (response.destroyed || response.writableEnded) {
+          continue;
+        }
+        writeSseFrame(response, "reset", {
+          events: [],
+          git,
+          streaming: events.length > 0,
+          ...meta,
+        });
+        for (let index = 0; index < events.length; index += snapshotChunkSize) {
+          const end = Math.min(index + snapshotChunkSize, events.length);
+          for (let cursor = index; cursor < end; cursor += 1) {
+            if (response.destroyed || response.writableEnded) {
+              break;
+            }
+            if (!writeSseFrame(response, "trace", events[cursor])) {
+              if (!(await waitForDrain(response))) {
+                break;
+              }
+            }
+          }
+          if (response.destroyed || response.writableEnded) {
+            break;
+          }
+          // Yield to the event loop between batches, exactly like the
+          // connect-time snapshot: live broadcasts and health checks must
+          // not wait behind a whole-history replay.
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        if (!response.destroyed && !response.writableEnded) {
+          writeSseFrame(response, "ready", {
+            ...meta,
+            connectedAt: new Date().toISOString(),
+          });
+        }
+      } catch (error) {
+        // One dead client must not break the others: log and keep going.
+        console.error(`[trace-store] ${error.message}`);
+      }
+    }
+  });
+  // A slow or destroyed client can make the in-flight task reject; the
+  // `.catch` turns that rejection back into a fulfillment so the very next
+  // reset still runs, and the service is never taken down by one bad stream.
+  resetBroadcastChain = resetBroadcastChain.catch((error) => {
+    console.error(`[trace-store] ${error.message}`);
+  });
+  return resetBroadcastChain;
 }
 
 function readJsonBody(request) {
@@ -613,12 +715,9 @@ store.on("event", (event) => {
   }
   broadcast("trace", event);
 });
-store.on("reset", () =>
-  broadcast("reset", {
-    events: store.getEvents(),
-    git: gitMapForEvents(store.getEvents()),
-  }),
-);
+store.on("reset", () => {
+  broadcastReset();
+});
 store.on("error", (error) => {
   console.error(`[trace-store] ${error.message}`);
 });

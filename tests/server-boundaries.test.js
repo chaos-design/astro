@@ -277,3 +277,113 @@ test("a stream client marks the preview page as opened", async (t) => {
   assert.equal(updated.openedAt, state.openedAt);
   assert.equal(updated.openCount, 2);
 });
+
+/**
+ * A mid-stream reset (clear / retention prune / new trace file) must reach
+ * connected clients with the same chunked protocol the connect-time
+ * snapshot uses — never one frame holding the whole history, which crossed
+ * V8's string limit on a real install (`[trace-store] Invalid string
+ * length`).
+ */
+test("a clear broadcasts a chunked reset to a connected stream client", async (t) => {
+  const { url } = await startServer(t);
+  const append = (eventName) =>
+    fetch(`${url}/api/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ eventName, source: "claude", sessionId: "sess-chunk", payload: {} }),
+    });
+  await append("UserPromptSubmit");
+  await append("AgentMessage");
+
+  // Open the stream, read the initial snapshot to `ready`, then clear while
+  // connected and read the follow-up chunked reset on the SAME connection.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch(`${url}/api/stream`, { signal: controller.signal });
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const frames = [];
+    const nextFrame = async () => {
+      for (;;) {
+        const newline = buffer.indexOf("\n\n");
+        if (newline >= 0) {
+          const block = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 2);
+          const name = /^event: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (name && data) {
+            frames.push({ name, data: JSON.parse(data) });
+            return frames.at(-1);
+          }
+          continue;
+        }
+        const { value, done } = await reader.read();
+        if (done) throw new Error("stream ended");
+        buffer += decoder.decode(value, { stream: true });
+      }
+    };
+    // Initial snapshot: reset(empty, streaming) -> trace -> ready.
+    await nextFrame();
+    await nextFrame(); // first trace
+    await nextFrame(); // second trace
+    const ready = await nextFrame();
+    assert.equal(ready.name, "ready");
+
+    // Clear the history while this client is connected: the repository's
+    // reset now re-broadcasts the chunked protocol. With zero events the
+    // frame shape is reset(events:[]) -> ready (streaming:false).
+    const cleared = await fetch(`${url}/api/events`, { method: "DELETE" });
+    assert.equal(cleared.status, 200);
+    const resetFrame = await nextFrame();
+    assert.equal(resetFrame.name, "reset");
+    assert.deepEqual(resetFrame.data.events, []);
+    assert.equal(resetFrame.data.streaming, false);
+    assert.equal(resetFrame.data.totalEventCount, 0);
+    const commit = await nextFrame();
+    assert.equal(commit.name, "ready");
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+});
+
+/**
+ * The SSE drain path used to add a new `error` listener to the response on
+ * every slow-client wait (events.once keeps the losing side), crossing
+ * Node's 10-listener cap and logging MaxListenersExceededWarning.
+ */
+test("waiting for a slow client drains without accumulating listeners", async () => {
+  const server = readFileSync(
+    new URL("../server/server.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    server,
+    /await Promise\.race\(\[once\(response/,
+    "waitForDrain must not leave once() listeners behind",
+  );
+  assert.match(
+    server,
+    /response\.once\("drain", onDrain\);\s*response\.once\("close", onClose\);/,
+  );
+  assert.match(server, /removeListener\("close", onClose\)/);
+  assert.match(server, /removeListener\("drain", onDrain\)/);
+});
+
+test("a mid-stream reset never ships the whole history in one frame", async () => {
+  const server = readFileSync(
+    new URL("../server/server.mjs", import.meta.url),
+    "utf8",
+  );
+  const handler = server.match(/function broadcastReset\(\) \{[\s\S]*?\n\}/);
+  assert.ok(handler, "broadcastReset not found");
+  // The reset body must chunk through snapshotChunkSize and must not
+  // broadcast("reset", { events: store.getEvents(), ... }) in one frame.
+  assert.match(handler[0], /snapshotChunkSize/);
+  assert.doesNotMatch(handler[0], /broadcast\("reset"/);
+  // store.on("reset") must route through the chunked broadcast only.
+  assert.match(server, /store\.on\("reset", \(\) => \{\s*broadcastReset\(\);\s*\}\)/);
+});

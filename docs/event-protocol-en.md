@@ -538,7 +538,11 @@ keeps its full history regardless of the window. The ordered sequence is:
 4. `trace`: one newly appended event at a time (snapshot batches and live
    events may interleave; deduplicate by ID);
 5. later `reset`: file truncation, newly discovered trace files, or repository
-   resynchronization.
+   resynchronization. A later reset uses the same chunked protocol as the
+   initial snapshot — an empty `reset` metadata frame, the history in `trace`
+   batches, then a `ready` commit marker — instead of one frame carrying the
+   whole history, so a multi-gigabyte install can never cross V8's string
+   limit.
 
 The `snapshot` key is "event count + rolling hash of every event id", plus the
 window and its count (`<historyKey>@<hours>:<count>`). After a service restart
