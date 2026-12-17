@@ -29,7 +29,7 @@ const fail = (message) => failures.push(message);
 
 for (const file of [
   "index.html",
-  "mapping.html",
+  "mapping/index.html",
   "chaos.png",
   "data/demo-events.json",
 ]) {
@@ -50,15 +50,20 @@ if (html) {
   }
 }
 
-const mappingHtml = existsSync(join(distDir, "mapping.html"))
-  ? readFileSync(join(distDir, "mapping.html"), "utf8")
+const mappingHtml = existsSync(join(distDir, "mapping", "index.html"))
+  ? readFileSync(join(distDir, "mapping", "index.html"), "utf8")
   : "";
 if (mappingHtml) {
-  if (!mappingHtml.includes('src="./assets/')) {
-    fail('mapping.html must reference "./assets/" so a sub-path deployment works');
+  // Vite resolves the ../assets/ paths against the document's <base href="../">,
+  // landing at the console's root /assets/ — no origin-root URL anywhere.
+  if (!mappingHtml.includes('<base href="../"')) {
+    fail('mapping/index.html base must point one level up to the console assets');
+  }
+  if (!mappingHtml.includes('assets/mapping-') && !mappingHtml.includes('assets/index-')) {
+    fail('mapping/index.html must load its entry from the shared assets/ directory');
   }
   for (const match of mappingHtml.matchAll(/(?:src|href)="(\/[^"]*)"/g)) {
-    fail(`mapping.html references an origin-root URL: ${match[1]}`);
+    fail(`mapping/index.html references an origin-root URL: ${match[1]}`);
   }
 }
 

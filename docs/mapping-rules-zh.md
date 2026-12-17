@@ -4,7 +4,7 @@
 
 ## 入口：独立配置页
 
-控制台画布工具栏的「原子化规则」按钮（网格图标）会在**新标签页**打开 `<控制台地址>/mapping.html`（本地 `http://127.0.0.1:5678/mapping.html`、GitHub Pages `/astro/mapping.html`）。这是专用页面：不加载 trace 流与画布，页头含用法指引与服务地址 / CORS 提示，加载时显示 loading 态。
+控制台画布工具栏的「原子化规则」按钮（网格图标）会在**新标签页**打开 `<控制台地址>/mapping/`（本地 `http://127.0.0.1:5678/mapping/`、GitHub Pages `/astro/mapping/`）。这是专用页面：不加载 trace 流与画布，页头含用法指引与服务地址 / CORS 提示，加载时显示 loading 态。
 
 它渲染与主控制台同一个 `MappingRulesView`，共用 `shared/mapping-rules.cjs` 这一份引擎；规则文档、保存与试算只有一套。独立页不占用根路径 `/`，根页面仍是主控制台。旧版本曾把规则编辑器塞进控制台第四视图的侧栏，已废弃——请从上述按钮进入独立页。
 

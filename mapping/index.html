@@ -3,8 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- The built bundle lives in /assets/ next to this /mapping/ directory;
+         a base keeps Vite's relative asset URLs resolving at either the local
+         service root or a GitHub Pages project path. -->
+    <base href="../" />
     <meta name="theme-color" content="#070a10" />
-    <link rel="icon" type="image/png" href="./chaos.png" />
+    <link rel="icon" type="image/png" href="chaos.png" />
     <meta
       name="description"
       content="ASTRO 原子化规则 · 独立配置页：查看 / 编辑宿主事件到规范事件与画布原子的映射规则"

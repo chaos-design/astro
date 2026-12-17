@@ -3046,7 +3046,6 @@ pre,
   cursor: default;
 }
 
-.mapping-select,
 .mapping-input {
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -3055,6 +3054,18 @@ pre,
   padding: 5px 7px;
   font-size: 0.78rem;
   max-width: 100%;
+}
+
+/* shadcn Select: the trigger owns its own border / colours; here we only fit
+   it into the mapping columns and keep long labels from widening the row. */
+.mapping-select[data-slot="select-trigger"] {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+.mapping-form-rule__head .mapping-select[data-slot="select-trigger"] {
+  width: auto;
+  min-width: 104px;
 }
 
 .mapping-table-wrap {
@@ -3113,24 +3124,75 @@ pre,
   color: var(--text-caption);
 }
 
+/* Three visual layers — built-in (slate), local file (teal), remote URL
+   (violet). Colour + a leading dot, so the hierarchy reads even in a dense
+   rule table and survives colour-vision differences via the text label. */
 .mapping-layer-badge {
-  display: inline-block;
-  border-radius: 4px;
-  padding: 1px 6px;
-  font-size: 0.68rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--line-bright);
+  border-radius: 999px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.66rem;
   white-space: nowrap;
   background: var(--surface-raised, var(--surface));
   color: var(--text-muted);
 }
 
+.mapping-layer-badge.is-builtin {
+  border-color: color-mix(in srgb, var(--muted) 35%, transparent);
+  background: color-mix(in srgb, var(--muted) 10%, var(--surface-raised, var(--surface)));
+  color: var(--muted);
+}
+
 .mapping-layer-badge.is-local {
-  background: var(--accent-soft, var(--surface-raised));
-  color: var(--accent, var(--text));
+  border-color: color-mix(in srgb, var(--teal) 45%, transparent);
+  background: color-mix(in srgb, var(--teal) 14%, var(--surface-raised, var(--surface)));
+  color: var(--teal);
 }
 
 .mapping-layer-badge.is-remote {
+  border-color: rgba(160, 130, 240, 0.42);
   background: rgba(120, 90, 200, 0.16);
   color: #b79cff;
+}
+
+.mapping-layer-badge__dot,
+.mapping-layer-legend__item .mapping-layer-badge__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.mapping-layer-legend__item .mapping-layer-badge__dot.is-builtin { background: var(--muted); }
+.mapping-layer-legend__item .mapping-layer-badge__dot.is-local { background: var(--teal); }
+.mapping-layer-legend__item .mapping-layer-badge__dot.is-remote { background: #b79cff; }
+
+.mapping-layer-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 92%, var(--bg));
+}
+
+.mapping-layer-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-soft, var(--muted));
+  font-size: 0.66rem;
+}
+
+.mapping-table-legend-row td {
+  padding: 0;
 }
 
 .mapping-graph {
@@ -13675,7 +13737,7 @@ pre,
   }
 }
 
-/* Standalone mapping page (`mapping.html`). Full-viewport shell around the
+/* Standalone mapping page (`/mapping/`). Full-viewport shell around the
    same MappingRulesView the console's fourth tab renders — one editor, one
    engine. Only its frame and the usage guide live here. */
 .mapping-page {
@@ -13749,25 +13811,84 @@ pre,
 
 .mapping-page__guide,
 .mapping-page__foot {
-  display: flex;
-  flex: none;
-  align-items: flex-start;
-  gap: 7px;
-  padding: 8px 16px;
   color: var(--muted-soft, var(--muted));
   font-size: 0.75rem;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .mapping-page__guide {
+  flex: none;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--teal) 6%, var(--panel));
 }
 
-.mapping-page__guide svg {
+.mapping-page__guide > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.mapping-page__guide > summary::-webkit-details-marker { display: none; }
+.mapping-page__guide > summary::after {
+  content: "▾";
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.mapping-page__guide:not([open]) > summary::after { transform: rotate(-90deg); }
+
+.mapping-page__guide > summary svg {
   flex: 0 0 auto;
-  margin-top: 2px;
   color: var(--teal);
+}
+.mapping-page__guide > summary strong { color: var(--text); }
+.mapping-page__guide > summary span { color: var(--muted-soft, var(--muted)); }
+
+.mapping-page__steps {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0 16px 13px 16px;
+  list-style: none;
+}
+
+.mapping-page__steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.mapping-page__step-n {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--teal) 50%, transparent);
+  border-radius: 50%;
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.mapping-page__steps strong { color: var(--text); }
+.mapping-page__steps em { font-style: normal; font-weight: 600; }
+.mapping-page__steps .layer-builtin { color: var(--muted); }
+.mapping-page__steps .layer-local { color: var(--teal); }
+.mapping-page__steps .layer-remote { color: #b79cff; }
+
+.mapping-page__foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
 }
 
 .mapping-page__foot {

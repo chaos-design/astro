@@ -5287,7 +5287,7 @@ export default function App() {
       storageKeys.activeView,
       appDefaults.activeView,
     );
-    // The mapping rules editor now lives on its own page (`mapping.html`).
+    // The mapping rules editor now lives on its own page (`/mapping/`).
     // A stale stored `mapping` would reopen this console into a cramped
     // side-column view the reader cannot use, so fall back to the default.
     if (!isActiveView(stored) || stored === "mapping") {
@@ -8672,7 +8672,7 @@ export default function App() {
                   label="原子化规则（新页面打开）"
                   title="在新页面打开原子化规则配置"
                   onClick={() => {
-                    window.open("./mapping.html", "_blank", "noopener");
+                    window.open("./mapping/", "_blank", "noopener");
                   }}
                 >
                   <Grid2X2 />

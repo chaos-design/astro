@@ -66,7 +66,7 @@ test("effective projection overlay does not touch run-state sources", () => {
 });
 
 test("standalone mapping page is a separate build entry, not the root console", () => {
-  const html = readFileSync(path.resolve(process.cwd(), "mapping.html"), "utf8");
+  const html = readFileSync(path.resolve(process.cwd(), "mapping/index.html"), "utf8");
   const main = readFileSync(
     path.resolve(process.cwd(), "src/mapping-main.tsx"),
     "utf8",
@@ -79,13 +79,13 @@ test("standalone mapping page is a separate build entry, not the root console", 
   // Dedicated HTML entry with its own root, relative assets, no console app.
   assert.match(html, /<div id="mapping-root"><\/div>/);
   assert.match(html, /src="\/src\/mapping-main\.tsx"/);
-  assert.match(html, /href="\.\/chaos\.png"/);
+  assert.match(html, /<base href="\.\.\/"\s*\/?>/);
   assert.match(main, /from "@\/components\/mapping-rules-view"/);
   assert.doesNotMatch(main, /from "@\/app"|from "\.\/App"/);
   assert.match(main, /resolveApiBase\(/);
   // Vite emits two HTML entries; the verifier checks both for sub-path safety.
-  assert.match(vite, /mapping: path\.resolve\(import\.meta\.dirname, "mapping\.html"\)/);
-  assert.match(verify, /"mapping\.html"/);
+  assert.match(vite, /"mapping", "index\.html"/);
+  assert.match(verify, /"mapping\/index\.html"/);
 });
 
 test("mapping view shows a loading state while the first snapshot arrives", () => {
@@ -105,7 +105,7 @@ test("console mapping entry opens the standalone page instead of the cramped can
   assert.match(app, /label="原子化规则（新页面打开）"/);
   assert.match(
     app,
-    /window\.open\("\.\/mapping\.html", "_blank", "noopener"\)/,
+    /window\.open\("\.\/mapping\/", "_blank", "noopener"\)/,
   );
   assert.doesNotMatch(app, /setActiveView\("mapping"\)/);
   // A persisted mapping view would reopen the console into that dead-end
@@ -114,4 +114,32 @@ test("console mapping entry opens the standalone page instead of the cramped can
     app,
     /stored === "mapping"[\s\S]{0,180}return appDefaults\.activeView/,
   );
+});
+
+test("mapping dropdowns use shadcn Select and layers are colour-coded with a legend", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  const styles = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf8");
+  const main = readFileSync(
+    path.resolve(process.cwd(), "src/mapping-main.tsx"),
+    "utf8",
+  );
+  // Every dropdown goes through the one shadcn-backed wrapper; no native select.
+  assert.match(view, /from "\.\/ui\/select"/);
+  assert.match(view, /<SelectTrigger[\s\S]*<SelectValue/);
+  // No native <option> elements remain (the shadcn wrapper uses SelectItem).
+  assert.doesNotMatch(view, /<option[\s>]/);
+  assert.match(styles, /\.mapping-select\[data-slot="select-trigger"\]/);
+  // Three layer colours + a dot and an explicit legend.
+  assert.match(styles, /\.mapping-layer-badge\.is-builtin \{/);
+  assert.match(styles, /\.mapping-layer-badge\.is-local \{/);
+  assert.match(styles, /\.mapping-layer-badge\.is-remote \{/);
+  assert.match(view, /function LayerLegend/);
+  assert.match(view, /<LayerLegend \/>/);
+  // First-run usage guide: numbered steps, not a one-line hint.
+  assert.match(main, /怎么用这个页面/);
+  assert.match(main, /<ol className="mapping-page__steps">/);
+  assert.match(styles, /\.mapping-page__steps \{/);
 });

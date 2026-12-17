@@ -74,14 +74,38 @@ function MappingPage() {
         </div>
       </header>
 
-      <div className="mapping-page__guide">
-        <Info size={14} aria-hidden="true" />
-        <span>
-          查看宿主事件如何映射到规范事件与画布原子；在「规则编辑」写入本地规则文件
-          <code>ASTRO_HOME/mapping-rules.json</code>，保存后投影立即生效。
-          规则只改变事件落点，不改变运行状态。远程层默认关闭，需服务端配置。
-        </span>
-      </div>
+      <details className="mapping-page__guide" open>
+        <summary>
+          <Info size={14} aria-hidden="true" />
+          <strong>怎么用这个页面？</strong>
+          <span>三步看懂并自定义「宿主事件 → 规范事件 → 画布原子」的映射</span>
+        </summary>
+        <ol className="mapping-page__steps">
+          <li>
+            <span className="mapping-page__step-n">1</span>
+            <div>
+              <strong>选来源、看规则</strong>：左栏顶部下拉选一个来源（如 Claude / OpenCode），下方「规则表」列出每个规范事件落到哪个原子。
+              每行末尾的徽标表示规则来自哪一层：<em className="layer-builtin">内置</em>（灰色，随程序自带）、
+              <em className="layer-local">本地文件</em>（青色，你写的）、<em className="layer-remote">远程 URL</em>（紫色，服务端拉取）。
+            </div>
+          </li>
+          <li>
+            <span className="mapping-page__step-n">2</span>
+            <div>
+              <strong>改一条规则</strong>：切到「规则编辑」，用表单或 JSON 增删规则，例如把某个事件指向别的原子。
+              填完先在底部「试算」填入示例 payload 验证落点，再点「保存到本地文件」。
+              文件写在 <code>ASTRO_HOME/mapping-rules.json</code>，保存后主控制台投影立即按新规则渲染。
+            </div>
+          </li>
+          <li>
+            <span className="mapping-page__step-n">3</span>
+            <div>
+              <strong>看来源与诊断</strong>：右栏列出三层规则各自的加载状态、来源路径 / URL、规则数与校验诊断。
+              远程层默认关闭，需服务端配置 <code>mapping.remote</code>。规则只改变事件落点，<strong>不改变运行状态</strong>。
+            </div>
+          </li>
+        </ol>
+      </details>
 
       {notices.length ? (
         <div className="mapping-page__notices" aria-live="polite">

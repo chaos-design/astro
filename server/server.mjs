@@ -575,9 +575,15 @@ function serveStatic(requestPath, response) {
     candidate === publicDir || candidate.startsWith(`${publicDir}${sep}`)
       ? candidate
       : "";
+  // Clean routes: `/mapping/` is a directory holding its own index.html,
+  // not a missing file that should fall back to the console root.
+  const resolved =
+    safePath && existsSync(safePath) && statSync(safePath).isDirectory()
+      ? join(safePath, "index.html")
+      : safePath;
   const filePath =
-    safePath && existsSync(safePath) && statSync(safePath).isFile()
-      ? safePath
+    resolved && existsSync(resolved) && statSync(resolved).isFile()
+      ? resolved
       : join(publicDir, "index.html");
 
   if (!existsSync(filePath)) {

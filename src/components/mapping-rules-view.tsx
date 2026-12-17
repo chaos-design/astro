@@ -26,6 +26,48 @@ import {
   validateMappingRules,
 } from "../../shared/mapping-rules.ts";
 import { cn } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select";
+
+/** One shadcn Select for every dropdown on this page. Native <select> looked
+ * foreign next to the console's controls and could not be themed per layer. */
+function MappingSelect({
+  ariaLabel,
+  className,
+  onChange,
+  options,
+  value,
+}: {
+  ariaLabel: string;
+  className?: string;
+  onChange: (value: string) => void;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  value: string;
+}) {
+  return (
+    <Select onValueChange={onChange} value={value}>
+      <SelectTrigger
+        aria-label={ariaLabel}
+        className={cn("mapping-select", className)}
+        size="sm"
+      >
+        <SelectValue placeholder={options[0]?.label} />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 type LayerSummary = {
   layer: RuleLayer | "builtin";
@@ -88,7 +130,26 @@ function sortForDisplay(rules: MappingRule[]) {
 }
 
 function LayerBadge({ layer }: { layer: RuleLayer | "builtin" }) {
-  return <span className={cn("mapping-layer-badge", `is-${layer}`)}>{layerLabel[layer] || layer}</span>;
+  return (
+    <span className={cn("mapping-layer-badge", `is-${layer}`)}>
+      <span className="mapping-layer-badge__dot" aria-hidden="true" />
+      {layerLabel[layer] || layer}
+    </span>
+  );
+}
+
+/** Legend so a first-time reader can decode the layer colours at a glance. */
+function LayerLegend() {
+  return (
+    <div className="mapping-layer-legend" aria-label="规则层级图例">
+      {(["builtin", "local", "remote"] as const).map((layer) => (
+        <span className="mapping-layer-legend__item" key={layer}>
+          <span className={cn("mapping-layer-badge__dot", `is-${layer}`)} aria-hidden="true" />
+          {layerLabel[layer]}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 const MappingRulesView = memo(function MappingRulesView({
@@ -329,16 +390,12 @@ const MappingRulesView = memo(function MappingRulesView({
             <Table2 size={15} /> 映射规则
             <span className="mapping-col__hint">宿主事件 → 规范事件 → 原子</span>
           </div>
-          <select
-            className="mapping-select"
-            aria-label="选择来源"
+          <MappingSelect
+            ariaLabel="选择来源"
+            onChange={setSource}
+            options={sources.map((option) => ({ value: option.id, label: option.label }))}
             value={source}
-            onChange={(event) => setSource(event.target.value)}
-          >
-            {sources.map((option) => (
-              <option key={option.id} value={option.id}>{option.label}</option>
-            ))}
-          </select>
+          />
         </div>
         <div className="mapping-mode-switch" role="group" aria-label="规则展示模式">
           <button
@@ -367,6 +424,11 @@ const MappingRulesView = memo(function MappingRulesView({
                   <th>来源</th>
                 </tr>
               </thead>
+              <tbody className="mapping-table-legend-row">
+                <tr>
+                  <td colSpan={4}><LayerLegend /></td>
+                </tr>
+              </tbody>
               <tbody>
                 {tableRows.map((row) => {
                   const rule = sortForDisplay(userRules).find(
@@ -480,14 +542,12 @@ const MappingRulesView = memo(function MappingRulesView({
 
         <div className="mapping-subhead">示例映射 · 不落盘试算</div>
         <div className="mapping-preview-form">
-          <select
-            className="mapping-select"
-            aria-label="试算事件"
+          <MappingSelect
+            ariaLabel="试算事件"
+            onChange={setPreviewEventName}
+            options={CANONICAL_EVENT_NAMES.map((name) => ({ value: name, label: name }))}
             value={previewEventName}
-            onChange={(event) => setPreviewEventName(event.target.value)}
-          >
-            {CANONICAL_EVENT_NAMES.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          />
           <textarea
             className="mapping-editor mapping-editor--small"
             aria-label="示例 payload"
@@ -582,15 +642,12 @@ function FormEditor({ docText, setDocText, validateText, source }: FormEditorPro
               value={rule.id}
               onChange={(e) => updateRule(index, { id: e.target.value })}
             />
-            <select
-              className="mapping-select"
-              aria-label="规则类型"
+            <MappingSelect
+              ariaLabel="规则类型"
+              onChange={(value) => updateRule(index, { kind: value as "capture" | "projection" })}
+              options={[{ value: "projection", label: "projection" }, { value: "capture", label: "capture" }]}
               value={rule.kind}
-              onChange={(e) => updateRule(index, { kind: e.target.value as "capture" | "projection" })}
-            >
-              <option value="projection">projection</option>
-              <option value="capture">capture</option>
-            </select>
+            />
           </div>
           <div className="mapping-form-row">
             <label>来源
@@ -602,26 +659,22 @@ function FormEditor({ docText, setDocText, validateText, source }: FormEditorPro
               />
             </label>
             <label>事件
-              <select
-                className="mapping-select"
-                aria-label="规则事件"
+              <MappingSelect
+                ariaLabel="规则事件"
+                onChange={(value) => updateRule(index, { when: { ...rule.when, event: value as MappingRule["when"]["event"] } })}
+                options={CANONICAL_EVENT_NAMES.map((name) => ({ value: name, label: name }))}
                 value={rule.when?.event || "Stop"}
-                onChange={(e) => updateRule(index, { when: { ...rule.when, event: e.target.value as MappingRule["when"]["event"] } })}
-              >
-                {CANONICAL_EVENT_NAMES.map((name) => <option key={name} value={name}>{name}</option>)}
-              </select>
+              />
             </label>
           </div>
           <div className="mapping-form-row">
             <label>目标原子
-              <select
-                className="mapping-select"
-                aria-label="目标原子"
+              <MappingSelect
+                ariaLabel="目标原子"
+                onChange={(value) => updateRule(index, { then: { ...rule.then, atom: value } })}
+                options={ATOM_IDS.map((atom) => ({ value: atom, label: atom }))}
                 value={rule.then?.atom || "output-commit"}
-                onChange={(e) => updateRule(index, { then: { ...rule.then, atom: e.target.value } })}
-              >
-                {ATOM_IDS.map((atom) => <option key={atom} value={atom}>{atom}</option>)}
-              </select>
+              />
             </label>
             <label>status（可选）
               <input
