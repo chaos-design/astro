@@ -97,3 +97,21 @@ test("mapping view shows a loading state while the first snapshot arrives", () =
   assert.match(view, /mapping-view mapping-view--loading/);
   assert.match(view, /正在加载原子化规则/);
 });
+
+test("console mapping entry opens the standalone page instead of the cramped canvas view", () => {
+  const app = readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
+  // The toolbar entry must navigate to the dedicated page, not set the
+  // fourth canvas view (which squeezed the editor into a side column).
+  assert.match(app, /label="原子化规则（新页面打开）"/);
+  assert.match(
+    app,
+    /window\.open\("\.\/mapping\.html", "_blank", "noopener"\)/,
+  );
+  assert.doesNotMatch(app, /setActiveView\("mapping"\)/);
+  // A persisted mapping view would reopen the console into that dead-end
+  // column; the initializer must fall back to the default view.
+  assert.match(
+    app,
+    /stored === "mapping"[\s\S]{0,180}return appDefaults\.activeView/,
+  );
+});

@@ -5287,7 +5287,13 @@ export default function App() {
       storageKeys.activeView,
       appDefaults.activeView,
     );
-    return isActiveView(stored) ? stored : appDefaults.activeView;
+    // The mapping rules editor now lives on its own page (`mapping.html`).
+    // A stale stored `mapping` would reopen this console into a cramped
+    // side-column view the reader cannot use, so fall back to the default.
+    if (!isActiveView(stored) || stored === "mapping") {
+      return appDefaults.activeView;
+    }
+    return stored;
   });
   // AGENT RECORD reads like a page, not a canvas: the EVENTS column and the
   // playback bar are graph-view chrome, and keeping them would squeeze a tool
@@ -8663,10 +8669,11 @@ export default function App() {
                   <ListTree />
                 </IconAction>
                 <IconAction
-                  label="原子化规则视图"
-                  className={activeView === "mapping" ? "is-active" : ""}
-                  aria-pressed={activeView === "mapping"}
-                  onClick={() => setActiveView("mapping")}
+                  label="原子化规则（新页面打开）"
+                  title="在新页面打开原子化规则配置"
+                  onClick={() => {
+                    window.open("./mapping.html", "_blank", "noopener");
+                  }}
                 >
                   <Grid2X2 />
                 </IconAction>
