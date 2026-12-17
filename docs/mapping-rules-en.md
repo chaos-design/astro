@@ -1,6 +1,13 @@
 # Atomic Mapping Rules
 
-The fourth canvas view, **Atomic Mapping Rules** (eyebrow `ATOM MAPPING`), makes the two rule chains behind every capture — host event → canonical event → canvas atom — visible, customizable and file-loadable. It is a global page and does not depend on an open session.
+**Atomic Mapping Rules** (eyebrow `ATOM MAPPING`) makes the two rule chains behind every capture — host event → canonical event → canvas atom — visible, customizable and file-loadable. It is a global page and does not depend on an open session.
+
+## Two entries, one engine
+
+- **Standalone config page**: `<console address>/mapping.html` (e.g. `http://127.0.0.1:5678/mapping.html`, or `/astro/mapping.html` on GitHub Pages). A dedicated page: no trace stream, no canvas; the header carries a usage guide plus the service address / CORS hint, and loading shows a spinner. Recommended for editing and dry-runs.
+- **Fourth canvas view**: console → `ATOM MAPPING`. Use it to read the rules beside the very atoms they land on.
+
+Both render the same `MappingRulesView` over the one engine in `shared/mapping-rules.cjs`; the rule document, save and dry-run are identical — there are no two editors. The standalone page does not take the root path `/`; that remains the main console.
 
 ## Three layers
 

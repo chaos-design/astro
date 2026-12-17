@@ -29,6 +29,7 @@ const fail = (message) => failures.push(message);
 
 for (const file of [
   "index.html",
+  "mapping.html",
   "chaos.png",
   "data/demo-events.json",
 ]) {
@@ -46,6 +47,18 @@ if (html) {
   }
   for (const match of html.matchAll(/(?:src|href)="(\/[^"]*)"/g)) {
     fail(`index.html references an origin-root URL: ${match[1]}`);
+  }
+}
+
+const mappingHtml = existsSync(join(distDir, "mapping.html"))
+  ? readFileSync(join(distDir, "mapping.html"), "utf8")
+  : "";
+if (mappingHtml) {
+  if (!mappingHtml.includes('src="./assets/')) {
+    fail('mapping.html must reference "./assets/" so a sub-path deployment works');
+  }
+  for (const match of mappingHtml.matchAll(/(?:src|href)="(\/[^"]*)"/g)) {
+    fail(`mapping.html references an origin-root URL: ${match[1]}`);
   }
 }
 

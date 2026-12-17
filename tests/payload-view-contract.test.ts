@@ -280,7 +280,7 @@ test("a live question stays visible in the Agent header while history is scrolle
   // abandoning the reader's place.
   assert.match(agentTranscript, /const questionIsLive = Boolean\(/);
   assert.match(agentTranscript, /questionIsLive \? \(/);
-  assert.match(agentTranscript, /className="agent-transcript__question-chip"/);
+  assert.match(agentTranscript, /"agent-transcript__question-chip"/);
   assert.match(agentTranscript, /agent-transcript__question-chip-text/);
   assert.match(agentTranscript, /userQuestionSummary\(step\.payload\)/);
   assert.match(agentTranscript, /const locateQuestion = useCallback\(/);
@@ -576,8 +576,13 @@ test("AGENT RECORD answers a running question inline in the Agent sub-mode, floa
   assert.match(app, /questionActionable && activeInteraction && questionFloats/);
   assert.match(app, /questionBinding: payloadQuestionBinding/);
   assert.match(agentTranscript, /revealedQuestionRef/);
-  assert.match(agentTranscript, /agent-step__question-live/);
-  assert.match(agentTranscript, /<QuestionContent payload=\{step\.payload\} answer=\{answer\} \/>/);
+  // The wait cue now rides inside the compact surface's single toolbar row
+  // (question-inline__hint) instead of a standalone <p> stacked above it;
+  // the compact contract itself is asserted in question-content-contract.
+  assert.match(
+    agentTranscript,
+    /<QuestionContent answer=\{answer\} compact payload=\{step\.payload\} \/>/,
+  );
 });
 
 /**

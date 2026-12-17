@@ -64,3 +64,36 @@ test("effective projection overlay does not touch run-state sources", () => {
   assert.match(platforms, /effectiveAtomMap \|\| platform\.eventAtomMap/);
   assert.doesNotMatch(engine, /getExceptionOutcome|exception-events/);
 });
+
+test("standalone mapping page is a separate build entry, not the root console", () => {
+  const html = readFileSync(path.resolve(process.cwd(), "mapping.html"), "utf8");
+  const main = readFileSync(
+    path.resolve(process.cwd(), "src/mapping-main.tsx"),
+    "utf8",
+  );
+  const vite = readFileSync(path.resolve(process.cwd(), "vite.config.ts"), "utf8");
+  const verify = readFileSync(
+    path.resolve(process.cwd(), "scripts/verify-console-build.mjs"),
+    "utf8",
+  );
+  // Dedicated HTML entry with its own root, relative assets, no console app.
+  assert.match(html, /<div id="mapping-root"><\/div>/);
+  assert.match(html, /src="\/src\/mapping-main\.tsx"/);
+  assert.match(html, /href="\.\/chaos\.png"/);
+  assert.match(main, /from "@\/components\/mapping-rules-view"/);
+  assert.doesNotMatch(main, /from "@\/app"|from "\.\/App"/);
+  assert.match(main, /resolveApiBase\(/);
+  // Vite emits two HTML entries; the verifier checks both for sub-path safety.
+  assert.match(vite, /mapping: path\.resolve\(import\.meta\.dirname, "mapping\.html"\)/);
+  assert.match(verify, /"mapping\.html"/);
+});
+
+test("mapping view shows a loading state while the first snapshot arrives", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  assert.match(view, /if \(loading && !payload\)/);
+  assert.match(view, /mapping-view mapping-view--loading/);
+  assert.match(view, /正在加载原子化规则/);
+});

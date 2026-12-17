@@ -588,7 +588,9 @@ function serveStatic(requestPath, response) {
   }
 
   response.writeHead(200, {
-    "Cache-Control": filePath.endsWith("index.html")
+    // Both HTML entries (the console and the standalone mapping page) must
+    // revalidate; only fingerprinted assets under assets/ are immutable.
+    "Cache-Control": extname(filePath) === ".html"
       ? "no-cache"
       : "public, max-age=31536000, immutable",
     "Content-Type":

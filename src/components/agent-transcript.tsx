@@ -1800,18 +1800,19 @@ function AgentTranscriptView({
     recordPinnedFollow,
   ]);
 
-  // The head chip carries the question text itself, not just a count: a
-  // reader who is deep in history still sees what the host is waiting for in
-  // real time. The step is the single source of that text — no second parse
-  // of the payload by the presentation layer.
+  // The head chip is a compact status, not a transcript: the full question
+  // already lives on the step card one click away. Keep it short — a long
+  // summary made the head overflow and pushed the stat chips off the row.
+  // The verbatim text stays on `title`, so a hover still reveals what is
+  // being asked without widening the chip.
   const questionSummary = useMemo(() => {
     const step = view.steps.find(
       (candidate) =>
         candidate.kind === "question" && candidate.eventId === questionEventId,
     );
-    return step?.kind === "question"
-      ? userQuestionSummary(step.payload)
-      : "有提问等待回答";
+    const text =
+      step?.kind === "question" ? userQuestionSummary(step.payload) : "";
+    return text.length > 14 ? `${text.slice(0, 14)}…` : text || "有提问等待回答";
   }, [view.steps, questionEventId]);
 
   // Unlike the one-shot reveal above, the chip is an explicit reader pick:
@@ -1940,13 +1941,22 @@ function AgentTranscriptView({
             immediately, and one click lands on its answer surface. */}
         {questionIsLive ? (
           <button
-            className="agent-transcript__question-chip"
+            className={cn(
+              "agent-transcript__question-chip",
+              questionBinding?.pending && "is-pending",
+            )}
             onClick={locateQuestion}
-            title="定位到待回答的提问"
+            title={`${questionBinding?.pending ? "回答提交中" : "定位到待回答的提问"}：${questionSummary}`}
             type="button"
           >
-            <HelpCircle aria-hidden="true" />
-            <span className="agent-transcript__question-chip-label">待回答</span>
+            {questionBinding?.pending ? (
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
+            ) : (
+              <HelpCircle aria-hidden="true" />
+            )}
+            <span className="agent-transcript__question-chip-label">
+              {questionBinding?.pending ? "提交中" : "待回答"}
+            </span>
             <span className="agent-transcript__question-chip-text">
               {questionSummary}
             </span>
@@ -2455,18 +2465,11 @@ function QuestionBody({
   // the step card carries the "host is waiting" cue and the numbered prompt
   // list above the answer surface. The binding is the same one the topology /
   // trajectory floating card uses — no second answer path.
-  const awaiting =
-    Boolean(answer) && !answer?.readOnly && !answer?.pending && !answer?.result;
+  // The wait cue, answer box, view switch and submit now share one compact
+  // row inside QuestionContent; the standalone <p> used to stack above them
+  // and push the controls into the next band.
   return answer ? (
-    <>
-      {awaiting ? (
-        <p className="agent-step__question-live" role="status">
-          <LoaderCircle aria-hidden="true" className="animate-spin" />
-          宿主正在等待回答 · 选择后立即提交
-        </p>
-      ) : null}
-      <QuestionContent payload={step.payload} answer={answer} />
-    </>
+    <QuestionContent answer={answer} compact payload={step.payload} />
   ) : (
     <QuestionPreview answers={step.answers} payload={step.payload} />
   );

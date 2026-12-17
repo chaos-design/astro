@@ -91,6 +91,13 @@ export default defineConfig(() => {
     },
     build: {
       rollupOptions: {
+        // Two static entries: the console (`index.html`) and the standalone
+        // atomic-mapping page (`mapping.html`). Both use relative assets, so
+        // a sub-path deployment (`/astro/`) serves them without a router.
+        input: {
+          main: path.resolve(import.meta.dirname, "index.html"),
+          mapping: path.resolve(import.meta.dirname, "mapping.html"),
+        },
         output: {
           // Split stable vendor code from fast-moving application code so
           // repeat visits reuse cached chunks while the app bundle iterates.

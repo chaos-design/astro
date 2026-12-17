@@ -6198,6 +6198,73 @@ pre,
   background: color-mix(in srgb, var(--panel-raised) 72%, var(--panel));
 }
 
+/* Inline Agent-record question: the wait cue, first answer box, view switch
+   and submit share ONE row. The old stack put the cue in its own <p> and the
+   switch far to the right of a full-width input. Everything now hugs the
+   same baseline with the controls immediately after the input. */
+.prompt-input__toolbar--compact {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 10px;
+}
+
+.question-inline__hint {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--teal);
+  font-size: var(--text-caption, 0.75rem);
+  font-weight: var(--weight-medium, 600);
+  white-space: nowrap;
+}
+
+.question-inline__hint svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.question-inline__hint-idle {
+  opacity: 0.75;
+}
+
+.question-inline__input {
+  flex: 1 1 160px;
+  min-width: 120px;
+  max-width: 360px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface, var(--panel));
+  color: inherit;
+  font-size: var(--text-caption, 0.8125rem);
+}
+
+.question-inline__input:focus-visible {
+  border-color: var(--line-bright);
+  outline: 1px solid var(--selection-border);
+}
+
+.question-inline__input:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.question-inline__submit {
+  flex: 0 0 auto;
+  margin-left: 2px;
+}
+
+/* The head chip is a status, not a headline: pending uses the same spinner
+   language as the inline submit so a click reads as "sent, wait". */
+.agent-transcript__question-chip.is-pending {
+  border-color: color-mix(in srgb, var(--teal) 55%, var(--line-bright));
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel));
+  color: var(--teal);
+  cursor: default;
+}
+
 .prompt-input__mode {
   gap: 0;
   padding: 2px;
@@ -12266,7 +12333,7 @@ pre,
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: min(420px, 100%);
+  max-width: min(220px, 100%);
   padding: 2px 9px;
   border: 1px solid color-mix(in srgb, var(--amber) 52%, var(--line-bright));
   border-radius: 999px;
@@ -13605,5 +13672,171 @@ pre,
 
   .agent-transcript__jump {
     bottom: 12px;
+  }
+}
+
+/* Standalone mapping page (`mapping.html`). Full-viewport shell around the
+   same MappingRulesView the console's fourth tab renders — one editor, one
+   engine. Only its frame and the usage guide live here. */
+.mapping-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.mapping-page__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.mapping-page__brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.mapping-page__logo {
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.mapping-page__title {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.mapping-page__tag,
+.mapping-page__api {
+  padding: 1px 7px;
+  border: 1px solid var(--line-bright);
+  border-radius: 999px;
+  color: var(--muted-soft, var(--muted));
+  font-family: var(--font-mono, monospace);
+  font-size: 0.625rem;
+}
+
+.mapping-page__links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mapping-page__links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--teal);
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+
+.mapping-page__links a:hover {
+  text-decoration: underline;
+}
+
+.mapping-page__guide,
+.mapping-page__foot {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 16px;
+  color: var(--muted-soft, var(--muted));
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.mapping-page__guide {
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--teal) 6%, var(--panel));
+}
+
+.mapping-page__guide svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--teal);
+}
+
+.mapping-page__foot {
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.mapping-page__foot code,
+.mapping-page__guide code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--panel-hover);
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+}
+
+.mapping-page__notices {
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  width: min(560px, calc(100% - 32px));
+  flex-direction: column;
+  gap: 6px;
+  transform: translateX(-50%);
+}
+
+.mapping-page__notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-bright);
+  border-radius: 6px;
+  background: var(--panel-raised, var(--panel));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+  font-size: 0.75rem;
+}
+
+.mapping-page__notice.is-error {
+  border-color: color-mix(in srgb, var(--red, #ef4444) 55%, var(--line-bright));
+  color: var(--red, #ef4444);
+}
+
+.mapping-page__notice > span {
+  flex: 1 1 auto;
+  color: var(--text);
+}
+
+.mapping-page__notice-close {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.mapping-page__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 960px) {
+  .mapping-view {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    overflow-y: auto;
   }
 }

@@ -312,6 +312,15 @@ const MappingRulesView = memo(function MappingRulesView({
     );
   }
 
+  if (loading && !payload) {
+    return (
+      <div className="mapping-view mapping-view--loading" role="status" aria-live="polite">
+        <Loader2 className="animate-spin" size={16} aria-hidden="true" />
+        正在加载原子化规则…
+      </div>
+    );
+  }
+
   return (
     <div className="mapping-view">
       <div className="mapping-col mapping-col--rules">
