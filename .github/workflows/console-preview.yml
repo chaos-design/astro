@@ -80,6 +80,11 @@ jobs:
 
       - name: Build console
         run: pnpm build
+        env:
+          # The build stamps the release string into the package manifests
+          # (prebuild hook); pin it to the commit actually being deployed so
+          # the shipped build never carries its parent's version.
+          GITHUB_SHA: ${{ github.sha }}
 
       - name: Verify build output
         run: |

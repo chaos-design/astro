@@ -1,6 +1,6 @@
 {
   "name": "astro",
-  "version": "0.0.11-test",
+  "version": "c01c8b5",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.21.0",
@@ -14,6 +14,8 @@
     "./browser": "./plugin/browser-client.js"
   },
   "scripts": {
+    "prebuild": "node scripts/stamp-version.mjs",
+    "stamp": "node scripts/stamp-version.mjs",
     "build": "vite build",
     "build:docs": "vite build --config site/vite.config.ts",
     "build:native-plugins": "node scripts/build-native-plugins.mjs",

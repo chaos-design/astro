@@ -285,7 +285,7 @@ const MappingRulesView = memo(function MappingRulesView({
       });
       if (!(response.headers.get("content-type") || "").includes("application/json")) {
         throw new Error(
-          "当前服务尚未支持原子化规则（请升级到 0.0.11 及以上），本次未保存",
+          "当前服务尚未支持原子化规则（本地服务过旧，请重启服务加载新版后重试），本次未保存",
         );
       }
       const result = await response.json();
@@ -333,7 +333,7 @@ const MappingRulesView = memo(function MappingRulesView({
         }),
       });
       if (!(response.headers.get("content-type") || "").includes("application/json")) {
-        throw new Error("当前服务尚未支持原子化规则试算（请升级到 0.0.11 及以上）");
+        throw new Error("当前服务尚未支持原子化规则试算（本地服务过旧，请重启服务加载新版）");
       }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);

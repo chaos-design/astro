@@ -47,8 +47,8 @@ test("mapping view degrades silently when the backend serves HTML (older service
   assert.match(loadMatch[0], /setPayload\(null\);[\s\S]*?return;/, "non-JSON answer must degrade silently (no notice)");
   // save/preview must give an explicit, actionable message instead of a raw
   // JSON.parse of HTML ("Unexpected token <").
-  assert.match(view, /尚未支持原子化规则（请升级到 0\.0\.11 及以上）/);
-  assert.match(view, /尚未支持原子化规则试算（请升级到 0\.0\.11 及以上）/);
+  assert.match(view, /尚未支持原子化规则（本地服务过旧/);
+  assert.match(view, /尚未支持原子化规则试算（本地服务过旧/);
 });
 
 test("effective projection overlay does not touch run-state sources", () => {
@@ -77,7 +77,9 @@ test("standalone mapping page is a separate build entry, not the root console", 
     "utf8",
   );
   // Dedicated HTML entry with its own root, relative assets, no console app.
-  assert.match(html, /<div id="mapping-root"><\/div>/);
+  // The root carries a no-JS fallback so a stale build that fails to mount
+  // never shows a blank page.
+  assert.match(html, /<div id="mapping-root">[\s\S]*正在加载原子化规则配置页/);
   assert.match(html, /src="\/src\/mapping-main\.tsx"/);
   assert.match(html, /<base href="\.\.\/"\s*\/?>/);
   assert.match(main, /from "@\/components\/mapping-rules-view"/);

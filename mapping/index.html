@@ -16,7 +16,16 @@
     <title>ASTRO · 原子化规则</title>
   </head>
   <body>
-    <div id="mapping-root"></div>
+    <!-- React replaces this on mount; if the page ever stays on this text,
+         the bundle failed to load — usually an older local service serving a
+         stale build. The wording names the fix instead of a blank screen. -->
+    <div id="mapping-root">
+      <div style="padding: 24px; color: #9aa4b2; font: 14px/1.6 system-ui, sans-serif">
+        正在加载原子化规则配置页…<br />
+        若长时间停留在本页：请确认访问的是新版构建（本地服务需重启以加载新文件），
+        并检查网络 / 服务是否可达。
+      </div>
+    </div>
     <script type="module" src="/src/mapping-main.tsx"></script>
   </body>
 </html>

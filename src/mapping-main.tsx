@@ -147,7 +147,7 @@ function MappingPage() {
       </main>
 
       <footer className="mapping-page__foot">
-        本地服务需为 <code>0.0.11</code> 及以上才支持保存 / 试算；旧版本仅可查看内置规则表。
+        保存 / 试算需要新版本地服务（旧版仅可查看内置规则表）；若操作提示“服务过旧”，重启本地服务后再试。
         跨源部署时请在服务端设置 <code>{corsHint(window.location.origin)}</code>。
       </footer>
     </div>
