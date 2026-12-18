@@ -732,11 +732,13 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `v旧(未标记)` bucket and, when stale, a copyable host-specific restart command
   (`captureRestartCommand`: `opencode service restart` or a Pi session hint) —
   it never claims to have restarted a process a browser cannot touch.
-- The release string is **the short git commit hash**, never a semver
-  hand-bump. `scripts/stamp-version.mjs` writes it into all eight package
-  manifests (root + opencode/deepseek/pi `package.json` + the four
-  per-client `plugin.json` under hidden `.*/` dirs) and
-  `src/config/app-config.ts`'s `appVersion`. It runs as the `prebuild`
+- The release string is **`v0.0.x-<7-char commit hash>`**, never a pure hash
+  and never a hand-bumped semver alone. `scripts/stamp-version.mjs` writes
+  `0.0.11-e85fac4`-style values (without the leading `v`; the header adds it)
+  into all eight package manifests (root + opencode/deepseek/pi `package.json`
+  + the four per-client `plugin.json` under hidden `.*/` dirs) and
+  `src/config/app-config.ts`'s `appVersion`. The base is `RELEASE_BASE` in
+  that script, bumped alongside a release tag. It runs as the `prebuild`
   hook (`pnpm build`), pinned to `GITHUB_SHA` in CI so a deployed build
   carries the commit under test; `.githooks/pre-commit` re-stamps at the
   parent hash before every local commit so the tree is never one commit

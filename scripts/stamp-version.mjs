@@ -1,21 +1,21 @@
 #!/usr/bin/env node
 
 /**
- * Stamp the current git commit hash into every release manifest and the
- * frontend's release string, so the version reflects the exact commit instead
- * of a hand-bumped `0.0.11-test`.
+ * Stamp a reproducible release string into every manifest and the frontend.
  *
- * The value is the short (7-char) HEAD hash: readable in the header, unique per
- * commit, stable for the life of that build. It is resolved as
+ * The format is `v0.0.x-<7-char commit hash>`, written without the leading
+ * `v` in manifests (the header adds it): `0.0.11-e85fac4`. The semver base
+ * stays readable — a pure hash loses the release line — while the hash keeps
+ * every build traceable to the exact commit.
+ *
+ * Hash resolution order:
  *   GITHUB_SHA  (CI: the commit under test — always the right one to deploy)
- *   ASTRO_VERSION (explicit override, e.g. a tag)
- *   git HEAD     (local working tree)
- *   "0.0.0"      (no git metadata — tests / vendored checkouts stay runnable)
+ *   ASTRO_VERSION (explicit override: full semver, or a hash to append)
+ *   git HEAD    (local working tree)
+ *   0000000     (no git metadata — tests / vendored checkouts stay runnable)
  *
- * `pnpm build` runs this first via the `prebuild` hook (CI and local), and
- * `pnpm stamp` runs it on demand. The write is idempotent: files whose value
- * already matches are left untouched, so a commit that changes nothing else
- * stays clean.
+ * `pnpm build` runs this first via `prebuild`; `pnpm stamp` runs it on
+ * demand. Writes are idempotent.
  */
 
 import { execFileSync } from "node:child_process";
@@ -26,21 +26,39 @@ import { fileURLToPath } from "node:url";
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const packageDir = join(scriptDir, "..");
 
+/**
+ * Development base after the latest tag (`v0.0.10`). Bump this together with
+ * the release tag and the version docs when the project cuts a new minor.
+ */
+export const RELEASE_BASE = "0.0.11";
+
+/** Pure formatter so the version contract can be unit-tested without writes. */
+export function formatVersion(base, value) {
+  const cleanBase = String(base || RELEASE_BASE).trim().replace(/^v/, "");
+  const cleanValue = String(value || "").trim().replace(/^v/, "");
+  // An explicit full version is authoritative; a hash gets the base prefix.
+  if (/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.]+)?$/.test(cleanValue)) {
+    return cleanValue;
+  }
+  return `${cleanBase}-${cleanValue.slice(0, 7) || "0000000"}`;
+}
+
 export function resolveVersion() {
   const explicit = process.env.GITHUB_SHA || process.env.ASTRO_VERSION;
   if (explicit) {
-    return String(explicit).slice(0, 7);
+    return formatVersion(RELEASE_BASE, explicit);
   }
   try {
-    return execFileSync(
+    const hash = execFileSync(
       "git",
       ["rev-parse", "--short=7", "HEAD"],
       { cwd: packageDir, stdio: ["ignore", "pipe", "pipe"] },
     )
       .toString()
       .trim();
+    return formatVersion(RELEASE_BASE, hash);
   } catch {
-    return "0.0.0";
+    return formatVersion(RELEASE_BASE, "0000000");
   }
 }
 
@@ -59,7 +77,10 @@ const manifestPaths = [
 ];
 
 export function stampVersion(version) {
-  const target = String(version).slice(0, 7) || "0.0.0";
+  const target = formatVersion(RELEASE_BASE, version);
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(target)) {
+    throw new Error(`Invalid release version: ${target}`);
+  }
   const stamped = [];
 
   for (const relative of manifestPaths) {

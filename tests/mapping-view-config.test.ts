@@ -158,12 +158,20 @@ test("standalone page header matches the console: brand, search, guide switch, G
   assert.match(main, /className="studio-header mapping-page__head"/);
   assert.match(main, /<Boxes \/>/);
   assert.match(main, /ATOM MAPPING · 原子化规则配置/);
-  assert.match(main, /placeholder="搜索事件 \/ 原子 \/ 来源"/);
+  // Search lives in the right action group and uses the console's shortcut.
+  assert.match(main, /className=\{cn\("history-search-trigger"/);
+  assert.match(main, /<kbd aria-hidden="true">⌘ \+ K<\/kbd>/);
+  assert.match(main, /event\.key\.toLocaleLowerCase\(\) !== "k"/);
+  assert.match(main, /event\.metaKey && !event\.ctrlKey/);
   assert.match(main, /<RepositoryLink \/>/);
   assert.match(main, /<ThemeSwitcher theme=\{theme\} onChange=\{setTheme\} \/>/);
-  assert.match(main, /aria-pressed=\{guideOpen\}/);
-  assert.match(main, /<Sheet open=\{guideOpen\}/);
-  // The guide is a switch in the header, not an always-open banner.
+  assert.match(main, /aria-expanded=\{guideOpen\}/);
+  assert.match(main, /<section className="mapping-guide"/);
+  // The API address, centered search, footer and drawer guide are gone.
+  assert.doesNotMatch(main, /mapping-page__api/);
+  assert.doesNotMatch(main, /placeholder="搜索事件 \/ 原子 \/ 来源"/);
+  assert.doesNotMatch(main, /<footer/);
+  assert.doesNotMatch(main, /<Sheet/);
   assert.doesNotMatch(main, /<details className="mapping-page__guide" open>/);
 });
 
@@ -193,10 +201,59 @@ test("built-in config is a first-class tab and a new rule lands in the form edit
     path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
     "utf8",
   );
-  assert.match(view, /type TableMode = "table" \| "builtin" \| "graph"/);
+  assert.match(view, /export type MappingTableMode = "table" \| "builtin" \| "graph"/);
   assert.match(view, /<BookOpen size=\{14\} \/> 内置配置/);
   assert.match(view, /查看完整 JSON/);
   assert.match(view, /setEditMode\("form"\)[\s\S]{0,120}setFocusRuleId\(rule\.id\)/);
   assert.match(view, /ref=\{rule\.id === focusRuleId \? focusRef : undefined\}/);
   assert.match(view, /ruleSummary\(rule\)/);
+});
+
+test("header search dialog indexes events, atoms and sources with keyboard navigation", () => {
+  const dialog = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-search.tsx"),
+    "utf8",
+  );
+  const main = readFileSync(
+    path.resolve(process.cwd(), "src/mapping-main.tsx"),
+    "utf8",
+  );
+  assert.match(dialog, /export const MappingSearch = memo/);
+  assert.match(dialog, /kind: "event"/);
+  assert.match(dialog, /kind: "atom"/);
+  assert.match(dialog, /kind: "source"/);
+  assert.match(dialog, /ArrowDown[\s\S]*ArrowUp[\s\S]*Home[\s\S]*End[\s\S]*Enter/);
+  assert.match(main, /setFocusToken\(\(current\) => current \+ 1\)/);
+  assert.match(main, /<MappingSearch/);
+});
+
+test("canonical event notes cover the engine whitelist exactly", async () => {
+  const { canonicalEventNotes, missingCanonicalEventNotes } = await import(
+    "../src/config/mapping-copy.ts"
+  );
+  const { CANONICAL_EVENT_NAMES } = await import("../shared/mapping-rules.ts");
+  assert.deepEqual(missingCanonicalEventNotes(), []);
+  assert.equal(Object.keys(canonicalEventNotes).length, CANONICAL_EVENT_NAMES.length);
+  for (const name of CANONICAL_EVENT_NAMES) {
+    assert.ok(canonicalEventNotes[name].meaning.length > 8, name);
+  }
+});
+
+test("built-in events expose their node config; rule form uses 1-2-3 progression", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  const preview = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-node-preview.tsx"),
+    "utf8",
+  );
+  assert.match(view, /<MappingNodePreview[\s\S]*eventName=\{selectedBuiltinEvent\}/);
+  assert.match(view, /onClick=\{\(\) => setBuiltinEvent\(event\)\}/);
+  assert.match(view, /mapping-step--event/);
+  assert.match(view, /mapping-step--atom/);
+  assert.match(view, /mapping-step--scope/);
+  assert.match(view, /<MappingNodePreview atomId=\{atom\} compact showEvent=\{false\} \/>/);
+  assert.match(preview, /getAtomPlatformConfig\(\)[\s\S]*config\.atoms\.find/);
+  assert.match(preview, /atom\.input[\s\S]*atom\.output/);
 });

@@ -969,7 +969,11 @@
   called out, and `build: "unknown"` renders as "not reported" plus the reason
   (started from source, or an older install without a manifest) instead of a
   bare `unknown` the reader has to interpret.
- - Long-lived adapters (opencode / pi) stamp their own `package.json` version as
+- Release strings are `v0.0.x-<7-char commit hash>`, e.g. `v0.0.11-e85fac4`.
+  Manifests hold `0.0.11-e85fac4` and the header adds the `v`; a pure hash
+  loses the release line, so the semver base comes from `RELEASE_BASE` in
+  `scripts/stamp-version.mjs` and is bumped with a release tag.
+- Long-lived adapters (opencode / pi) stamp their own `package.json` version as
    `payload.captureVersion`; the service aggregates it per source into
    `/api/health.captureVersions`. Drift detection MUST bucket unversioned
    events separately — a process on pre-stamp code writes no version at all, so
