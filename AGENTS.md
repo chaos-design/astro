@@ -98,7 +98,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   CJS file directly, so one interpreter serves all three. The canvas imports
   the builtin table from the engine (no second hand-written map), and the fourth
   view `mapping` is the last `activeViewOptions` entry with AGENT RECORD first.
-  Rules only overlay `getAtomIdForEvent`'s atom landing; they never touch run
+  The standalone `/mapping/` page opens that same `MappingRulesView`; its table,
+  source cards and empty states read one pure projection from
+  `src/lib/mapping-view-model.ts`, never raw transport fields or a second
+  precedence rule. Rules only overlay `getAtomIdForEvent`'s atom landing; they never touch run
   state, exception classification, waiting, N LIVE or the sync timeout.
   Paired-event duration (the start→result span of a closed pair, e.g.
   `PreToolUse` → `PostToolUse`/`PostToolUseFailure`) lives only in

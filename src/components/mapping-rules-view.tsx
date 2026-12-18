@@ -24,14 +24,21 @@ import {
   type RuleLayer,
   builtinCaptureRules,
   builtinEventAtomMap,
-  previewEvent,
   validateMappingRules,
 } from "../../shared/mapping-rules.ts";
 import { MappingNodePreview } from "./mapping-node-preview";
 import { PlatformIcon } from "./platform-icon";
 import { SearchablePicker, type SearchableOption } from "./searchable-picker";
 import { getAtomPlatformConfig } from "@/config/atom-platforms";
-import { getCanonicalEventNote } from "@/config/mapping-copy";
+import {
+  getCanonicalEventNote,
+  mappingViewCopy,
+} from "@/config/mapping-copy";
+import {
+  buildEffectiveAtomMap,
+  buildMappingViewModel,
+  type MappingRulesPayload,
+} from "@/lib/mapping-view-model";
 import { cn } from "@/lib/utils";
 import type { PlatformId } from "@/types/trace";
 import {
@@ -77,23 +84,7 @@ function MappingSelect({
   );
 }
 
-type LayerSummary = {
-  layer: RuleLayer | "builtin";
-  present: boolean;
-  status: string;
-  reason?: string | null;
-  source?: Record<string, unknown> | null;
-  ruleCount?: number;
-  diagnostics?: Diagnostic[];
-  error?: string;
-};
-
-export type MappingRulesPayload = {
-  generatedAt?: string;
-  layers: LayerSummary[];
-  rules: MappingRule[];
-  builtinEventAtomMap: Record<string, string>;
-};
+export type { MappingRulesPayload } from "@/lib/mapping-view-model";
 
 export type MappingRulesViewProps = {
   apiBase: string;
@@ -138,22 +129,6 @@ const layerLabel: Record<string, string> = {
   remote: "远程 URL",
 };
 
-function effectiveAtom(eventName: string, rules: MappingRule[], base: Record<string, string>, source: string) {
-  const winners = sortForDisplay(rules).filter(
-    (r) => r.kind === "projection" && r.when?.event === eventName && (!r.source || r.source === source),
-  );
-  return winners[0]?.then?.atom || base[eventName] || "trace-append";
-}
-
-function sortForDisplay(rules: MappingRule[]) {
-  const spec = (r: MappingRule) =>
-    (r.when?.event ? 1 : 0) +
-    Object.keys(r.when?.match || {}).length +
-    (r.source ? 1 : 0);
-  const rank = (r: MappingRule) => ({ builtin: 0, local: 1, remote: 2 })[r.layer || "builtin"] ?? -1;
-  return [...rules].sort((a, b) => spec(b) - spec(a) || rank(b) - rank(a) || a.id.localeCompare(b.id));
-}
-
 function LayerBadge({ layer }: { layer: RuleLayer | "builtin" }) {
   return (
     <span className={cn("mapping-layer-badge", `is-${layer}`)}>
@@ -176,6 +151,12 @@ function LayerLegend() {
     </div>
   );
 }
+
+const modeIcons = {
+  table: Table2,
+  builtin: BookOpen,
+  graph: Grid2X2,
+} as const;
 
 const MappingRulesView = memo(function MappingRulesView({
   apiBase,
@@ -299,59 +280,27 @@ const MappingRulesView = memo(function MappingRulesView({
     return () => window.cancelAnimationFrame(frame);
   }, [focusToken, query, tableMode]);
 
-  const baseMap = payload?.builtinEventAtomMap || builtinEventAtomMap();
-  const userRules = payload?.rules || [];
+  // One projection feeds every column, card and empty state below.
+  const viewModel = useMemo(
+    () => buildMappingViewModel({ payload, source, query }),
+    [payload, source, query],
+  );
+  const builtinMap = payload?.builtinEventAtomMap || builtinEventAtomMap();
+  const effectiveMap = useMemo(
+    () => buildEffectiveAtomMap(payload, source),
+    [payload, source],
+  );
 
-  // Install the effective projection overlay for the canvas.
+  // Install the effective projection overlay for the canvas. It shares the
+  // model's precedence and source filter, so canvas and rule table agree.
   useEffect(() => {
-    const eff = { ...baseMap };
-    for (const rule of sortForDisplay(userRules)) {
-      if (rule.kind === "projection" && rule.when?.event && rule.then?.atom) {
-        eff[rule.when.event] = rule.then.atom;
-      }
-    }
-    onEffectiveMapChange(eff);
+    onEffectiveMapChange(effectiveMap);
     return () => onEffectiveMapChange(null);
-  }, [baseMap, userRules, onEffectiveMapChange]);
-
-  const tableRows = useMemo(() => {
-    const names = [...CANONICAL_EVENT_NAMES];
-    const extra = new Set([
-      ...Object.keys(baseMap),
-      ...userRules.map((r) => r.when?.event).filter(Boolean),
-    ]);
-    for (const name of extra) if (!names.includes(name)) names.push(name);
-    const rows = names.map((eventName) => ({
-      eventName,
-      builtin: baseMap[eventName] || "trace-append",
-      effective: effectiveAtom(eventName, userRules, baseMap, source),
-      overridden: userRules.some(
-        (r) => r.kind === "projection" && r.when?.event === eventName && (!r.source || r.source === source),
-      ),
-    }));
-    const needle = query.trim().toLowerCase();
-    if (!needle) return rows;
-    return rows.filter((row) =>
-      [row.eventName, row.builtin, row.effective].some((value) =>
-        value.toLowerCase().includes(needle),
-      ),
-    );
-  }, [baseMap, userRules, source, query]);
-
-  const captureRows = useMemo(() => {
-    const rows = builtinCaptureRules(source);
-    const needle = query.trim().toLowerCase();
-    if (!needle) return rows;
-    return rows.filter((rule) =>
-      [rule.when?.event, rule.then?.eventName, rule.id]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(needle)),
-    );
-  }, [source, query]);
+  }, [effectiveMap, onEffectiveMapChange]);
 
   const selectedBuiltinEvent =
-    (builtinEvent && baseMap[builtinEvent] ? builtinEvent : null) ??
-    Object.keys(baseMap)[0] ??
+    viewModel.rows.find((row) => row.eventName === builtinEvent)?.eventName ??
+    viewModel.rows[0]?.eventName ??
     "";
 
   const validateText = useCallback((text: string) => {
@@ -501,50 +450,40 @@ const MappingRulesView = memo(function MappingRulesView({
           />
         </div>
         <div className="mapping-mode-switch" role="group" aria-label="规则展示模式">
-          <button
-            type="button"
-            className={cn("mapping-mode-btn", tableMode === "table" && "is-active")}
-            onClick={() => chooseTableMode("table")}
-          >
-            <Table2 size={14} /> 规则表
-          </button>
-          <button
-            type="button"
-            className={cn("mapping-mode-btn", tableMode === "builtin" && "is-active")}
-            onClick={() => chooseTableMode("builtin")}
-          >
-            <BookOpen size={14} /> 内置配置
-          </button>
-          <button
-            type="button"
-            className={cn("mapping-mode-btn", tableMode === "graph" && "is-active")}
-            onClick={() => chooseTableMode("graph")}
-          >
-            <Grid2X2 size={14} /> 泳道图
-          </button>
+          {viewModel.modeOptions.map((option) => {
+            const Icon = modeIcons[option.id];
+            return (
+              <button
+                key={option.id}
+                type="button"
+                title={option.hint}
+                className={cn("mapping-mode-btn", tableMode === option.id && "is-active")}
+                aria-pressed={tableMode === option.id}
+                onClick={() => chooseTableMode(option.id)}
+              >
+                <Icon size={14} /> {option.label}
+              </button>
+            );
+          })}
         </div>
         {tableMode === "table" ? (
-          <div className="mapping-table-wrap">
-            <table className="mapping-table">
-              <thead>
-                <tr>
-                  <th>规范事件 / 说明</th>
-                  <th>内置原子</th>
-                  <th>生效原子</th>
-                  <th>来源</th>
-                </tr>
-              </thead>
-              <tbody className="mapping-table-legend-row">
-                <tr>
-                  <td colSpan={4}><LayerLegend /></td>
-                </tr>
-              </tbody>
-              <tbody>
-                {tableRows.map((row) => {
-                  const rule = sortForDisplay(userRules).find(
-                    (r) => r.kind === "projection" && r.when?.event === row.eventName && (!r.source || r.source === source),
-                  );
-                  return (
+          viewModel.rows.length === 0 ? (
+            <div className="mapping-empty mapping-empty--panel">{viewModel.tableEmptyText}</div>
+          ) : (
+            <div className="mapping-table-wrap">
+              <table className="mapping-table">
+                <thead>
+                  <tr>
+                    {mappingViewCopy.tableHeads.map((head) => <th key={head}>{head}</th>)}
+                  </tr>
+                </thead>
+                <tbody className="mapping-table-legend-row">
+                  <tr>
+                    <td colSpan={mappingViewCopy.tableHeads.length}><LayerLegend /></td>
+                  </tr>
+                </tbody>
+                <tbody>
+                  {viewModel.rows.map((row) => (
                     <tr
                       key={row.eventName}
                       data-event={row.eventName}
@@ -552,88 +491,65 @@ const MappingRulesView = memo(function MappingRulesView({
                     >
                       <td className="mapping-cell-event">
                         <strong>{row.eventName}</strong>
-                        <small>{getCanonicalEventNote(row.eventName).meaning}</small>
+                        <small>{row.note}</small>
                       </td>
-                      <td className="mapping-cell-muted">{row.builtin}</td>
+                      <td className="mapping-cell-muted">{row.builtinAtom}</td>
                       <td className="mapping-cell-atom">
                         {row.overridden ? (
-                          <><span className="mapping-before">{row.builtin}</span><span className="mapping-arrow">→</span><strong>{row.effective}</strong></>
+                          <><span className="mapping-before">{row.builtinAtom}</span><span className="mapping-arrow">→</span><strong>{row.effectiveAtom}</strong></>
                         ) : (
-                          <>{row.effective}</>
+                          <>{row.effectiveAtom}</>
                         )}
                       </td>
-                      <td>{rule ? <LayerBadge layer={rule.layer || "local"} /> : <LayerBadge layer="builtin" />}</td>
+                      <td><LayerBadge layer={row.layer} /></td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : tableMode === "builtin" ? (
           <div className="mapping-builtin">
             <div className="mapping-builtin__note">
               <BookOpen size={13} />
-              <span>
-                随程序自带、只读。共 {Object.keys(baseMap).length} 条事件落点、{builtinCaptureRules(source).length} 条
-                {source} 采集规则；本地文件与远程规则只覆盖落点，不会修改这一层。
-              </span>
+              <span>{viewModel.layers[0].note} 共 {Object.keys(builtinMap).length} 条事件落点、{builtinCaptureRules(source).length} 条 {source} 采集规则。</span>
             </div>
-            <div className="mapping-table-wrap">
-              <table className="mapping-table mapping-table--builtin">
-                <thead>
-                  <tr><th>规范事件 / 说明</th><th>内置原子</th></tr>
-                </thead>
-                <tbody>
-                  {Object.entries(baseMap)
-                    .filter(([event, atom]) =>
-                      !query.trim() ||
-                      event.toLowerCase().includes(query.trim().toLowerCase()) ||
-                      atom.toLowerCase().includes(query.trim().toLowerCase()) ||
-                      getCanonicalEventNote(event).meaning.toLowerCase().includes(query.trim().toLowerCase())
-                    )
-                    .map(([event, atom]) => (
+            {viewModel.rows.length === 0 ? (
+              <div className="mapping-empty mapping-empty--panel">{viewModel.tableEmptyText}</div>
+            ) : (
+              <div className="mapping-table-wrap">
+                <table className="mapping-table mapping-table--builtin">
+                  <thead>
+                    <tr>{mappingViewCopy.builtinHeads.map((head) => <th key={head}>{head}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {viewModel.rows.map((row) => (
                       <tr
-                        key={event}
-                        data-event={event}
-                        className={cn(builtinEvent === event && "is-selected")}
-                        onClick={() => setBuiltinEvent(event)}
+                        key={row.eventName}
+                        data-event={row.eventName}
+                        className={cn(builtinEvent === row.eventName && "is-selected")}
+                        onClick={() => setBuiltinEvent(row.eventName)}
                       >
                         <td className="mapping-cell-event">
-                          <strong>{event}</strong>
-                          <small>{getCanonicalEventNote(event).meaning}</small>
+                          <strong>{row.eventName}</strong>
+                          <small>{row.note}</small>
                         </td>
-                        <td className="mapping-cell-atom">{atom}</td>
+                        <td className="mapping-cell-atom">{row.builtinAtom}</td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
-            </div>
+                  </tbody>
+                </table>
+              </div>
+            )}
             <div className="mapping-builtin__preview">
               <div className="mapping-builtin__preview-head">
                 <span>节点配置预览 · 点击上方事件切换</span>
                 <strong>{selectedBuiltinEvent}</strong>
               </div>
               <MappingNodePreview
-                atomId={baseMap[selectedBuiltinEvent]}
+                atomId={builtinMap[selectedBuiltinEvent]}
                 eventName={selectedBuiltinEvent}
               />
-            </div>
-            <div className="mapping-subhead">内置采集规则 · {source}</div>
-            <div className="mapping-capture-list">
-              {captureRows.length === 0 ? (
-                <div className="mapping-empty">该来源暂无内置采集规则（宿主事件原样透传）。</div>
-              ) : (
-                captureRows.map((rule) => (
-                  <div key={rule.id} className="mapping-capture-row">
-                    <code>{rule.when?.event}</code>
-                    <span className="mapping-arrow">→</span>
-                    <code>{rule.then?.eventName || rule.when?.event}</code>
-                    {rule.then?.status && <span className="mapping-tag">{rule.then.status}</span>}
-                    {rule.then?.rename && <span className="mapping-tag">改名 {Object.keys(rule.then.rename).length}</span>}
-                    <span className="mapping-capture-id">{rule.id}</span>
-                  </div>
-                ))
-              )}
             </div>
             <button
               type="button"
@@ -645,7 +561,7 @@ const MappingRulesView = memo(function MappingRulesView({
             {showBuiltinJson ? (
               <pre className="mapping-preview-result mapping-builtin__json">
                 {JSON.stringify(
-                  { eventAtomMap: baseMap, captureRules: builtinCaptureRules(source) },
+                  { eventAtomMap: builtinMap, captureRules: builtinCaptureRules(source) },
                   null,
                   2,
                 )}
@@ -656,39 +572,34 @@ const MappingRulesView = memo(function MappingRulesView({
           <div className="mapping-graph">
             <div className="mapping-lane">
               <div className="mapping-lane__title">规范事件</div>
-              {tableRows.slice(0, 18).map((row) => (
+              {viewModel.rows.slice(0, 18).map((row) => (
                 <div key={row.eventName} className="mapping-graph-node">{row.eventName}</div>
               ))}
             </div>
             <div className="mapping-lane mapping-lane--atoms">
               <div className="mapping-lane__title">原子</div>
-              {[...new Set(tableRows.map((r) => r.effective))].map((atom) => (
+              {[...new Set(viewModel.rows.map((row) => row.effectiveAtom))].map((atom) => (
                 <div key={atom} className="mapping-graph-node mapping-graph-node--atom">{atom}</div>
               ))}
             </div>
           </div>
         )}
-        {tableMode !== "builtin" ? (
-          <>
-            <div className="mapping-subhead">内置采集规则 · {source}</div>
-            <div className="mapping-capture-list">
-              {captureRows.length === 0 ? (
-                <div className="mapping-empty">该来源暂无内置采集规则（宿主事件原样透传）。</div>
-              ) : (
-                captureRows.map((rule) => (
-                  <div key={rule.id} className="mapping-capture-row">
-                    <code>{rule.when?.event}</code>
-                    <span className="mapping-arrow">→</span>
-                    <code>{rule.then?.eventName || rule.when?.event}</code>
-                    {rule.then?.status && <span className="mapping-tag">{rule.then.status}</span>}
-                    {rule.then?.rename && <span className="mapping-tag">改名 {Object.keys(rule.then.rename).length}</span>}
-                    <span className="mapping-capture-id">{rule.id}</span>
-                  </div>
-                ))
-              )}
-            </div>
-          </>
-        ) : null}
+        <div className="mapping-subhead">采集段 · {source}</div>
+        <div className="mapping-capture-list">
+          {viewModel.captureRows.length === 0 ? (
+            <div className="mapping-empty mapping-empty--panel">{viewModel.captureEmptyText}</div>
+          ) : (
+            viewModel.captureRows.map((row) => (
+              <div key={row.id} className="mapping-capture-row">
+                <code>{row.from}</code>
+                <span className="mapping-arrow">→</span>
+                <code>{row.to}</code>
+                {row.tags.map((tag) => <span key={tag} className="mapping-tag">{tag}</span>)}
+                <span className="mapping-capture-id">{row.id}</span>
+              </div>
+            ))
+          )}
+        </div>
       </div>
 
       <div className="mapping-col mapping-col--editor">
@@ -787,32 +698,30 @@ const MappingRulesView = memo(function MappingRulesView({
           <div className="mapping-col__title"><Cloud size={15} /> 规则来源</div>
         </div>
         <div className="mapping-source-list">
-          {(payload?.layers || []).map((layer) => (
-            <div key={layer.layer} className="mapping-source-card">
+          {viewModel.layers.map((card) => (
+            <div key={card.id} className="mapping-source-card">
               <div className="mapping-source-card__head">
-                <LayerBadge layer={layer.layer} />
-                <span className={cn("mapping-status", layer.present ? "is-loaded" : "is-off")}>
-                  {layer.present ? "已加载" : layer.status === "not-configured" ? "未配置" : layer.status}
+                <LayerBadge layer={card.id as RuleLayer} />
+                <span className={cn("mapping-status", card.status === "已加载" ? "is-loaded" : "is-off")}>
+                  {card.status}
                 </span>
-                {typeof layer.ruleCount === "number" ? (
-                  <span className="mapping-source-count">{layer.ruleCount} 条</span>
-                ) : null}
               </div>
-              {layer.source ? (
+              <p className="mapping-source-card__note">{card.note}</p>
+              {card.details.length ? (
                 <div className="mapping-source-meta">
-                  {Object.entries(layer.source).map(([key, value]) => (
-                    <div key={key}><span>{key}</span><code>{String(value)}</code></div>
+                  {card.details.map((detail) => (
+                    <div key={detail.label}>
+                      <span>{detail.label}</span><code>{detail.value}</code>
+                    </div>
                   ))}
                 </div>
               ) : null}
-              {layer.reason ? <div className="mapping-source-reason">{layer.reason}</div> : null}
-              {layer.error ? <div className="mapping-source-reason">{layer.error}</div> : null}
             </div>
           ))}
         </div>
         <div className="mapping-help">
           <CircleHelp size={13} />
-          <span>规则只改变画布原子落点，不影响运行状态、异常分类或 N LIVE。远程加载需在 config.yaml 配置 mapping.remote 与 remoteOrigins，默认关闭。</span>
+          <span>{viewModel.sourceNote}</span>
         </div>
       </div>
     </div>
@@ -881,14 +790,11 @@ function FormEditor({
 
   if (rules.length === 0) {
     return (
-      <div className="mapping-form-empty">
-        <div className="mapping-form-empty__glyph"><FileJson size={20} /></div>
-        <strong>还没有自定义规则</strong>
-        <p>内置规则已经生效。新增后按 1 选事件、2 选目标节点、3 设作用范围，保存即覆盖落点。</p>
+      <div className="mapping-empty mapping-empty--panel mapping-form-empty">
+        <p>{mappingViewCopy.noLocalRules}</p>
         <button type="button" className="mapping-btn mapping-btn--primary" onClick={onAddRule}>
           <Plus size={13} /> 新增第一条规则
         </button>
-        <span>高级条件（match / rename / drop）可切到 JSON 源码编辑。</span>
       </div>
     );
   }

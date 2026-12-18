@@ -98,3 +98,43 @@ export function getCanonicalEventNote(eventName: string) {
 export function missingCanonicalEventNotes() {
   return CANONICAL_EVENT_NAMES.filter((name) => !canonicalEventNotes[name]);
 }
+
+/**
+ * Every sentence the mapping page shows, gathered in one place. The view
+ * model and the view read these strings; neither invents its own wording.
+ */
+export const mappingViewCopy = Object.freeze({
+  modes: [
+    { id: "table", label: "当前规则", hint: "生效落点、内置落点与规则来源" },
+    { id: "builtin", label: "内置规则", hint: "只读的内置事件表与采集段" },
+    { id: "graph", label: "关系图", hint: "事件到落点的一览" },
+  ] as const,
+  tableHeads: ["事件（含义）", "内置落点", "当前落点", "规则来源"] as const,
+  builtinHeads: ["事件（含义）", "内置落点"] as const,
+  help: "规则只改画布落点，不改运行状态、异常分类或 N LIVE。远程规则默认关闭。",
+  noLocalRules: "还没有本地规则。内置规则已在生效；新增一条即可覆盖某个事件的落点。",
+  captureEmpty:
+    "这个来源没有采集段改写。宿主事件按原名称进入规范事件，规则表仍可调整落点。",
+  layerTitles: {
+    builtin: "内置规则",
+    local: "本地文件",
+    remote: "远程规则",
+  } as const,
+  layerNotes: {
+    builtin: "随程序自带、只读。本地与远程规则只覆盖落点，不会修改这一层。",
+    local: "你写的规则保存在本地文件，保存后立即覆盖对应事件的落点。",
+    remote: "服务端拉取的只读规则，与本地规则一同参与落点覆盖。",
+  } as const,
+  remoteMissing:
+    "远程规则默认关闭。在 config.yaml 配置 mapping.remote 与 remoteOrigins 后重启服务即可启用。",
+  guideTitle: "三步看懂规则页",
+  guideSteps: [
+    "看当前规则：左栏选来源，「当前规则」列出每个事件的内置落点与当前落点，徽标显示规则来源。",
+    "改一条规则：中栏点「新增规则」，选事件、目标原子和作用范围，试算后保存到本地文件。",
+    "核对来源：右栏显示内置规则、本地文件、远程规则的状态；规则只改画布落点。",
+  ] as const,
+});
+
+export function mappingNoMatchText(query: string) {
+  return `没有匹配“${query}”的事件或原子。`;
+}

@@ -816,7 +816,7 @@ ASTRO_HOME=/tmp/astro-check ASTRO_PORT=4401 node server/server.mjs
 
 ## 13. 原子化映射规则
 
-规则引擎、内置事件→原子表、解析算法各只有一处定义：`shared/mapping-rules.cjs`（TS 门面 `shared/mapping-rules.ts` 只加类型）；`atom-platforms.ts` 的内置表来自引擎导出，禁止第二张手写表。第四画布视图 `mapping` 由 `activeViewOptions` 末项驱动，AGENT RECORD 首位不变。
+规则引擎、内置事件→原子表、解析算法各只有一处定义：`shared/mapping-rules.cjs`（TS 门面 `shared/mapping-rules.ts` 只加类型）；`atom-platforms.ts` 的内置表来自引擎导出，禁止第二张手写表。第四画布视图 `mapping` 由 `activeViewOptions` 末项驱动，AGENT RECORD 首位不变。独立页 `/mapping/` 复用同一个 `MappingRulesView`；规则表、来源卡与空状态只读 `src/lib/mapping-view-model.ts` 的纯投影，不在视图里直出 `kind/path` 或另算优先级；使用指南是 header 里的 Radix dropdown，不占布局。
 
 - 规则只叠加画布原子落点：`getAtomIdForEvent` 的 `effectiveAtomMap` 是唯一点；异常分类、waiting、N LIVE、同步超时都不读规则。
 - 谓词词表封闭（`eq`/`in`/`exists`/`gt`），整份文档校验失败即拒绝，解析无时钟依赖。

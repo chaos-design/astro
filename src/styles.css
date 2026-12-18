@@ -3027,6 +3027,8 @@ pre,
   background: var(--accent-soft, var(--surface-raised, var(--surface)));
   color: var(--accent, var(--text));
   border-color: var(--accent, var(--line)) !important;
+  box-shadow: inset 0 0 0 1px var(--accent, var(--line));
+  font-weight: 600;
 }
 
 .mapping-btn--primary {
@@ -3269,9 +3271,24 @@ pre,
 }
 
 .mapping-empty {
-  color: var(--text-caption);
-  font-size: 0.76rem;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.6;
   padding: 12px;
+}
+
+/* Every empty view uses one compact, top-aligned card: same panel wash,
+   border and spacing as the other mapping panels. */
+.mapping-empty--panel {
+  margin: 10px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.mapping-empty--panel p {
+  margin: 0 0 8px;
 }
 
 .mapping-form-editor {
@@ -3385,6 +3402,7 @@ pre,
   border-radius: 8px;
   padding: 8px;
   margin-bottom: 8px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
 }
 
 .mapping-source-card__head {
@@ -3392,6 +3410,13 @@ pre,
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.mapping-source-card__note {
+  margin: 7px 0 0;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.6;
 }
 
 .mapping-status {
@@ -13851,71 +13876,42 @@ pre,
   }
 }
 
-/* Standalone mapping header is a peer of the console header; the usage guide
- * is no longer an always-open banner — it is a switch in that header. */
-.mapping-guide {
-  position: relative;
-  z-index: 20;
-  flex: none;
-  max-height: min(280px, 36vh);
-  overflow: auto;
-  border-bottom: 1px solid var(--line-bright);
-  background: color-mix(in srgb, var(--panel) 94%, var(--bg));
-  box-shadow: 0 12px 30px rgb(0 0 0 / 18%);
+/* The guide is a portal dropdown from the header button. It floats above the
+   three columns instead of pushing them down when opened. */
+.mapping-guide-dropdown[data-slot="dropdown-menu-content"] {
+  z-index: 60;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(360px, 70vh);
+  padding: 6px;
+  border: 1px solid var(--line-bright);
+  background: var(--panel-raised, var(--panel));
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.32);
 }
 
-.mapping-guide__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--line);
+.mapping-guide-dropdown__title {
+  padding: 4px 6px 8px;
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: 600;
 }
-
-.mapping-guide__head > div {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.mapping-guide__head strong { color: var(--text-strong, var(--text)); font-size: var(--text-body); }
-.mapping-guide__head span { color: var(--muted-soft, var(--muted)); font-size: var(--text-caption); }
-
-.mapping-guide__head button {
-  display: inline-flex;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--panel-raised);
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.mapping-guide__head button:hover { color: var(--text); }
 
 .mapping-page__steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
-  padding: 14px 16px 18px;
+  padding: 0;
   list-style: none;
 }
 
 .mapping-page__steps li {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--panel-raised) 70%, transparent);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
   color: var(--muted-soft, var(--muted));
   font-size: var(--text-caption);
   line-height: 1.65;
@@ -13936,12 +13932,6 @@ pre,
   font-weight: 700;
 }
 
-.mapping-page__steps strong { color: var(--text); }
-.mapping-page__steps em { font-style: normal; font-weight: 600; }
-.mapping-page__steps .layer-builtin { color: var(--muted); }
-.mapping-page__steps .layer-local { color: var(--teal); }
-.mapping-page__steps .layer-remote { color: #b79cff; }
-
 /* Column heads stick while their content scrolls, matching the console's
  * panel headers: same panel wash, blur and hairline. */
 .mapping-col__head,
@@ -13954,6 +13944,7 @@ pre,
 
 .mapping-col__head {
   top: 0;
+  height: 44px;
   min-height: 44px;
 }
 
@@ -14022,33 +14013,12 @@ pre,
 }
 
 .mapping-form-empty {
-  display: flex;
   flex: 1;
   min-height: 0;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  padding: 24px;
-  overflow: auto;
-  color: var(--muted-soft, var(--muted));
-  text-align: center;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
 }
-
-.mapping-form-empty__glyph {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  place-items: center;
-  border: 1px solid var(--line-bright);
-  border-radius: 12px;
-  color: var(--teal);
-  background: color-mix(in srgb, var(--teal) 8%, var(--panel));
-}
-
-.mapping-form-empty strong { color: var(--text); font-size: var(--text-body); }
-.mapping-form-empty p { max-width: 330px; margin: 0; font-size: var(--text-caption); line-height: 1.6; }
-.mapping-form-empty > span { font-size: var(--text-overline, 0.62rem); }
 
 .mapping-form-intro {
   padding: 10px 12px;
@@ -14137,7 +14107,6 @@ pre,
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
-  .mapping-page__steps { grid-template-columns: 1fr; }
   .mapping-page__guide-trigger span { display: none; }
 }
 
@@ -14438,7 +14407,6 @@ pre,
 }
 
 @media (max-width: 960px) {
-  .mapping-page__steps { grid-template-columns: 1fr; }
   .mapping-page__actions { gap: 5px; }
   .mapping-page__guide-trigger span { display: none; }
 }

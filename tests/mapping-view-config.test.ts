@@ -144,10 +144,12 @@ test("mapping dropdowns use shadcn Select and layers are colour-coded with a leg
   assert.match(styles, /\.mapping-layer-badge\.is-remote \{/);
   assert.match(view, /function LayerLegend/);
   assert.match(view, /<LayerLegend \/>/);
-  // First-run usage guide: numbered steps, not a one-line hint.
+  // First-run usage guide: numbered steps inside a header dropdown.
   assert.match(main, /怎么用这个页面/);
+  assert.match(main, /<DropdownMenuTrigger asChild>/);
   assert.match(main, /<ol className="mapping-page__steps">/);
-  assert.match(styles, /\.mapping-page__steps \{/);
+  assert.match(styles, /\.mapping-guide-dropdown\[data-slot="dropdown-menu-content"\]/);
+  assert.match(styles, /z-index: 60/);
 });
 
 test("standalone page header matches the console: brand, search, guide switch, GitHub and theme", () => {
@@ -166,8 +168,9 @@ test("standalone page header matches the console: brand, search, guide switch, G
   assert.match(main, /<RepositoryLink \/>/);
   assert.match(main, /<ThemeSwitcher theme=\{theme\} onChange=\{setTheme\} \/>/);
   assert.match(main, /aria-expanded=\{guideOpen\}/);
-  assert.match(main, /<section className="mapping-guide"/);
-  // The API address, centered search, footer and drawer guide are gone.
+  assert.match(main, /<DropdownMenuContent align="end" className="mapping-guide-dropdown">/);
+  assert.doesNotMatch(main, /<section className="mapping-guide"/);
+  // The API address, centered search, footer and inline guide are gone.
   assert.doesNotMatch(main, /mapping-page__api/);
   assert.doesNotMatch(main, /placeholder="搜索事件 \/ 原子 \/ 来源"/);
   assert.doesNotMatch(main, /<footer/);
@@ -196,13 +199,18 @@ test("the agent switch and the mapping source switch share one searchable picker
   assert.doesNotMatch(agent, /useState\(false\)/);
 });
 
-test("built-in config is a first-class tab and a new rule lands in the form editor", () => {
+test("built-in rules remain a mode and a new rule lands in the form editor", () => {
   const view = readFileSync(
     path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
     "utf8",
   );
+  const copy = readFileSync(
+    path.resolve(process.cwd(), "src/config/mapping-copy.ts"),
+    "utf8",
+  );
   assert.match(view, /export type MappingTableMode = "table" \| "builtin" \| "graph"/);
-  assert.match(view, /<BookOpen size=\{14\} \/> 内置配置/);
+  assert.match(copy, /label: "内置规则"/);
+  assert.match(view, /viewModel\.modeOptions\.map/);
   assert.match(view, /查看完整 JSON/);
   assert.match(view, /setEditMode\("form"\)[\s\S]{0,120}setFocusRuleId\(rule\.id\)/);
   assert.match(view, /ref=\{rule\.id === focusRuleId \? focusRef : undefined\}/);
@@ -249,11 +257,60 @@ test("built-in events expose their node config; rule form uses 1-2-3 progression
     "utf8",
   );
   assert.match(view, /<MappingNodePreview[\s\S]*eventName=\{selectedBuiltinEvent\}/);
-  assert.match(view, /onClick=\{\(\) => setBuiltinEvent\(event\)\}/);
+  assert.match(view, /onClick=\{\(\) => setBuiltinEvent\(row\.eventName\)\}/);
   assert.match(view, /mapping-step--event/);
   assert.match(view, /mapping-step--atom/);
   assert.match(view, /mapping-step--scope/);
   assert.match(view, /<MappingNodePreview atomId=\{atom\} compact showEvent=\{false\} \/>/);
   assert.match(preview, /getAtomPlatformConfig\(\)[\s\S]*config\.atoms\.find/);
   assert.match(preview, /atom\.input[\s\S]*atom\.output/);
+});
+
+test("the view renders the view model instead of scattered raw payload fields", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  const model = readFileSync(
+    path.resolve(process.cwd(), "src/lib/mapping-view-model.ts"),
+    "utf8",
+  );
+  assert.match(model, /export function buildMappingViewModel/);
+  assert.match(view, /buildMappingViewModel\(\{ payload, source, query \}\)/);
+  assert.match(view, /viewModel\.rows\.map/);
+  assert.match(view, /viewModel\.layers\.map/);
+  assert.match(view, /viewModel\.captureRows\.map/);
+  assert.match(view, /viewModel\.sourceNote/);
+  assert.doesNotMatch(view, /Object\.entries\(layer\.source\)/);
+  assert.doesNotMatch(view, /规范事件 \/ 说明/);
+  assert.doesNotMatch(view, />规则表</);
+  assert.doesNotMatch(view, /泳道图/);
+});
+
+test("copy pins the columns, mode labels and plain-sentence empty states", () => {
+  const copy = readFileSync(
+    path.resolve(process.cwd(), "src/config/mapping-copy.ts"),
+    "utf8",
+  );
+  for (const text of [
+    "事件（含义）",
+    "内置落点",
+    "当前落点",
+    "规则来源",
+    "当前规则",
+    "内置规则",
+    "关系图",
+    "还没有本地规则。内置规则已在生效；新增一条即可覆盖某个事件的落点。",
+    "这个来源没有采集段改写。宿主事件按原名称进入规范事件，规则表仍可调整落点。",
+    "规则只改画布落点，不改运行状态、异常分类或 N LIVE。远程规则默认关闭。",
+  ]) {
+    assert.ok(copy.includes(text), text);
+  }
+});
+
+test("empty cards, equal column heads and active mode use shared panel tokens", () => {
+  const styles = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf8");
+  assert.match(styles, /\.mapping-empty--panel \{[\s\S]*?background: color-mix\(in srgb, var\(--panel\)/);
+  assert.match(styles, /\.mapping-col__head \{[\s\S]*?height: 44px/);
+  assert.match(styles, /\.mapping-mode-btn\.is-active \{[\s\S]*?font-weight: 600/);
 });

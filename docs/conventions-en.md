@@ -1165,7 +1165,7 @@ ASTRO_HOME=/tmp/astro-check ASTRO_PORT=4401 node server/server.mjs
 
 ## 13. Atomic mapping rules
 
-The rule engine, the builtin event→atom table and the resolution algorithm each have one definition: `shared/mapping-rules.cjs` (the TS facade `shared/mapping-rules.ts` adds types only). `atom-platforms.ts` imports the builtin table from the engine — never keep a second hand-written table. The fourth canvas view `mapping` is driven by the last `activeViewOptions` entry; AGENT RECORD stays first.
+The rule engine, the builtin event→atom table and the resolution algorithm each have one definition: `shared/mapping-rules.cjs` (the TS facade `shared/mapping-rules.ts` adds types only). `atom-platforms.ts` imports the builtin table from the engine — never keep a second hand-written table. The fourth canvas view `mapping` is driven by the last `activeViewOptions` entry; AGENT RECORD stays first. The standalone `/mapping/` page reuses the same `MappingRulesView`; its table, source cards and empty states read one pure projection from `src/lib/mapping-view-model.ts`, never raw `kind/path` fields or a second precedence rule. The usage guide is a Radix dropdown in the header and takes no layout space.
 
 - Rules only overlay the canvas atom landing: `effectiveAtomMap` in `getAtomIdForEvent` is the single point; exception classification, waiting, N LIVE and the sync timeout never read rules.
 - Predicates are a closed vocabulary (`eq`/`in`/`exists`/`gt`); a document that fails validation is rejected whole, and resolution has no clock dependency.
