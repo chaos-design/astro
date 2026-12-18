@@ -732,6 +732,23 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `v旧(未标记)` bucket and, when stale, a copyable host-specific restart command
   (`captureRestartCommand`: `opencode service restart` or a Pi session hint) —
   it never claims to have restarted a process a browser cannot touch.
+- The release string is **the short git commit hash**, never a semver
+  hand-bump. `scripts/stamp-version.mjs` writes it into all eight package
+  manifests (root + opencode/deepseek/pi `package.json` + the four
+  per-client `plugin.json` under hidden `.*/` dirs) and
+  `src/config/app-config.ts`'s `appVersion`. It runs as the `prebuild`
+  hook (`pnpm build`), pinned to `GITHUB_SHA` in CI so a deployed build
+  carries the commit under test; `.githooks/pre-commit` re-stamps at the
+  parent hash before every local commit so the tree is never one commit
+  stale. Activate the hook once per clone with
+  `git config core.hooksPath .githooks` (the config is local, not in the
+  repo). Tests that assert a version read the manifest instead of pinning
+  a string (`tests/opencode-index.test.ts`). After a version change, a
+  local install that keeps serving the old build must be re-synced
+  (`dist`/`server`/`shared`/`plugin` into the active runtime copy) and the
+  service restarted — an older service answers new routes with its SPA
+  fallback and the mapping page shows its no-JS notice instead of a blank
+  screen.
 - The card's restart button is honest about the browser boundary. With a live
   health response it posts `/api/restart` and waits for the new pid; with no
   service it does **not** fetch a dead port — it copies
