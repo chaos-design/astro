@@ -1,17 +1,19 @@
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   CircleHelp,
   Cloud,
   FileJson,
   Grid2X2,
   Loader2,
+  Plus,
   RotateCcw,
   Save,
   Send,
   Table2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, memo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react";
 import {
   ATOM_IDS,
   CANONICAL_EVENT_NAMES,
@@ -25,7 +27,10 @@ import {
   previewEvent,
   validateMappingRules,
 } from "../../shared/mapping-rules.ts";
+import { PlatformIcon } from "./platform-icon";
+import { SearchablePicker, type SearchableOption } from "./searchable-picker";
 import { cn } from "@/lib/utils";
+import type { PlatformId } from "@/types/trace";
 import {
   Select,
   SelectContent,
@@ -93,9 +98,11 @@ export type MappingRulesViewProps = {
   sources: ReadonlyArray<{ id: string; label: string }>;
   onNotice: (message: string, tone?: "info" | "error") => void;
   onEffectiveMapChange: (map: Record<string, string> | null) => void;
+  /** Header search filters the rule table and the built-in tables in place. */
+  query?: string;
 };
 
-type TableMode = "table" | "graph";
+type TableMode = "table" | "builtin" | "graph";
 type EditMode = "form" | "json";
 
 const emptyDoc = (): RuleDocument => ({ version: 1, rules: [] });
@@ -106,6 +113,15 @@ const emptyRule = (source: string): MappingRule => ({
   when: { event: "Stop", match: {} },
   then: { atom: "output-commit" },
 });
+
+/** The new-rule draft opens in the form with a live, human-readable summary
+ * of what it does. Both are derived from the rule itself — never a second
+ * editable source that could drift from the JSON document. */
+function ruleSummary(rule: MappingRule) {
+  const event = rule.when?.event || "—";
+  const atom = rule.then?.atom || rule.then?.eventName || "—";
+  return `${event} → ${atom}`;
+}
 
 const layerLabel: Record<string, string> = {
   builtin: "内置",
@@ -158,6 +174,7 @@ const MappingRulesView = memo(function MappingRulesView({
   sources,
   onNotice,
   onEffectiveMapChange,
+  query = "",
 }: MappingRulesViewProps) {
   const [payload, setPayload] = useState<MappingRulesPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,6 +187,18 @@ const MappingRulesView = memo(function MappingRulesView({
   const [previewEventName, setPreviewEventName] = useState<string>("Stop");
   const [previewPayload, setPreviewPayload] = useState<string>('{\n  "status": "failed"\n}');
   const [previewResult, setPreviewResult] = useState<Record<string, unknown> | null>(null);
+  const [showBuiltinJson, setShowBuiltinJson] = useState(false);
+  const [focusRuleId, setFocusRuleId] = useState<string | null>(null);
+
+  const sourceOptions = useMemo<SearchableOption[]>(
+    () =>
+      sources.map((option) => ({
+        id: option.id,
+        label: option.label,
+        icon: <PlatformIcon platform={option.id as PlatformId} />,
+      })),
+    [sources],
+  );
 
   const isNetwork = (error: unknown) =>
     error instanceof TypeError ||
@@ -245,7 +274,7 @@ const MappingRulesView = memo(function MappingRulesView({
       ...userRules.map((r) => r.when?.event).filter(Boolean),
     ]);
     for (const name of extra) if (!names.includes(name)) names.push(name);
-    return names.map((eventName) => ({
+    const rows = names.map((eventName) => ({
       eventName,
       builtin: baseMap[eventName] || "trace-append",
       effective: effectiveAtom(eventName, userRules, baseMap, source),
@@ -253,9 +282,25 @@ const MappingRulesView = memo(function MappingRulesView({
         (r) => r.kind === "projection" && r.when?.event === eventName && (!r.source || r.source === source),
       ),
     }));
-  }, [baseMap, userRules, source]);
+    const needle = query.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter((row) =>
+      [row.eventName, row.builtin, row.effective].some((value) =>
+        value.toLowerCase().includes(needle),
+      ),
+    );
+  }, [baseMap, userRules, source, query]);
 
-  const captureRows = useMemo(() => builtinCaptureRules(source), [source]);
+  const captureRows = useMemo(() => {
+    const rows = builtinCaptureRules(source);
+    const needle = query.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter((rule) =>
+      [rule.when?.event, rule.then?.eventName, rule.id]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(needle)),
+    );
+  }, [source, query]);
 
   const validateText = useCallback((text: string) => {
     let doc: unknown;
@@ -358,20 +403,20 @@ const MappingRulesView = memo(function MappingRulesView({
       doc = emptyDoc();
     }
     if (!doc || typeof doc !== "object" || !Array.isArray((doc as RuleDocument).rules)) doc = emptyDoc();
-    const next: RuleDocument = { ...(doc as RuleDocument), rules: [...(doc as RuleDocument).rules, emptyRule(source)] };
+    const rule = emptyRule(source);
+    const next: RuleDocument = {
+      ...(doc as RuleDocument),
+      rules: [...(doc as RuleDocument).rules, rule],
+    };
     const text = JSON.stringify(next, null, 2);
     setDocText(text);
     validateText(text);
-    setEditMode("json");
-  }, [docText, source, validateText]);
-
-  if (loading && !payload) {
-    return (
-      <div className="mapping-view mapping-view--loading">
-        <Loader2 className="mapping-spin" size={20} /> 正在加载原子化规则…
-      </div>
-    );
-  }
+    // Land in the form with the new card focused: JSON is the authority, but
+    // it is a poor first edit. The form now edits the very same document.
+    setEditMode("form");
+    setFocusRuleId(rule.id);
+    onNotice("已新增规则草稿：在表单里选择触发事件与目标原子，再保存到本地文件", "info");
+  }, [docText, source, validateText, onNotice]);
 
   if (loading && !payload) {
     return (
@@ -387,13 +432,19 @@ const MappingRulesView = memo(function MappingRulesView({
       <div className="mapping-col mapping-col--rules">
         <div className="mapping-col__head">
           <div className="mapping-col__title">
-            <Table2 size={15} /> 映射规则
-            <span className="mapping-col__hint">宿主事件 → 规范事件 → 原子</span>
+            <Table2 size={15} /> 生效规则
+            <span className="mapping-col__hint">规范事件 → 画布原子</span>
           </div>
-          <MappingSelect
+          <SearchablePicker
+            align="end"
             ariaLabel="选择来源"
+            className="mapping-source-picker"
+            contentClassName="mapping-source-picker__popover"
+            emptyLabel={(value) => `没有匹配“${value}”的来源`}
             onChange={setSource}
-            options={sources.map((option) => ({ value: option.id, label: option.label }))}
+            options={sourceOptions}
+            placeholder="搜索来源名称或 ID"
+            searchLabel="搜索来源"
             value={source}
           />
         </div>
@@ -404,6 +455,13 @@ const MappingRulesView = memo(function MappingRulesView({
             onClick={() => setTableMode("table")}
           >
             <Table2 size={14} /> 规则表
+          </button>
+          <button
+            type="button"
+            className={cn("mapping-mode-btn", tableMode === "builtin" && "is-active")}
+            onClick={() => setTableMode("builtin")}
+          >
+            <BookOpen size={14} /> 内置配置
           </button>
           <button
             type="button"
@@ -452,6 +510,70 @@ const MappingRulesView = memo(function MappingRulesView({
               </tbody>
             </table>
           </div>
+        ) : tableMode === "builtin" ? (
+          <div className="mapping-builtin">
+            <div className="mapping-builtin__note">
+              <BookOpen size={13} />
+              <span>
+                随程序自带、只读。共 {Object.keys(baseMap).length} 条事件落点、{builtinCaptureRules(source).length} 条
+                {source} 采集规则；本地文件与远程规则只覆盖落点，不会修改这一层。
+              </span>
+            </div>
+            <div className="mapping-table-wrap">
+              <table className="mapping-table mapping-table--builtin">
+                <thead>
+                  <tr><th>规范事件</th><th>内置原子</th></tr>
+                </thead>
+                <tbody>
+                  {Object.entries(baseMap)
+                    .filter(([event, atom]) =>
+                      !query.trim() ||
+                      event.toLowerCase().includes(query.trim().toLowerCase()) ||
+                      atom.toLowerCase().includes(query.trim().toLowerCase())
+                    )
+                    .map(([event, atom]) => (
+                      <tr key={event}>
+                        <td className="mapping-cell-event">{event}</td>
+                        <td className="mapping-cell-atom">{atom}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mapping-subhead">内置采集规则 · {source}</div>
+            <div className="mapping-capture-list">
+              {captureRows.length === 0 ? (
+                <div className="mapping-empty">该来源暂无内置采集规则（宿主事件原样透传）。</div>
+              ) : (
+                captureRows.map((rule) => (
+                  <div key={rule.id} className="mapping-capture-row">
+                    <code>{rule.when?.event}</code>
+                    <span className="mapping-arrow">→</span>
+                    <code>{rule.then?.eventName || rule.when?.event}</code>
+                    {rule.then?.status && <span className="mapping-tag">{rule.then.status}</span>}
+                    {rule.then?.rename && <span className="mapping-tag">改名 {Object.keys(rule.then.rename).length}</span>}
+                    <span className="mapping-capture-id">{rule.id}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <button
+              type="button"
+              className="mapping-btn mapping-builtin__toggle"
+              onClick={() => setShowBuiltinJson((current) => !current)}
+            >
+              <FileJson size={13} /> {showBuiltinJson ? "收起 JSON" : "查看完整 JSON"}
+            </button>
+            {showBuiltinJson ? (
+              <pre className="mapping-preview-result mapping-builtin__json">
+                {JSON.stringify(
+                  { eventAtomMap: baseMap, captureRules: builtinCaptureRules(source) },
+                  null,
+                  2,
+                )}
+              </pre>
+            ) : null}
+          </div>
         ) : (
           <div className="mapping-graph">
             <div className="mapping-lane">
@@ -468,30 +590,37 @@ const MappingRulesView = memo(function MappingRulesView({
             </div>
           </div>
         )}
-        <div className="mapping-subhead">内置采集规则 · {source}</div>
-        <div className="mapping-capture-list">
-          {captureRows.length === 0 ? (
-            <div className="mapping-empty">该来源暂无内置采集规则（宿主事件原样透传）。</div>
-          ) : (
-            captureRows.map((rule) => (
-              <div key={rule.id} className="mapping-capture-row">
-                <code>{rule.when?.event}</code>
-                <span className="mapping-arrow">→</span>
-                <code>{rule.then?.eventName || rule.when?.event}</code>
-                {rule.then?.status && <span className="mapping-tag">{rule.then.status}</span>}
-                {rule.then?.rename && <span className="mapping-tag">改名 {Object.keys(rule.then.rename).length}</span>}
-                <span className="mapping-capture-id">{rule.id}</span>
-              </div>
-            ))
-          )}
-        </div>
+        {tableMode !== "builtin" ? (
+          <>
+            <div className="mapping-subhead">内置采集规则 · {source}</div>
+            <div className="mapping-capture-list">
+              {captureRows.length === 0 ? (
+                <div className="mapping-empty">该来源暂无内置采集规则（宿主事件原样透传）。</div>
+              ) : (
+                captureRows.map((rule) => (
+                  <div key={rule.id} className="mapping-capture-row">
+                    <code>{rule.when?.event}</code>
+                    <span className="mapping-arrow">→</span>
+                    <code>{rule.then?.eventName || rule.when?.event}</code>
+                    {rule.then?.status && <span className="mapping-tag">{rule.then.status}</span>}
+                    {rule.then?.rename && <span className="mapping-tag">改名 {Object.keys(rule.then.rename).length}</span>}
+                    <span className="mapping-capture-id">{rule.id}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        ) : null}
       </div>
 
       <div className="mapping-col mapping-col--editor">
         <div className="mapping-col__head">
-          <div className="mapping-col__title"><FileJson size={15} /> 规则编辑器</div>
-          <button type="button" className="mapping-btn" onClick={handleAddRule}>
-            + 新增规则
+          <div className="mapping-col__title">
+            <FileJson size={15} /> 规则编辑器
+            <span className="mapping-col__hint">本地草稿 · 保存后生效</span>
+          </div>
+          <button type="button" className="mapping-btn mapping-btn--add" onClick={handleAddRule}>
+            <Plus size={13} /> 新增规则
           </button>
         </div>
         <div className="mapping-mode-switch" role="group" aria-label="编辑模式">
@@ -511,7 +640,14 @@ const MappingRulesView = memo(function MappingRulesView({
           </button>
         </div>
         {editMode === "form" ? (
-          <FormEditor docText={docText} setDocText={setDocText} validateText={validateText} source={source} />
+          <FormEditor
+            docText={docText}
+            focusRuleId={focusRuleId}
+            setDocText={setDocText}
+            source={source}
+            validateText={validateText}
+            onAddRule={handleAddRule}
+          />
         ) : (
           <textarea
             className="mapping-editor"
@@ -524,44 +660,48 @@ const MappingRulesView = memo(function MappingRulesView({
             }}
           />
         )}
-        {diagnostics.length > 0 ? (
-          <div className="mapping-diagnostics">
-            {diagnostics.map((d, i) => (
-              <div key={i} className="mapping-diagnostic">
-                <AlertTriangle size={12} />
-                <span>{d.line ? `第 ${d.line} 行 · ` : ""}{d.path}: {d.message}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="mapping-valid"><Check size={12} /> 文档校验通过</div>
-        )}
-        <button type="button" className="mapping-btn mapping-btn--primary" onClick={handleSave} disabled={saving}>
-          {saving ? <Loader2 className="mapping-spin" size={14} /> : <Save size={14} />} 保存到本地文件
-        </button>
-
-        <div className="mapping-subhead">示例映射 · 不落盘试算</div>
-        <div className="mapping-preview-form">
-          <MappingSelect
-            ariaLabel="试算事件"
-            onChange={setPreviewEventName}
-            options={CANONICAL_EVENT_NAMES.map((name) => ({ value: name, label: name }))}
-            value={previewEventName}
-          />
-          <textarea
-            className="mapping-editor mapping-editor--small"
-            aria-label="示例 payload"
-            spellCheck={false}
-            value={previewPayload}
-            onChange={(event) => setPreviewPayload(event.target.value)}
-          />
-          <button type="button" className="mapping-btn" onClick={handlePreview}>
-            <Send size={14} /> 试算
+        <div className="mapping-save-bar">
+          {diagnostics.length > 0 ? (
+            <div className="mapping-diagnostics">
+              {diagnostics.map((d, i) => (
+                <div key={i} className="mapping-diagnostic">
+                  <AlertTriangle size={12} />
+                  <span>{d.line ? `第 ${d.line} 行 · ` : ""}{d.path}: {d.message}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="mapping-valid"><Check size={12} /> 文档校验通过</div>
+          )}
+          <button type="button" className="mapping-btn mapping-btn--primary" onClick={handleSave} disabled={saving}>
+            {saving ? <Loader2 className="mapping-spin" size={14} /> : <Save size={14} />} 保存到本地文件
           </button>
         </div>
-        {previewResult ? (
-          <pre className="mapping-preview-result">{JSON.stringify(previewResult, null, 2)}</pre>
-        ) : null}
+
+        <details className="mapping-preview">
+          <summary><Send size={13} /> 试算一条规则（不落盘）</summary>
+          <div className="mapping-preview-form">
+            <MappingSelect
+              ariaLabel="试算事件"
+              onChange={setPreviewEventName}
+              options={CANONICAL_EVENT_NAMES.map((name) => ({ value: name, label: name }))}
+              value={previewEventName}
+            />
+            <textarea
+              className="mapping-editor mapping-editor--small"
+              aria-label="示例 payload"
+              spellCheck={false}
+              value={previewPayload}
+              onChange={(event) => setPreviewPayload(event.target.value)}
+            />
+            <button type="button" className="mapping-btn" onClick={handlePreview}>
+              <Send size={14} /> 试算
+            </button>
+          </div>
+          {previewResult ? (
+            <pre className="mapping-preview-result">{JSON.stringify(previewResult, null, 2)}</pre>
+          ) : null}
+        </details>
       </div>
 
       <div className="mapping-col mapping-col--sources">
@@ -606,9 +746,20 @@ type FormEditorProps = {
   setDocText: (next: string) => void;
   validateText: (text: string) => RuleDocument | null;
   source: string;
+  /** Newly added rule: scroll it into view and focus its first field. */
+  focusRuleId?: string | null;
+  onAddRule: () => void;
 };
 
-function FormEditor({ docText, setDocText, validateText, source }: FormEditorProps) {
+function FormEditor({
+  docText,
+  focusRuleId,
+  onAddRule,
+  setDocText,
+  source,
+  validateText,
+}: FormEditorProps) {
+  const focusRef = useRef<HTMLDivElement | null>(null);
   let doc: RuleDocument;
   try {
     doc = JSON.parse(docText) as RuleDocument;
@@ -627,28 +778,72 @@ function FormEditor({ docText, setDocText, validateText, source }: FormEditorPro
     validateText(text);
   };
 
+  useEffect(() => {
+    if (!focusRuleId) return;
+    const frame = window.requestAnimationFrame(() => {
+      focusRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      focusRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusRuleId]);
+
   if (rules.length === 0) {
-    return <div className="mapping-empty">尚无自定义规则。点「新增规则」开始，或切到 JSON 源码直接编辑。</div>;
+    return (
+      <div className="mapping-form-empty">
+        <div className="mapping-form-empty__glyph"><FileJson size={20} /></div>
+        <strong>还没有自定义规则</strong>
+        <p>内置规则已经生效；要覆盖某个事件的落点，先新增一条规则，再在这里选「触发事件 → 目标原子」。</p>
+        <button type="button" className="mapping-btn mapping-btn--primary" onClick={onAddRule}>
+          <Plus size={13} /> 新增第一条规则
+        </button>
+        <span>高级条件（match / rename / drop）可切到 JSON 源码编辑。</span>
+      </div>
+    );
   }
 
   return (
     <div className="mapping-form-editor">
+      <div className="mapping-form-intro">
+        每条规则 = 一个触发事件 → 一个目标原子。改完点下方「保存到本地文件」；左侧「生效规则」会立即显示覆盖结果。
+      </div>
       {rules.map((rule, index) => (
-        <div key={rule.id || index} className="mapping-form-rule">
+        <div
+          key={rule.id || index}
+          ref={rule.id === focusRuleId ? focusRef : undefined}
+          className={cn("mapping-form-rule", rule.id === focusRuleId && "is-focused")}
+        >
           <div className="mapping-form-rule__head">
-            <input
-              className="mapping-input"
-              aria-label="规则 id"
-              value={rule.id}
-              onChange={(e) => updateRule(index, { id: e.target.value })}
-            />
+            <span className="mapping-form-rule__index">#{index + 1}</span>
             <MappingSelect
               ariaLabel="规则类型"
               onChange={(value) => updateRule(index, { kind: value as "capture" | "projection" })}
               options={[{ value: "projection", label: "projection" }, { value: "capture", label: "capture" }]}
               value={rule.kind}
             />
+            <button
+              type="button"
+              className="mapping-form-rule__delete"
+              aria-label="删除规则"
+              onClick={() => {
+                const next: RuleDocument = { ...doc, rules: rules.filter((_, i) => i !== index) };
+                const text = JSON.stringify(next, null, 2);
+                setDocText(text);
+                validateText(text);
+              }}
+            >
+              <RotateCcw size={12} /> 删除
+            </button>
           </div>
+          <div className="mapping-form-rule__summary">{ruleSummary(rule)}</div>
+          <label className="mapping-form-id">
+            规则 ID
+            <input
+              className="mapping-input"
+              aria-label="规则 id"
+              value={rule.id}
+              onChange={(e) => updateRule(index, { id: e.target.value })}
+            />
+          </label>
           <div className="mapping-form-row">
             <label>来源
               <input
@@ -694,18 +889,6 @@ function FormEditor({ docText, setDocText, validateText, source }: FormEditorPro
           <div className="mapping-form-hint">
             谓词词表：{PREDICATES.join(" / ")}。复杂 match / rename / drop 请切到 JSON 源码编辑（JSON 权威）。
           </div>
-          <button
-            type="button"
-            className="mapping-btn mapping-btn--danger"
-            onClick={() => {
-              const next: RuleDocument = { ...doc, rules: rules.filter((_, i) => i !== index) };
-              const text = JSON.stringify(next, null, 2);
-              setDocText(text);
-              validateText(text);
-            }}
-          >
-            <RotateCcw size={12} /> 删除规则
-          </button>
         </div>
       ))}
     </div>

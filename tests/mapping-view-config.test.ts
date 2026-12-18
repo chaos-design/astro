@@ -149,3 +149,54 @@ test("mapping dropdowns use shadcn Select and layers are colour-coded with a leg
   assert.match(main, /<ol className="mapping-page__steps">/);
   assert.match(styles, /\.mapping-page__steps \{/);
 });
+
+test("standalone page header matches the console: brand, search, guide switch, GitHub and theme", () => {
+  const main = readFileSync(
+    path.resolve(process.cwd(), "src/mapping-main.tsx"),
+    "utf8",
+  );
+  assert.match(main, /className="studio-header mapping-page__head"/);
+  assert.match(main, /<Boxes \/>/);
+  assert.match(main, /ATOM MAPPING · 原子化规则配置/);
+  assert.match(main, /placeholder="搜索事件 \/ 原子 \/ 来源"/);
+  assert.match(main, /<RepositoryLink \/>/);
+  assert.match(main, /<ThemeSwitcher theme=\{theme\} onChange=\{setTheme\} \/>/);
+  assert.match(main, /aria-pressed=\{guideOpen\}/);
+  assert.match(main, /<Sheet open=\{guideOpen\}/);
+  // The guide is a switch in the header, not an always-open banner.
+  assert.doesNotMatch(main, /<details className="mapping-page__guide" open>/);
+});
+
+test("the agent switch and the mapping source switch share one searchable picker", () => {
+  const picker = readFileSync(
+    path.resolve(process.cwd(), "src/components/searchable-picker.tsx"),
+    "utf8",
+  );
+  const agent = readFileSync(
+    path.resolve(process.cwd(), "src/components/agent-select.tsx"),
+    "utf8",
+  );
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  assert.match(picker, /export const SearchablePicker = memo/);
+  assert.match(picker, /ArrowDown[\s\S]*ArrowUp[\s\S]*Home[\s\S]*End[\s\S]*Enter/);
+  assert.match(agent, /from "\.\/searchable-picker"/);
+  assert.match(agent, /<SearchablePicker/);
+  assert.match(view, /<SearchablePicker[\s\S]*ariaLabel="选择来源"/);
+  assert.doesNotMatch(agent, /useState\(false\)/);
+});
+
+test("built-in config is a first-class tab and a new rule lands in the form editor", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  assert.match(view, /type TableMode = "table" \| "builtin" \| "graph"/);
+  assert.match(view, /<BookOpen size=\{14\} \/> 内置配置/);
+  assert.match(view, /查看完整 JSON/);
+  assert.match(view, /setEditMode\("form"\)[\s\S]{0,120}setFocusRuleId\(rule\.id\)/);
+  assert.match(view, /ref=\{rule\.id === focusRuleId \? focusRef : undefined\}/);
+  assert.match(view, /ruleSummary\(rule\)/);
+});
