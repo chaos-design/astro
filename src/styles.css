@@ -585,39 +585,12 @@ pre,
   color: var(--red);
 }
 
-.observer-banner {
+.studio-header__controls {
   display: flex;
-  width: 100%;
   min-width: 0;
-  height: 40px;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  color: var(--teal);
-}
-
-.observer-banner > svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--teal) 42%, transparent));
-}
-
-.observer-banner > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.observer-banner strong {
-  margin-top: 3px;
-  overflow: hidden;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  justify-self: start;
+  gap: 8px;
 }
 
 .studio-header__actions {
@@ -3024,10 +2997,10 @@ pre,
 }
 
 .mapping-mode-btn.is-active {
-  background: var(--accent-soft, var(--surface-raised, var(--surface)));
-  color: var(--accent, var(--text));
-  border-color: var(--accent, var(--line)) !important;
-  box-shadow: inset 0 0 0 1px var(--accent, var(--line));
+  background: var(--panel-raised, var(--surface-raised, var(--surface)));
+  color: var(--text-strong, var(--text));
+  border-color: var(--line-bright, var(--line)) !important;
+  box-shadow: inset 0 0 0 1px var(--line-bright, var(--line));
   font-weight: 600;
 }
 
@@ -4436,6 +4409,28 @@ pre,
   font-size: 9px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The stream line moved from the header banner to under the canvas title:
+ * same facts, one place. It stays on one line and fades into the caption. */
+.toolbar-summary__stream {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--teal);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbar-summary__stream svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
 }
 
 .toolbar-actions [data-variant="console"],
@@ -10896,7 +10891,7 @@ pre,
   .studio-header {
     grid-template-areas:
       "brand nav"
-      "observer observer";
+      "controls controls";
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 7px 10px;
     /* Above the fixed side panels (z-index 40) so the disclosed menu is not
@@ -10911,10 +10906,10 @@ pre,
     grid-area: brand;
   }
 
-  .observer-banner {
-    grid-area: observer;
-    height: 30px;
-    padding: 0 4px;
+  .studio-header__controls {
+    grid-area: controls;
+    justify-self: stretch;
+    min-height: 30px;
   }
 
   /* The trace-action menu is folded into the nav panel below, so the brand
@@ -11336,9 +11331,7 @@ pre,
     font-size: var(--text-meta);
   }
 
-  .observer-banner strong {
-    font-size: 9px;
-  }
+
 
   .canvas-column {
     grid-template-rows: 48px minmax(0, 1fr) 84px;
@@ -14409,4 +14402,308 @@ pre,
 @media (max-width: 960px) {
   .mapping-page__actions { gap: 5px; }
   .mapping-page__guide-trigger span { display: none; }
+}
+
+/* Rule JSON reads as code: a gutter, highlighted tokens and a transparent,
+   perfectly aligned textarea. The mirror never receives input; the textarea
+   is the only editable document. */
+.json-code-editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.json-code-editor--small {
+  min-height: 60px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.json-code-editor--block {
+  min-height: 0;
+  margin: 6px 0 10px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.json-code-editor__gutter {
+  display: flex;
+  flex: 0 0 34px;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 10px 7px 10px 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-size: 0.68rem;
+  line-height: 1.55;
+  user-select: none;
+}
+
+.json-code-editor__field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.json-code-editor__mirror,
+.json-code-editor__input {
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  font: inherit;
+  line-height: inherit;
+  tab-size: 2;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.json-code-editor__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.json-code-editor__input {
+  position: relative;
+  display: block;
+  resize: none;
+  outline: none;
+  overflow: auto;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.json-code-editor__input::selection {
+  background: color-mix(in srgb, var(--selection-bg) 70%, transparent);
+}
+
+.json-code-editor .hljs-attr,
+.json-code-editor .hljs-property {
+  color: var(--code-accent);
+}
+.json-code-editor .hljs-string {
+  color: var(--teal);
+}
+.json-code-editor .hljs-number,
+.json-code-editor .hljs-literal {
+  color: var(--amber);
+}
+.json-code-editor .hljs-punctuation {
+  color: var(--muted-soft);
+}
+
+.mapping-subeditor {
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.mapping-subeditor__head {
+  margin-bottom: 5px;
+  color: var(--text-caption);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+}
+
+.mapping-subeditor__add {
+  margin-top: 4px;
+  padding: 3px 7px;
+}
+
+.mapping-predicate-row {
+  display: grid;
+  grid-template-columns: 1fr 92px 1fr 24px;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.mapping-predicate-row .mapping-input {
+  min-width: 0;
+}
+
+.mapping-form-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted-soft);
+  font-size: 0.7rem;
+}
+
+.mapping-form-json-toggle {
+  margin-top: 8px;
+  padding: 3px 7px;
+  font-size: 0.68rem;
+}
+
+/* Rule JSON reads as code: a gutter, highlighted tokens and a transparent,
+   perfectly aligned textarea. The mirror never receives input; the textarea
+   is the only editable document. */
+.json-code-editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.json-code-editor--small {
+  min-height: 60px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.json-code-editor--block {
+  min-height: 0;
+  margin: 6px 0 10px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.json-code-editor__gutter {
+  display: flex;
+  flex: 0 0 34px;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 10px 7px 10px 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-size: 0.68rem;
+  line-height: 1.55;
+  user-select: none;
+}
+
+.json-code-editor__field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.json-code-editor__mirror,
+.json-code-editor__input {
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  font: inherit;
+  line-height: inherit;
+  tab-size: 2;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.json-code-editor__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.json-code-editor__input {
+  position: relative;
+  display: block;
+  resize: none;
+  outline: none;
+  overflow: auto;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.json-code-editor__input::selection {
+  background: color-mix(in srgb, var(--selection-bg) 70%, transparent);
+}
+
+.json-code-editor .hljs-attr,
+.json-code-editor .hljs-property {
+  color: var(--code-accent);
+}
+.json-code-editor .hljs-string {
+  color: var(--teal);
+}
+.json-code-editor .hljs-number,
+.json-code-editor .hljs-literal {
+  color: var(--amber);
+}
+.json-code-editor .hljs-punctuation {
+  color: var(--muted-soft);
+}
+
+.mapping-subeditor {
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.mapping-subeditor__head {
+  margin-bottom: 5px;
+  color: var(--text-caption);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+}
+
+.mapping-subeditor__add {
+  margin-top: 4px;
+  padding: 3px 7px;
+}
+
+.mapping-predicate-row {
+  display: grid;
+  grid-template-columns: 1fr 92px 1fr 24px;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.mapping-predicate-row .mapping-input {
+  min-width: 0;
+}
+
+.mapping-form-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted-soft);
+  font-size: 0.7rem;
+}
+
+.mapping-form-json-toggle {
+  margin-top: 8px;
+  padding: 3px 7px;
+  font-size: 0.68rem;
 }

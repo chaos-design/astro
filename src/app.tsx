@@ -8225,6 +8225,103 @@ export default function App() {
             ) : null}
           </div>
         </div>
+        <div className="studio-header__controls">
+          {/* The picker shows the agent name and a chevron, so "切换智能体平台"
+              was a hover card that only restated the control. */}
+          <div>
+            <AgentSelect
+              liveAgents={liveAgentIds}
+              value={agentId}
+              onChange={(nextAgent) => {
+                // Switching agents re-filters run history and re-projects
+                // the whole flow for large sessions; keep the picker
+                // responsive by treating the derived work as a transition.
+                startTransition(() => {
+                  setAgentId(nextAgent);
+                  // Another agent starts at the configured default range:
+                  // keeping a window the previous agent needed would
+                  // silently load a different amount of history.
+                  setRunHistoryHours(historyRangeHours);
+                  if (nextAgent !== OTHERS_AGENT_ID) {
+                    setPlatformId(nextAgent);
+                  }
+                  // The open run belongs to the scope just left, so the
+                  // selection is dropped. If the new agent has a message
+                  // executing right now, land on it instead of the newest
+                  // finished run: a resumed run may have started days ago
+                  // and would otherwise be missed, leaving the footer
+                  // Live button dark while the agent is in fact running.
+                  const scoped = filterSessionsByAgent(
+                    sessions,
+                    nextAgent,
+                    configuredSources,
+                  );
+                  const scopedLiveKeys = scopeLiveRunIndex(
+                    sessions,
+                    machineLiveKeys,
+                    scoped,
+                  ).keys;
+                  const fallback = selectScopeFallbackRun(
+                    selectVisibleRunHistory(
+                      scoped,
+                      Date.now(),
+                      runHistoryHours,
+                      scopedLiveKeys,
+                    ),
+                    scopedLiveKeys,
+                    (session) =>
+                      promptRunsBySession.get(session.key)?.at(-1)?.start ??
+                      session.start,
+                  );
+                  setActiveSessionKey(fallback?.key || "");
+                  setActivePromptRunKey("");
+                  setSelectedEventId("");
+                  setSelectedAtomId(undefined);
+                  setReplayMode(false);
+                  setPlaying(false);
+                });
+              }}
+            />
+          </div>
+          <div className="canvas-view-switch" role="group" aria-label="画布视图">
+            <IconAction
+              label="Agent 记录视图"
+              className={activeView === "payload" ? "is-active" : ""}
+              aria-pressed={activeView === "payload"}
+              onClick={() => setActiveView("payload")}
+            >
+              <Braces />
+            </IconAction>
+            <IconAction
+              label="拓扑视图"
+              className={activeView === "topology" ? "is-active" : ""}
+              aria-pressed={activeView === "topology"}
+              onClick={() => setActiveView("topology")}
+            >
+              <Network />
+            </IconAction>
+            <IconAction
+              label="轨迹视图"
+              className={activeView === "trajectory" ? "is-active" : ""}
+              aria-pressed={activeView === "trajectory"}
+              onClick={() => {
+                setActiveView("trajectory");
+                setTrajectoryMounted(true);
+              }}
+            >
+              <ListTree />
+            </IconAction>
+            <IconAction
+              label="原子化规则（新页面打开）"
+              title="在新页面打开原子化规则配置"
+              onClick={() => {
+                window.open("./mapping/", "_blank", "noopener");
+              }}
+            >
+              <Grid2X2 />
+            </IconAction>
+          </div>
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -8235,19 +8332,6 @@ export default function App() {
             event.target.value = "";
           }}
         />
-        <div className="observer-banner">
-          <Radio />
-          <div>
-            <span className="eyebrow">ASTRO EVENT STREAM</span>
-            <strong>
-              {activeSession
-                ? `Agent · ${activeSession.source} · ${activeEvents.length} events`
-                : !eventsLoaded && !isDemo
-                  ? "正在载入捕获事件…"
-                  : "No captured events"}
-            </strong>
-          </div>
-        </div>
         <div
           className="studio-header__actions"
           id={headerNavMenuId}
@@ -8354,6 +8438,13 @@ export default function App() {
               repository link closes the row — it is the only control that
               leaves the console, so it owns the far right edge. */}
           <div className="header-icon-group">
+            <IconAction
+              label="原子与连线指南"
+              aria-pressed={guideOpen}
+              onClick={() => setGuideOpen(true)}
+            >
+              <CircleHelp />
+            </IconAction>
             <SettingsDialog
               activeView={activeView}
               chimeStyle={chimeStyle}
@@ -8493,6 +8584,14 @@ export default function App() {
                     ? "逐条事件的 Agent 记录"
                     : "Live execution")}
               </strong>
+              <span className="toolbar-summary__stream">
+                <Radio size={11} aria-hidden="true" />
+                {activeSession
+                  ? `Agent · ${activeSession.source} · ${activeEvents.length} events`
+                  : !eventsLoaded && !isDemo
+                    ? "正在载入捕获事件…"
+                    : "No captured events"}
+              </span>
             </div>
             {/* The producing agent and the Agent / Preview / Code reading live
                 in this top toolbar, not in a second header inside the record.
@@ -8544,108 +8643,6 @@ export default function App() {
               </div>
             ) : null}
             <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
-              {/* The picker shows the agent name and a chevron, so "切换智能体平台"
-                  was a hover card that only restated the control. */}
-              <div>
-                <AgentSelect
-                  liveAgents={liveAgentIds}
-                  value={agentId}
-                  onChange={(nextAgent) => {
-                    // Switching agents re-filters run history and re-projects
-                    // the whole flow for large sessions; keep the picker
-                    // responsive by treating the derived work as a transition.
-                    startTransition(() => {
-                      setAgentId(nextAgent);
-                      // Another agent starts at the configured default range:
-                      // keeping a window the previous agent needed would
-                      // silently load a different amount of history.
-                      setRunHistoryHours(historyRangeHours);
-                      if (nextAgent !== OTHERS_AGENT_ID) {
-                        setPlatformId(nextAgent);
-                      }
-                      // The open run belongs to the scope just left, so the
-                      // selection is dropped. If the new agent has a message
-                      // executing right now, land on it instead of the newest
-                      // finished run: a resumed run may have started days ago
-                      // and would otherwise be missed, leaving the footer
-                      // Live button dark while the agent is in fact running.
-                      const scoped = filterSessionsByAgent(
-                        sessions,
-                        nextAgent,
-                        configuredSources,
-                      );
-                      const scopedLiveKeys = scopeLiveRunIndex(
-                        sessions,
-                        machineLiveKeys,
-                        scoped,
-                      ).keys;
-                      const fallback = selectScopeFallbackRun(
-                        selectVisibleRunHistory(
-                          scoped,
-                          Date.now(),
-                          runHistoryHours,
-                          scopedLiveKeys,
-                        ),
-                        scopedLiveKeys,
-                        (session) =>
-                          promptRunsBySession.get(session.key)?.at(-1)?.start ??
-                          session.start,
-                      );
-                      setActiveSessionKey(fallback?.key || "");
-                      setActivePromptRunKey("");
-                      setSelectedEventId("");
-                      setSelectedAtomId(undefined);
-                      setReplayMode(false);
-                      setPlaying(false);
-                    });
-                  }}
-                />
-              </div>
-              <div className="canvas-view-switch" role="group" aria-label="画布视图">
-                <IconAction
-                  label="Agent 记录视图"
-                  className={activeView === "payload" ? "is-active" : ""}
-                  aria-pressed={activeView === "payload"}
-                  onClick={() => setActiveView("payload")}
-                >
-                  <Braces />
-                </IconAction>
-                <IconAction
-                  label="拓扑视图"
-                  className={activeView === "topology" ? "is-active" : ""}
-                  aria-pressed={activeView === "topology"}
-                  onClick={() => setActiveView("topology")}
-                >
-                  <Network />
-                </IconAction>
-                <IconAction
-                  label="轨迹视图"
-                  className={activeView === "trajectory" ? "is-active" : ""}
-                  aria-pressed={activeView === "trajectory"}
-                  onClick={() => {
-                    setActiveView("trajectory");
-                    setTrajectoryMounted(true);
-                  }}
-                >
-                  <ListTree />
-                </IconAction>
-                <IconAction
-                  label="原子化规则（新页面打开）"
-                  title="在新页面打开原子化规则配置"
-                  onClick={() => {
-                    window.open("./mapping/", "_blank", "noopener");
-                  }}
-                >
-                  <Grid2X2 />
-                </IconAction>
-              </div>
-              <IconAction
-                label="原子与连线指南"
-                aria-pressed={guideOpen}
-                onClick={() => setGuideOpen(true)}
-              >
-                <CircleHelp />
-              </IconAction>
               {activeView === "topology" ? (
                 <IconAction
                   label={deepView ? "仅显示运行时原子" : "显示全部原子"}

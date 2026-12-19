@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
-  CircleHelp,
   Cloud,
   FileJson,
   Grid2X2,
@@ -18,7 +17,9 @@ import {
   ATOM_IDS,
   CANONICAL_EVENT_NAMES,
   PREDICATES,
+  STATUSES,
   type Diagnostic,
+  type MatchClause,
   type MappingRule,
   type RuleDocument,
   type RuleLayer,
@@ -26,6 +27,7 @@ import {
   builtinEventAtomMap,
   validateMappingRules,
 } from "../../shared/mapping-rules.ts";
+import { JsonCodeBlock, JsonCodeEditor } from "./json-code-editor";
 import { MappingNodePreview } from "./mapping-node-preview";
 import { PlatformIcon } from "./platform-icon";
 import { SearchablePicker, type SearchableOption } from "./searchable-picker";
@@ -185,6 +187,7 @@ const MappingRulesView = memo(function MappingRulesView({
   const [showBuiltinJson, setShowBuiltinJson] = useState(false);
   const [focusRuleId, setFocusRuleId] = useState<string | null>(null);
   const [builtinEvent, setBuiltinEvent] = useState<string | null>(null);
+  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
 
   const source = sourceId ?? sourceState;
   const tableMode = tableModeProp ?? tableModeState;
@@ -559,13 +562,13 @@ const MappingRulesView = memo(function MappingRulesView({
               <FileJson size={13} /> {showBuiltinJson ? "收起 JSON" : "查看完整 JSON"}
             </button>
             {showBuiltinJson ? (
-              <pre className="mapping-preview-result mapping-builtin__json">
-                {JSON.stringify(
-                  { eventAtomMap: builtinMap, captureRules: builtinCaptureRules(source) },
-                  null,
-                  2,
-                )}
-              </pre>
+              <JsonCodeBlock
+                className="mapping-builtin__json"
+                value={{
+                  eventAtomMap: builtinMap,
+                  captureRules: builtinCaptureRules(source),
+                }}
+              />
             ) : null}
           </div>
         ) : (
@@ -636,16 +639,18 @@ const MappingRulesView = memo(function MappingRulesView({
             source={source}
             validateText={validateText}
             onAddRule={handleAddRule}
+            expandedRuleId={expandedRuleId}
+            onToggleRuleJson={(id) =>
+              setExpandedRuleId((current) => (current === id ? null : id))
+            }
           />
         ) : (
-          <textarea
-            className="mapping-editor"
-            aria-label="规则 JSON 源码"
-            spellCheck={false}
+          <JsonCodeEditor
+            ariaLabel="规则 JSON 源码"
             value={docText}
-            onChange={(event) => {
-              setDocText(event.target.value);
-              validateText(event.target.value);
+            onChange={(text) => {
+              setDocText(text);
+              validateText(text);
             }}
           />
         )}
@@ -676,19 +681,18 @@ const MappingRulesView = memo(function MappingRulesView({
               options={CANONICAL_EVENT_NAMES.map((name) => ({ value: name, label: name }))}
               value={previewEventName}
             />
-            <textarea
-              className="mapping-editor mapping-editor--small"
-              aria-label="示例 payload"
-              spellCheck={false}
+            <JsonCodeEditor
+              ariaLabel="示例 payload"
+              small
               value={previewPayload}
-              onChange={(event) => setPreviewPayload(event.target.value)}
+              onChange={setPreviewPayload}
             />
             <button type="button" className="mapping-btn" onClick={handlePreview}>
               <Send size={14} /> 试算
             </button>
           </div>
           {previewResult ? (
-            <pre className="mapping-preview-result">{JSON.stringify(previewResult, null, 2)}</pre>
+            <JsonCodeBlock value={previewResult} />
           ) : null}
         </details>
       </div>
@@ -719,10 +723,6 @@ const MappingRulesView = memo(function MappingRulesView({
             </div>
           ))}
         </div>
-        <div className="mapping-help">
-          <CircleHelp size={13} />
-          <span>{viewModel.sourceNote}</span>
-        </div>
       </div>
     </div>
   );
@@ -735,6 +735,8 @@ type FormEditorProps = {
   source: string;
   /** Newly added rule: scroll it into view and focus its first field. */
   focusRuleId?: string | null;
+  expandedRuleId?: string | null;
+  onToggleRuleJson?: (id: string) => void;
   onAddRule: () => void;
 };
 
@@ -750,10 +752,162 @@ const atomOptions = ATOM_IDS.map((id) => {
   };
 });
 
+/** Editable `when.match` predicates. Each row is field + one closed op + value;
+ *  the engine still owns precedence and interpretation. */
+function MatchEditor({
+  rule,
+  onChange,
+}: {
+  rule: MappingRule;
+  onChange: (patch: Partial<MappingRule>) => void;
+}) {
+  const match = rule.when?.match || {};
+  const entries = Object.entries(match);
+  const write = (next: Record<string, MatchClause>) =>
+    onChange({ when: { ...rule.when, event: rule.when?.event || "Stop", match: next } });
+
+  return (
+    <div className="mapping-subeditor">
+      <div className="mapping-subeditor__head">匹配条件（可选）</div>
+      {entries.map(([field, clause], index) => {
+        const [op, raw] = Object.entries(clause)[0] || ["eq", ""];
+        const update = (nextField: string, nextOp: string, nextRaw: string) => {
+          const next: Record<string, MatchClause> = { ...match };
+          delete next[field];
+          let value: unknown = nextRaw;
+          if (nextOp === "exists") value = nextRaw === "true";
+          else if (nextOp === "gt") value = Number(nextRaw) || 0;
+          else if (nextOp === "in") value = nextRaw.split(",").map((item) => item.trim());
+          next[nextField] = { [nextOp]: value } as MatchClause;
+          write(next);
+        };
+        return (
+          <div className="mapping-predicate-row" key={`${field}-${index}`}>
+            <input
+              className="mapping-input"
+              aria-label="匹配字段"
+              placeholder="payload.status"
+              value={field}
+              onChange={(e) => update(e.target.value, op, String(raw ?? ""))}
+            />
+            <MappingSelect
+              ariaLabel="匹配谓词"
+              onChange={(nextOp) => update(field, nextOp, String(raw ?? ""))}
+              options={PREDICATES.map((name) => ({ value: name, label: name }))}
+              value={op}
+            />
+            {op === "exists" ? (
+              <MappingSelect
+                ariaLabel="存在值"
+                onChange={(value) => update(field, op, value)}
+                options={[
+                  { value: "true", label: "存在" },
+                  { value: "false", label: "不存在" },
+                ]}
+                value={String(raw)}
+              />
+            ) : (
+              <input
+                className="mapping-input"
+                aria-label="匹配值"
+                value={Array.isArray(raw) ? raw.join(", ") : String(raw ?? "")}
+                onChange={(e) => update(field, op, e.target.value)}
+              />
+            )}
+            <button
+              type="button"
+              className="mapping-form-rule__delete"
+              aria-label="删除匹配条件"
+              onClick={() => {
+                const next = { ...match };
+                delete next[field];
+                write(next);
+              }}
+            >
+              <RotateCcw size={12} />
+            </button>
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        className="mapping-btn mapping-subeditor__add"
+        onClick={() =>
+          write({ ...match, [`payload.${entries.length + 1}`]: { eq: "" } })
+        }
+      >
+        <Plus size={12} /> 添加匹配条件
+      </button>
+    </div>
+  );
+}
+
+/** Editable `then.rename` payload field pairs. */
+function RenameEditor({
+  rule,
+  onChange,
+}: {
+  rule: MappingRule;
+  onChange: (patch: Partial<MappingRule>) => void;
+}) {
+  const rename = rule.then?.rename || {};
+  const entries = Object.entries(rename);
+  const write = (next: Record<string, string>) =>
+    onChange({ then: { ...rule.then, rename: next } });
+  return (
+    <div className="mapping-subeditor">
+      <div className="mapping-subeditor__head">字段改名（可选）</div>
+      {entries.map(([from, to], index) => (
+        <div className="mapping-predicate-row" key={`${from}-${index}`}>
+          <input
+            className="mapping-input"
+            aria-label="原字段"
+            value={from}
+            onChange={(e) => {
+              const next = { ...rename };
+              delete next[from];
+              next[e.target.value] = to;
+              write(next);
+            }}
+          />
+          <span className="mapping-arrow">→</span>
+          <input
+            className="mapping-input"
+            aria-label="新字段"
+            value={to}
+            onChange={(e) => write({ ...rename, [from]: e.target.value })}
+          />
+          <button
+            type="button"
+            className="mapping-form-rule__delete"
+            aria-label="删除改名"
+            onClick={() => {
+              const next = { ...rename };
+              delete next[from];
+              write(next);
+            }}
+          >
+            <RotateCcw size={12} />
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="mapping-btn mapping-subeditor__add"
+        onClick={() => write({ ...rename, [`field${entries.length + 1}`]: "" })}
+      >
+        <Plus size={12} /> 添加改名
+      </button>
+    </div>
+  );
+}
+
 function FormEditor({
   docText,
+  expandedRuleId,
   focusRuleId,
   onAddRule,
+  onToggleRuleJson,
   setDocText,
   source,
   validateText,
@@ -893,23 +1047,25 @@ function FormEditor({
                     <input
                       className="mapping-input"
                       aria-label="规则来源"
-                      placeholder={source}
+                      placeholder={`留空 = ${source}`}
                       value={rule.source || ""}
                       onChange={(e) => updateRule(index, { source: e.target.value })}
                     />
                   </label>
                   <label>status（可选）
-                    <input
-                      className="mapping-input"
-                      aria-label="规则 status"
-                      placeholder="留空不改"
-                      value={rule.then?.status || ""}
-                      onChange={(e) => {
+                    <MappingSelect
+                      ariaLabel="规则 status"
+                      onChange={(value) => {
                         const then = { ...rule.then };
-                        if (e.target.value) then.status = e.target.value;
+                        if (value) then.status = value as MappingRule["then"]["status"];
                         else delete then.status;
                         updateRule(index, { then });
                       }}
+                      options={[
+                        { value: "", label: "留空不改" },
+                        ...STATUSES.map((status) => ({ value: status, label: status })),
+                      ]}
+                      value={rule.then?.status || ""}
                     />
                   </label>
                 </div>
@@ -922,9 +1078,51 @@ function FormEditor({
                     onChange={(e) => updateRule(index, { id: e.target.value })}
                   />
                 </label>
-                <p className="mapping-form-hint">
-                  谓词词表：{PREDICATES.join(" / ")}。复杂 match / rename / drop 请切到 JSON 源码编辑（JSON 权威）。
-                </p>
+
+                <MatchEditor rule={rule} onChange={(patch) => updateRule(index, patch)} />
+                <RenameEditor rule={rule} onChange={(patch) => updateRule(index, patch)} />
+
+                <label className="mapping-form-check">
+                  <input
+                    type="checkbox"
+                    checked={rule.then?.drop === true}
+                    onChange={(e) => {
+                      const then = { ...rule.then };
+                      if (e.target.checked) then.drop = true;
+                      else delete then.drop;
+                      updateRule(index, { then });
+                    }}
+                  />
+                  丢弃整条事件（仅采集段）
+                </label>
+                {rule.kind === "capture" ? (
+                  <label className="mapping-form-id">
+                    目标规范事件
+                    <MappingSelect
+                      ariaLabel="目标规范事件"
+                      onChange={(value) =>
+                        updateRule(index, {
+                          then: { ...rule.then, eventName: value as MappingRule["then"]["eventName"] },
+                        })
+                      }
+                      options={CANONICAL_EVENT_NAMES.map((name) => ({ value: name, label: name }))}
+                      value={rule.then?.eventName || "Stop"}
+                    />
+                  </label>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="mapping-btn mapping-form-json-toggle"
+                  aria-expanded={expandedRuleId === rule.id}
+                  onClick={() => onToggleRuleJson?.(rule.id)}
+                >
+                  <FileJson size={12} />
+                  {expandedRuleId === rule.id ? "收起这条规则 JSON" : "查看这条规则 JSON"}
+                </button>
+                {expandedRuleId === rule.id ? (
+                  <JsonCodeBlock value={rule} className="mapping-form-json" />
+                ) : null}
               </div>
             </section>
           </div>

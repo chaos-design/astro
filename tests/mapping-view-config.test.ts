@@ -280,7 +280,8 @@ test("the view renders the view model instead of scattered raw payload fields", 
   assert.match(view, /viewModel\.rows\.map/);
   assert.match(view, /viewModel\.layers\.map/);
   assert.match(view, /viewModel\.captureRows\.map/);
-  assert.match(view, /viewModel\.sourceNote/);
+  // The redundant footer note is gone; the same facts live in the source cards.
+  assert.doesNotMatch(view, /viewModel\.sourceNote/);
   assert.doesNotMatch(view, /Object\.entries\(layer\.source\)/);
   assert.doesNotMatch(view, /规范事件 \/ 说明/);
   assert.doesNotMatch(view, />规则表</);

@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(path.resolve(process.cwd(), "src/app.tsx"), "utf8");
+const styles = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf8");
+
+test("agent picker and view switch sit in the header after the trace menu", () => {
+  const controls = app.indexOf('className="studio-header__controls"');
+  const menu = app.indexOf('label="追踪操作"');
+  const picker = app.indexOf("<AgentSelect", controls);
+  const switchAt = app.indexOf('className="canvas-view-switch"', controls);
+  const actions = app.indexOf('className="studio-header__actions"', controls);
+  assert.ok(controls > menu, "controls follow the trace menu");
+  assert.ok(picker > controls && picker < switchAt, "picker leads the switch");
+  assert.ok(switchAt < actions, "both stay in the header, before the actions");
+  assert.match(app, /<div className="studio-header__controls">[\s\S]*<AgentSelect[\s\S]*canvas-view-switch[\s\S]*<\/div>/);
+  assert.match(styles, /\.studio-header__controls \{[\s\S]*?grid-area: controls/);
+});
+
+test("stream facts live under the canvas title, not in the header banner", () => {
+  const summary = app.indexOf('className="toolbar-summary');
+  const stream = app.indexOf('className="toolbar-summary__stream"', summary);
+  assert.ok(stream > summary, "stream line is inside the canvas summary");
+  assert.doesNotMatch(app, /className="observer-banner"/);
+  assert.doesNotMatch(styles, /\.observer-banner/);
+  assert.match(styles, /\.toolbar-summary__stream \{[\s\S]*?font-family: var\(--font-mono\)/);
+});
+
+test("the guide button is part of the header's right icon group", () => {
+  const group = app.indexOf('className="header-icon-group"');
+  const guide = app.indexOf('label="原子与连线指南"', group);
+  const settings = app.indexOf("<SettingsDialog", group);
+  assert.ok(group >= 0 && guide > group && guide < settings, "guide leads the icon group");
+  assert.equal(app.indexOf('label="原子与连线指南"'), guide);
+});
