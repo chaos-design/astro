@@ -236,8 +236,8 @@
     读取——Pi 写在 payload 的 `subagentSessionId` / `subagentHandle` /
     `subagentAgent`、信封上的同名拼写与 `parentId` 共用一处判定，
     `buildAgentView` 的回复分组也复用它，主 Agent 步骤不带标记；
-    当前消息的执行时间显示在 AGENT VIEW 标签
-    之后：读根级 display state（与 RUN HISTORY 行同源，Prompt 起算、
+    当前消息的执行时间显示在 Agent 转录头部：
+    读根级 display state（与 RUN HISTORY 行同源，Prompt 起算、
     超时封顶），消息执行中由根级 1s `now` tick 推进、结束停在记录的
     总时长。该头部计时的是**这一条**消息，故用唯一的父消息格式器
     `formatExecutionClock`（`src/lib/duration-label.ts`，固定 `H/M/s` 各补零到两位、

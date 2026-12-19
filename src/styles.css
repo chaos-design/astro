@@ -12408,11 +12408,6 @@ pre,
   letter-spacing: 0.08em;
 }
 
-.agent-transcript__view-label {
-  margin-left: 2px;
-  color: var(--muted);
-}
-
 /* A live AskUserQuestion is the one card that must stay reachable while the
    reader scrolls through collapsed history. The header never scrolls, so the
    chip carries the question text (not just a count) and one click lands on
@@ -14731,7 +14726,19 @@ pre,
 
 .studio-header__controls .platform-select {
   height: 28px;
+  border-color: transparent;
   border-radius: 6px;
+}
+
+/* The picker is a <select> styled as a console button: its default hover is a
+ * border lightening, not the shared icon-button effect, so it gets the same
+ * violet edge + raised surface as the trace menu and the right-hand group. */
+.studio-header__controls .platform-select:hover,
+.studio-header__controls .platform-select:focus-visible,
+.studio-header__controls .platform-select[data-state="open"] {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
 }
 
 .studio-header__controls .canvas-view-switch {
@@ -14815,32 +14822,6 @@ pre,
   color: var(--text-strong, var(--text));
 }
 
-/* The guide trigger is the first item in the right-hand icon group. It must
- * read exactly like settings / theme / repository: borderless, raised, muted,
- * with the same violet hover. Only the open state adds a violet edge. */
-.header-guide-trigger {
-  border-color: transparent;
-  border-radius: 6px;
-  color: var(--muted-soft);
-  background: var(--panel-raised);
-}
-
-.header-guide-trigger:hover {
-  border-color: var(--violet);
-  color: var(--text);
-  background: var(--panel-hover);
-}
-
-.header-guide-trigger.is-active {
-  border-color: var(--violet);
-  color: var(--text);
-  background: var(--panel-hover);
-}
-
-.header-guide-trigger:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--selection-border) 70%, transparent);
-  outline-offset: 1px;
-}
 
 /* Two lines, one hierarchy: eyebrow + title lead in muted / strong text, the
  * stream line below carries the agent facts in teal. */

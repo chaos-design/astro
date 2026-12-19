@@ -1927,7 +1927,6 @@ function AgentTranscriptView({
   return (
     <div className="agent-transcript">
       <div className="agent-transcript__head">
-        <span className="agent-transcript__view-label">AGENT VIEW</span>
         {runDurationMs !== null ? (
           <RunClockChip
             durationMs={runDurationMs}

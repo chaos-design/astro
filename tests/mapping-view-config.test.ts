@@ -108,7 +108,7 @@ test("console mapping entry opens the standalone page instead of the cramped can
   const app = readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
   // The toolbar entry must navigate to the dedicated page, not set the
   // fourth canvas view (which squeezed the editor into a side column).
-  assert.match(app, /label="原子化规则（新页面打开）"/);
+  assert.match(app, /label="原子化规则"/);
   assert.match(
     app,
     /window\.open\("\.\/mapping\/", "_blank", "noopener"\)/,

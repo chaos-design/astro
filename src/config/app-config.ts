@@ -384,7 +384,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.0.11-7cb3a1e";
+export const appVersion = "0.0.11-9a48a01";
 
 /**
  * Timing values shared by live UI effects.

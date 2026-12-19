@@ -8312,8 +8312,7 @@ export default function App() {
               <ListTree />
             </IconAction>
             <IconAction
-              label="原子化规则（新页面打开）"
-              title="在新页面打开原子化规则配置"
+              label="原子化规则"
               onClick={() => {
                 window.open("./mapping/", "_blank", "noopener");
               }}

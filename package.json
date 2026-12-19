@@ -1,6 +1,6 @@
 {
   "name": "astro",
-  "version": "0.0.11-7cb3a1e",
+  "version": "0.0.11-9a48a01",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.21.0",

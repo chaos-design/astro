@@ -336,7 +336,7 @@
     reuses it for reply grouping, so envelope-written test fixtures and
     payload-written real captures cannot drift. A main-Agent step stays unmarked.
     The displayed message's execution
-    time sits after the AGENT VIEW label: it reads the root display state
+    time sits in the Agent transcript header: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,
     timeout-capped), advances on the root's secondly `now` tick while the
     message executes, and settles on the recorded total once it ends. The
