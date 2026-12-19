@@ -8,6 +8,7 @@ const read = (path: string) =>
 const app = read("app.tsx");
 const repoLink = read("components/repo-link.tsx");
 const settingsDialog = read("components/settings-dialog.tsx");
+const themeSwitcher = read("components/theme-switcher.tsx");
 const jsonViewer = read("components/json-viewer.tsx");
 
 /**
@@ -29,10 +30,12 @@ test("the settings trigger and the theme switcher keep only aria-labels", () => 
   assert.doesNotMatch(settingsDialog, /Tooltip/);
   assert.match(settingsDialog, /aria-label="打开设置"/);
 
-  // The theme switcher lives in app.tsx; its hover card text must be gone
-  // while the aria-label keeps naming the current theme.
-  assert.doesNotMatch(app, /<TooltipContent side="bottom">切换主题<\/TooltipContent>/);
-  assert.match(app, /aria-label=\{`颜色主题：\$\{activeTheme\.label\}`\}/);
+  // The theme switcher is shared by the console and the standalone mapping
+  // page; its hover card text must be gone while the aria-label keeps naming
+  // the current theme.
+  assert.doesNotMatch(themeSwitcher, /Tooltip/);
+  assert.match(app, /import \{ ThemeSwitcher \} from "\.\/components\/theme-switcher"/);
+  assert.match(themeSwitcher, /aria-label=\{`颜色主题：\$\{activeTheme\.label\}`\}/);
 });
 
 test("the JSON copy button relies on its own glyph and check state", () => {

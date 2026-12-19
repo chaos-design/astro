@@ -48,7 +48,28 @@ test("options and the pinned submit bar belong to the preview only", () => {
   assert.match(surface, /disabled=\{disabled \|\| !submittable\}/);
   assert.match(surface, /onClick=\{answer\.onCancel\}/);
   assert.match(surface, /onClick=\{\(\) => answer\.onSend\(answers\)\}/);
-  assert.match(surface, /\{live && answer \? \(/);
+  assert.match(surface, /\{live && answer && !compact \? \(/);
+});
+
+/**
+ * The Agent-record placement folds the wait cue, the first answer box, the
+ * Preview/Code switch and submit into ONE toolbar row. Code stays read-only,
+ * and a pending submit shows a spinner instead of a second "发送中" band.
+ */
+test("compact placement is a single row; only Preview submits", () => {
+  assert.match(surface, /compact = false/);
+  assert.match(surface, /prompt-input__toolbar--compact/);
+  assert.match(surface, /question-inline__hint/);
+  assert.match(surface, /question-inline__input/);
+  assert.match(surface, /question-inline__submit/);
+  // The inline input / submit / hint are gated to preview + live only.
+  const inlineBlocks = surface.match(/compact && viewMode === "preview"/g) ?? [];
+  assert.ok(inlineBlocks.length >= 3, "hint, input and submit must all be preview-only");
+  // Pending shows a spinner on both the head chip and the inline submit.
+  assert.match(surface, /answer\.pending \? "提交中"/);
+  assert.match(surface, /className=\{answer\.pending \? "animate-spin"/);
+  assert.match(styles, /\.prompt-input__toolbar--compact \{[\s\S]*?justify-content: flex-start/);
+  assert.match(styles, /\.agent-transcript__question-chip\.is-pending \{/);
 });
 
 test("a closed question keeps the same chips without controls", () => {

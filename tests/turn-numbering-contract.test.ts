@@ -23,7 +23,9 @@ test("turn separators are keyed by position, never by their number", () => {
 test("the LOG derives its separators from the run it renders", () => {
   // `platformId` only selects the atom TYPE lookup table; the turn index is
   // still built inside buildLogEntries from the very events the LOG renders.
-  assert.match(app, /buildLogEntries\(events, platformId\)/);
+  // The third argument is only the display-window count (for pair badges),
+  // not a turn map; separators still come from `events` inside the builder.
+  assert.match(app, /buildLogEntries\(events, platformId, visibleEventCount\)/);
   assert.doesNotMatch(
     app,
     /buildLogEntries\([^)]*turnByEventId/,

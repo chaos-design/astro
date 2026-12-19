@@ -20,6 +20,7 @@ import {
   FileInput,
   Focus,
   Folder,
+  Grid2X2,
   History,
   ListTree,
   LocateFixed,
@@ -83,7 +84,9 @@ import { PayloadSurface, preparePreview } from "./components/payload-surface";
 import { MarkdownView } from "./components/markdown-view";
 import { MessageStepper } from "./components/message-stepper";
 import { RepositoryLink } from "./components/repo-link";
+import { ThemeSwitcher } from "./components/theme-switcher";
 import { RuntimeCanvas } from "./components/runtime-canvas";
+import { MappingRulesView } from "./components/mapping-rules-view";
 import { SettingsDialog } from "./components/settings-dialog";
 import { PlatformIcon } from "@/components/platform-icon";
 import { Badge } from "@/components/ui/badge";
@@ -148,7 +151,6 @@ import {
   appLayout,
   appTimings,
   appVersion,
-  defaultThemeOption,
   getHistoryRangeHours,
   getHistoryRangeOption,
   getMaxSyncHours,
@@ -169,7 +171,6 @@ import {
   isDemoGateOpen,
   shouldShowDemo,
   storageKeys,
-  themeOptions,
   trajectoryLanes,
   type ActiveView,
   type ChimeStyleId,
@@ -185,6 +186,7 @@ import {
   atomPlatformOptions,
   getAtomIdForEvent,
   getAtomPlatformConfig,
+  setEffectiveEventAtomMap,
 } from "./config/atom-platforms";
 import {
   buildSessionPromptRuns,
@@ -192,6 +194,7 @@ import {
   buildHarnessFlow,
   buildPairDurations,
   buildPairLinks,
+  isPairLinkInWindow,
   createSessionProjection,
   eventMeta,
   formatDuration,
@@ -632,7 +635,11 @@ function getShortId(id: unknown) {
     : value;
 }
 
-function buildLogEntries(events: TraceEvent[], platformId: string) {
+function buildLogEntries(
+  events: TraceEvent[],
+  platformId: string,
+  visibleEventCount: number = events.length,
+) {
   const turnByEventId = buildTraceTurnIndex(events);
   // The paired duration map is the single place a LOG row learns how long a
   // closed pair took; unpaired events get `null` and show no badge.
@@ -642,16 +649,25 @@ function buildLogEntries(events: TraceEvent[], platformId: string) {
   // names the LOG separator above the row and `#<row>` names the partner's
   // LOG row — both come from the same indices this row is printed with.
   const pairLinks = buildPairLinks(events, turnByEventId);
-  return events.map((event, index) => ({
-    event,
-    index,
-    // The TYPE badge reads the primary atom's key/kind, the same atom data
-    // the trajectory badge and hover card use — never the event name.
-    atomType: eventAtomType(event, platformId),
-    pairDuration: pairDurations.get(event.id) ?? null,
-    pairLink: pairLinks.get(event.id) ?? null,
-    turn: turnByEventId.get(event.id) ?? 1,
-  }));
+  return events.map((event, index) => {
+    // Issue: a replay/delivery window can end before the result of a pair has
+    // been revealed. The pair artifacts are computed from the full event list,
+    // so without this gate a START row would pre-spend the future partner's row
+    // number and duration before that node exists on screen. Withhold BOTH
+    // badges until the partner is inside the displayed window.
+    const link = pairLinks.get(event.id) ?? null;
+    const inWindow = isPairLinkInWindow(link, visibleEventCount);
+    return {
+      event,
+      index,
+      // The TYPE badge reads the primary atom's key/kind, the same atom data
+      // the trajectory badge and hover card use — never the event name.
+      atomType: eventAtomType(event, platformId),
+      pairDuration: inWindow ? (pairDurations.get(event.id) ?? null) : null,
+      pairLink: inWindow ? link : null,
+      turn: turnByEventId.get(event.id) ?? 1,
+    };
+  });
 }
 
 /**
@@ -904,44 +920,6 @@ function PanelToggle({
     >
       {pointsLeft ? <ChevronLeft /> : <ChevronRight />}
     </IconAction>
-  );
-}
-
-function ThemeSwitcher({
-  theme,
-  onChange,
-}: {
-  theme: Theme;
-  onChange: (theme: Theme) => void;
-}) {
-  const activeTheme =
-    themeOptions.find((option) => option.id === theme) || defaultThemeOption;
-  const ActiveIcon = activeTheme.icon;
-
-  return (
-    // Sun/moon glyph plus a menu: no hover card. The `aria-label` still names
-    // the current theme, which is the only part the icon cannot show.
-    <Select value={theme} onValueChange={(value) => onChange(value as Theme)}>
-      <SelectTrigger
-        size="sm"
-        className="theme-select"
-        aria-label={`颜色主题：${activeTheme.label}`}
-      >
-        <SelectValue>
-          <ActiveIcon />
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent position="popper" align="end">
-        <SelectGroup>
-          {themeOptions.map(({ id, label, icon: Icon }) => (
-            <SelectItem key={id} value={id}>
-              <Icon />
-              {label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
   );
 }
 
@@ -3060,6 +3038,7 @@ const AtomicLogRow = memo(function AtomicLogRow({
 const AtomicLog = memo(function AtomicLog({
   events,
   platformId,
+  visibleEventCount,
   runningEventId,
   selectedEventId,
   locateRequest,
@@ -3072,6 +3051,7 @@ const AtomicLog = memo(function AtomicLog({
 }: {
   events: TraceEvent[];
   platformId: string;
+  visibleEventCount: number;
   runningEventId: string;
   selectedEventId: string;
   locateRequest: number;
@@ -3133,8 +3113,8 @@ const AtomicLog = memo(function AtomicLog({
   // re-runs the (cached-haystack) filter, so a keystroke never pays for
   // rebuilding every turn separator.
   const entries = useMemo(
-    () => buildLogEntries(events, platformId),
-    [events, platformId],
+    () => buildLogEntries(events, platformId, visibleEventCount),
+    [events, platformId, visibleEventCount],
   );
   const visibleEntries = useMemo(() => {
     const needle = deferredQuery.trim().toLowerCase();
@@ -5268,12 +5248,27 @@ export default function App() {
       storageKeys.activeView,
       appDefaults.activeView,
     );
-    return isActiveView(stored) ? stored : appDefaults.activeView;
+    // The mapping rules editor now lives on its own page (`/mapping/`).
+    // A stale stored `mapping` would reopen this console into a cramped
+    // side-column view the reader cannot use, so fall back to the default.
+    if (!isActiveView(stored) || stored === "mapping") {
+      return appDefaults.activeView;
+    }
+    return stored;
   });
   // AGENT RECORD reads like a page, not a canvas: the EVENTS column and the
   // playback bar are graph-view chrome, and keeping them would squeeze a tool
   // result into 700px. Both step aside while this view is on screen.
   const payloadView = activeView === "payload";
+  // Atomic mapping rules are a global page: they take over the workspace like
+  // the payload view, but do not depend on an open session.
+  const mappingView = activeView === "mapping";
+  const mappingNotice = useCallback(
+    (message: string, tone: "info" | "error" = "info") => {
+      pushNotice(tone, "原子化规则", message);
+    },
+    [pushNotice],
+  );
   // The trajectory view builds its turn model from every event and atom. That
   // is real work for a long run, so the view is mounted on first use instead
   // of on every session selection while the topology is what is on screen.
@@ -7376,7 +7371,7 @@ export default function App() {
         return event ? matchesEventQuery(event, needle) : false;
       },
       atoms: buildPayloadAtoms(
-        buildLogEntries(activeEvents, platformId),
+        buildLogEntries(activeEvents, platformId, displayedEvents.length),
         platformId,
         formatDate,
         formatClock,
@@ -7396,6 +7391,7 @@ export default function App() {
     inspectedQuestionEvent,
     executingLive,
     pendingEvent,
+    displayedEvents.length,
   ]);
 
   useEffect(() => {
@@ -8229,6 +8225,103 @@ export default function App() {
             ) : null}
           </div>
         </div>
+        <div className="studio-header__controls">
+          {/* The picker shows the agent name and a chevron, so "切换智能体平台"
+              was a hover card that only restated the control. */}
+          <div>
+            <AgentSelect
+              liveAgents={liveAgentIds}
+              value={agentId}
+              onChange={(nextAgent) => {
+                // Switching agents re-filters run history and re-projects
+                // the whole flow for large sessions; keep the picker
+                // responsive by treating the derived work as a transition.
+                startTransition(() => {
+                  setAgentId(nextAgent);
+                  // Another agent starts at the configured default range:
+                  // keeping a window the previous agent needed would
+                  // silently load a different amount of history.
+                  setRunHistoryHours(historyRangeHours);
+                  if (nextAgent !== OTHERS_AGENT_ID) {
+                    setPlatformId(nextAgent);
+                  }
+                  // The open run belongs to the scope just left, so the
+                  // selection is dropped. If the new agent has a message
+                  // executing right now, land on it instead of the newest
+                  // finished run: a resumed run may have started days ago
+                  // and would otherwise be missed, leaving the footer
+                  // Live button dark while the agent is in fact running.
+                  const scoped = filterSessionsByAgent(
+                    sessions,
+                    nextAgent,
+                    configuredSources,
+                  );
+                  const scopedLiveKeys = scopeLiveRunIndex(
+                    sessions,
+                    machineLiveKeys,
+                    scoped,
+                  ).keys;
+                  const fallback = selectScopeFallbackRun(
+                    selectVisibleRunHistory(
+                      scoped,
+                      Date.now(),
+                      runHistoryHours,
+                      scopedLiveKeys,
+                    ),
+                    scopedLiveKeys,
+                    (session) =>
+                      promptRunsBySession.get(session.key)?.at(-1)?.start ??
+                      session.start,
+                  );
+                  setActiveSessionKey(fallback?.key || "");
+                  setActivePromptRunKey("");
+                  setSelectedEventId("");
+                  setSelectedAtomId(undefined);
+                  setReplayMode(false);
+                  setPlaying(false);
+                });
+              }}
+            />
+          </div>
+          <div className="canvas-view-switch" role="group" aria-label="画布视图">
+            <IconAction
+              label="Agent 记录视图"
+              className={activeView === "payload" ? "is-active" : ""}
+              aria-pressed={activeView === "payload"}
+              onClick={() => setActiveView("payload")}
+            >
+              <Braces />
+            </IconAction>
+            <IconAction
+              label="拓扑视图"
+              className={activeView === "topology" ? "is-active" : ""}
+              aria-pressed={activeView === "topology"}
+              onClick={() => setActiveView("topology")}
+            >
+              <Network />
+            </IconAction>
+            <IconAction
+              label="轨迹视图"
+              className={activeView === "trajectory" ? "is-active" : ""}
+              aria-pressed={activeView === "trajectory"}
+              onClick={() => {
+                setActiveView("trajectory");
+                setTrajectoryMounted(true);
+              }}
+            >
+              <ListTree />
+            </IconAction>
+            <IconAction
+              label="原子化规则（新页面打开）"
+              title="在新页面打开原子化规则配置"
+              onClick={() => {
+                window.open("./mapping/", "_blank", "noopener");
+              }}
+            >
+              <Grid2X2 />
+            </IconAction>
+          </div>
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -8239,19 +8332,6 @@ export default function App() {
             event.target.value = "";
           }}
         />
-        <div className="observer-banner">
-          <Radio />
-          <div>
-            <span className="eyebrow">ASTRO EVENT STREAM</span>
-            <strong>
-              {activeSession
-                ? `Agent · ${activeSession.source} · ${activeEvents.length} events`
-                : !eventsLoaded && !isDemo
-                  ? "正在载入捕获事件…"
-                  : "No captured events"}
-            </strong>
-          </div>
-        </div>
         <div
           className="studio-header__actions"
           id={headerNavMenuId}
@@ -8358,6 +8438,13 @@ export default function App() {
               repository link closes the row — it is the only control that
               leaves the console, so it owns the far right edge. */}
           <div className="header-icon-group">
+            <IconAction
+              label="原子与连线指南"
+              className={cn("header-guide-trigger", guideOpen && "is-active")}
+              onClick={() => setGuideOpen(true)}
+            >
+              <CircleHelp />
+            </IconAction>
             <SettingsDialog
               activeView={activeView}
               chimeStyle={chimeStyle}
@@ -8439,6 +8526,7 @@ export default function App() {
           !historyOpen && "is-left-collapsed",
           !consoleOpen && "is-right-collapsed",
           payloadView && "is-payload-view",
+          mappingView && "is-mapping-view",
         )}
         onTransitionEnd={(event) => {
           if (event.propertyName === "grid-template-columns") {
@@ -8484,17 +8572,28 @@ export default function App() {
           className={cn(
             "canvas-column relative grid min-h-0 min-w-0 grid-rows-[48px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
+            mappingView && "is-mapping-view",
           )}
         >
           <div className="canvas-toolbar flex min-w-0 items-center gap-2 border-b border-[var(--line)] px-2.5">
             <div className="toolbar-summary flex min-w-0 flex-1 flex-col">
-              <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
-              <strong>
-                {selectedAtom?.label ||
-                  (activeView === "payload"
-                    ? "逐条事件的 Agent 记录"
-                    : "Live execution")}
-              </strong>
+              <div className="toolbar-summary__title">
+                <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
+                <strong>
+                  {selectedAtom?.label ||
+                    (activeView === "payload"
+                      ? "逐条事件的 Agent 记录"
+                      : "Live execution")}
+                </strong>
+              </div>
+              <span className="toolbar-summary__stream">
+                <Radio size={11} aria-hidden="true" />
+                {activeSession
+                  ? `Agent · ${activeSession.source} · ${activeEvents.length} events`
+                  : !eventsLoaded && !isDemo
+                    ? "正在载入捕获事件…"
+                    : "No captured events"}
+              </span>
             </div>
             {/* The producing agent and the Agent / Preview / Code reading live
                 in this top toolbar, not in a second header inside the record.
@@ -8546,99 +8645,6 @@ export default function App() {
               </div>
             ) : null}
             <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
-              {/* The picker shows the agent name and a chevron, so "切换智能体平台"
-                  was a hover card that only restated the control. */}
-              <div>
-                <AgentSelect
-                  liveAgents={liveAgentIds}
-                  value={agentId}
-                  onChange={(nextAgent) => {
-                    // Switching agents re-filters run history and re-projects
-                    // the whole flow for large sessions; keep the picker
-                    // responsive by treating the derived work as a transition.
-                    startTransition(() => {
-                      setAgentId(nextAgent);
-                      // Another agent starts at the configured default range:
-                      // keeping a window the previous agent needed would
-                      // silently load a different amount of history.
-                      setRunHistoryHours(historyRangeHours);
-                      if (nextAgent !== OTHERS_AGENT_ID) {
-                        setPlatformId(nextAgent);
-                      }
-                      // The open run belongs to the scope just left, so the
-                      // selection is dropped. If the new agent has a message
-                      // executing right now, land on it instead of the newest
-                      // finished run: a resumed run may have started days ago
-                      // and would otherwise be missed, leaving the footer
-                      // Live button dark while the agent is in fact running.
-                      const scoped = filterSessionsByAgent(
-                        sessions,
-                        nextAgent,
-                        configuredSources,
-                      );
-                      const scopedLiveKeys = scopeLiveRunIndex(
-                        sessions,
-                        machineLiveKeys,
-                        scoped,
-                      ).keys;
-                      const fallback = selectScopeFallbackRun(
-                        selectVisibleRunHistory(
-                          scoped,
-                          Date.now(),
-                          runHistoryHours,
-                          scopedLiveKeys,
-                        ),
-                        scopedLiveKeys,
-                        (session) =>
-                          promptRunsBySession.get(session.key)?.at(-1)?.start ??
-                          session.start,
-                      );
-                      setActiveSessionKey(fallback?.key || "");
-                      setActivePromptRunKey("");
-                      setSelectedEventId("");
-                      setSelectedAtomId(undefined);
-                      setReplayMode(false);
-                      setPlaying(false);
-                    });
-                  }}
-                />
-              </div>
-              <div className="canvas-view-switch" role="group" aria-label="画布视图">
-                <IconAction
-                  label="Agent 记录视图"
-                  className={activeView === "payload" ? "is-active" : ""}
-                  aria-pressed={activeView === "payload"}
-                  onClick={() => setActiveView("payload")}
-                >
-                  <Braces />
-                </IconAction>
-                <IconAction
-                  label="拓扑视图"
-                  className={activeView === "topology" ? "is-active" : ""}
-                  aria-pressed={activeView === "topology"}
-                  onClick={() => setActiveView("topology")}
-                >
-                  <Network />
-                </IconAction>
-                <IconAction
-                  label="轨迹视图"
-                  className={activeView === "trajectory" ? "is-active" : ""}
-                  aria-pressed={activeView === "trajectory"}
-                  onClick={() => {
-                    setActiveView("trajectory");
-                    setTrajectoryMounted(true);
-                  }}
-                >
-                  <ListTree />
-                </IconAction>
-              </div>
-              <IconAction
-                label="原子与连线指南"
-                aria-pressed={guideOpen}
-                onClick={() => setGuideOpen(true)}
-              >
-                <CircleHelp />
-              </IconAction>
               {activeView === "topology" ? (
                 <IconAction
                   label={deepView ? "仅显示运行时原子" : "显示全部原子"}
@@ -8768,9 +8774,30 @@ export default function App() {
                 />
               ) : null}
             </div>
+            <div
+              aria-hidden={activeView !== "mapping"}
+              className={cn(
+                "runtime-view-layer pointer-events-none invisible absolute inset-0 min-h-0 min-w-0",
+                activeView === "mapping" &&
+                  "is-active pointer-events-auto visible",
+              )}
+            >
+              {mappingView ? (
+                <MappingRulesView
+                  apiBase={apiBase}
+                  joinApi={joinApi}
+                  sources={agentOptions.map((option) => ({
+                    id: option.id,
+                    label: option.label,
+                  }))}
+                  onNotice={mappingNotice}
+                  onEffectiveMapChange={setEffectiveEventAtomMap}
+                />
+              ) : null}
+            </div>
           </div>
 
-          {!payloadView ? (
+          {!payloadView && !mappingView ? (
             <ReplayFooter
               events={activeEvents}
             cursor={replayCursor}
@@ -8800,6 +8827,7 @@ export default function App() {
               <AtomicLog
                 events={activeEvents}
                 platformId={platformId}
+                visibleEventCount={displayedEvents.length}
                 runningEventId={
                   executingLive && pendingEvent ? pendingEvent.id : ""
                 }

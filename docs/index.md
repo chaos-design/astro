@@ -16,6 +16,7 @@ This directory separates task-oriented guides from protocol, architecture, and o
 | --- | --- | --- |
 | [使用手册](user-manual-zh.md) | 控制台使用者 | 安装、Prompt 子运行层级、拓扑、轨迹、回放、放大层 Agent/Preview/Code 三视图（步骤时长与异常原因悬停）、实时超时、默认时间范围与 Live 筛选、历史消息自动清理、页面帧率面板、导入导出和常见问题。 |
 | [事件协议参考](event-protocol-zh.md) | 集成开发者 | Schema v2、17 类事件、状态优先级、关联、顺序、幂等、HTTP 与 SSE 契约。 |
+| [原子化映射规则](mapping-rules-zh.md) | 集成开发者与控制台使用者 | 第四画布视图：v1 规则文档、三层内置/本地/远程来源、封闭谓词词表、解析优先级、`config.yaml` 与环境变量、远程加载安全、四个服务路由及「规则不改运行状态」不变式。 |
 | [数据定义参考](data-definitions-zh.md) | 集成与维护者 | 事件字段与派生数据的完整定义。 |
 | [架构说明](architecture-zh.md) | 维护者 | 采集与三类 Hook 通道、采集版本漂移、Repository、派生状态、共享时钟、投影、布局、已知架构问题和容量边界。 |
 | [运维与故障处理](operations-zh.md) | 本地运维与发布人员 | 权限、目录、超时配置、升级、备份、恢复、连续问答验收与故障矩阵。 |
@@ -33,6 +34,7 @@ This directory separates task-oriented guides from protocol, architecture, and o
 | --- | --- | --- |
 | [User Manual](user-manual-en.md) | Console users | Installation, prompt-run hierarchy, topology, trajectory, replay, the overlay's Agent/Preview/Code views (step durations and anomaly reasons on hover), live timeout, default range and Live filter, history retention, the page-FPS panel, import/export, troubleshooting. |
 | [Event Protocol Reference](event-protocol-en.md) | Integration developers | Schema v2, 17 event types, status precedence, correlation, ordering, idempotency, HTTP and SSE contracts. |
+| [Atomic Mapping Rules](mapping-rules-en.md) | Integrators and console users | Fourth canvas view: v1 rule document, builtin/local/remote layers, closed predicate vocabulary, resolution precedence, config and env vars, remote-loading safety, four service routes, and the "rules never change run state" invariant. |
 | [Data Definitions Reference](data-definitions-en.md) | Integrators and maintainers | Complete field and derived-data definitions. |
 | [Architecture](architecture-en.md) | Maintainers | Capture and three host channels, version drift, repository, derived state, shared clock, projection, layout, known architecture issues, and capacity. |
 | [Operations and Troubleshooting](operations-en.md) | Local operators and release owners | Permissions, directories, timeout configuration, upgrade, backup, recovery, and acceptance tests. |

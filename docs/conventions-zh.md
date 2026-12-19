@@ -403,7 +403,10 @@
     给出开始→结果的时长，不成对的事件一律不计入；轮次的 `totalPairDuration` 按
     唯一 pair 求和（一个工具调用会投影成多个原子，两半也带同一跨度，不能按原子
     累加）；LOG 行、轨迹数据层（`pairDuration` / `totalPairDuration`）、Agent
-    步骤自身的 `durationMs` 与悬停区块卡片都从这一处取值；
+    步骤自身的 `durationMs` 与悬停区块卡片都从这一处取值；徽标不得预支未来
+    节点——`isPairLinkInWindow` 在另一半的 LOG 行号进入当前展示窗口
+    （`displayedEvents.length`）前同时扣住跨度与关联标记，`buildLogEntries`
+    的第三参就是该窗口计数；
   - 成对关联标记的身份同样只在 `src/lib/trace-model.ts`（`buildPairLinks`，
     复用同一份 `createFlowEntries` 配对）：两半互指对方 ID，标记文字是
     `T<轮次>·#<另一半的 LOG 行号>`（轮次取起始事件的 `buildTraceTurnIndex` 结果，
@@ -675,6 +678,9 @@
   必须写清主体：**控制台**是当前页面构建（`appVersion`），**服务**读 `/api/health`
   的 `build`；两者不一致给出提示，`build` 为 `unknown` 时显示「未上报」并说明原因
   （服务从源码目录或缺少清单的旧安装启动），而不是甩一个 `unknown` 让用户猜。
+- 发布版本格式为 `v0.0.x-<7 位 commit hash>`，例如 `v0.0.11-e85fac4`。清单里写
+  `0.0.11-e85fac4`，header 显示时补 `v`；纯 hash 会丢掉版本线，所以 semver 基线取自
+  `scripts/stamp-version.mjs` 的 `RELEASE_BASE`，发版打 tag 时同步递增。
 - 采集插件版本可观测：长驻采集器（opencode / pi）把各自 `package.json` 版本作为 `payload.captureVersion` 盖在事件上，服务按 source 汇总到 `/api/health.captureVersions`。漂移判定必须把「无版本」事件单独计桶——旧代码进程根本不写版本，只数带版本事件会永远看不到它仍在写入；`stale`＝两个带版本版本并存，或无版本事件不早于最新带版本事件，按事件时间而非墙上时钟推导。卡片显示 `v旧(未标记)` 桶，`stale` 时给出可一键复制的宿主相关重启指令（`captureRestartCommand`，opencode 为 `opencode service restart`，Pi 为会话提示），不假装浏览器能重启进程。单一来源就是适配器自己的清单，不在别处硬编码期望版本。
 - 每个图标按钮都保留 `aria-label`，但 **tooltip 是可选装饰**：只有图标本身说不清动作
   （收起/展开哪一侧面板的箭头、操作菜单、拓扑/轨迹切换）或者能补充状态与后果
@@ -808,7 +814,18 @@ ASTRO_HOME=/tmp/astro-check ASTRO_PORT=4401 node server/server.mjs
 - 至少覆盖三种数据：窗口内的已完成消息、窗口外的旧消息、正在执行的消息；再验证
   一次 `POST /api/events` 触发新 Prompt 后的自动定位。
 
-## 13. 常见错误
+## 13. 原子化映射规则
+
+规则引擎、内置事件→原子表、解析算法各只有一处定义：`shared/mapping-rules.cjs`（TS 门面 `shared/mapping-rules.ts` 只加类型）；`atom-platforms.ts` 的内置表来自引擎导出，禁止第二张手写表。第四画布视图 `mapping` 由 `activeViewOptions` 末项驱动，AGENT RECORD 首位不变。独立页 `/mapping/` 复用同一个 `MappingRulesView`；规则表、来源卡与空状态只读 `src/lib/mapping-view-model.ts` 的纯投影，不在视图里直出 `kind/path` 或另算优先级；使用指南是 header 里的 Radix dropdown，不占布局。
+
+- 规则只叠加画布原子落点：`getAtomIdForEvent` 的 `effectiveAtomMap` 是唯一点；异常分类、waiting、N LIVE、同步超时都不读规则。
+- 谓词词表封闭（`eq`/`in`/`exists`/`gt`），整份文档校验失败即拒绝，解析无时钟依赖。
+- L1 的单一写者是服务 `POST /api/mapping-rules`；L2 只服务侧拉取，allowlist + TLS + 512 KiB + 10 s，默认关闭。
+- 新增规则行为须补差分门禁：无规则文件时逐位等于 `defaultEventAtomMap`。
+
+完整契约见 [原子化映射规则](mapping-rules-zh.md)。
+
+## 14. 常见错误
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |

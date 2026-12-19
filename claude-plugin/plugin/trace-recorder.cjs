@@ -459,8 +459,16 @@ function createTraceEvent(payload, optionsOrCapturedAt = {}, legacyCapturedAt, e
       payload.source_version ||
       payload.payload?.cli_version ||
       null,
+    // Recovered transcript / rollout steps can carry the cwd of the directory
+    // the agent happened to be in when that step was written. Without a
+    // host-supplied workspaceId they derive a second workspaceId for the same
+    // sessionId, which splits one RUN HISTORY row into several. The host hook
+    // event owns the session's identity; recovered steps inherit it.
     workspaceId:
-      payload.workspaceId || payload.workspace_id || createWorkspaceId(cwd),
+      options.workspaceId ||
+      payload.workspaceId ||
+      payload.workspace_id ||
+      createWorkspaceId(cwd),
     sessionId,
     turnId:
       payload.turnId ||
@@ -1200,6 +1208,12 @@ async function run() {
     if (recovered.length > 0) {
       appendTraceEvents(recovered, runtimeConfig.environment, {
         source: options.source,
+        cwd: options.cwd || payload.cwd || payload.payload?.cwd || null,
+        workspaceId:
+          payload.workspaceId ||
+          payload.workspace_id ||
+          options.workspaceId ||
+          undefined,
       });
     }
     const event = appendTraceEvent(payload, runtimeConfig.environment, options);

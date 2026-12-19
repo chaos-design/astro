@@ -280,7 +280,7 @@ test("a live question stays visible in the Agent header while history is scrolle
   // abandoning the reader's place.
   assert.match(agentTranscript, /const questionIsLive = Boolean\(/);
   assert.match(agentTranscript, /questionIsLive \? \(/);
-  assert.match(agentTranscript, /className="agent-transcript__question-chip"/);
+  assert.match(agentTranscript, /"agent-transcript__question-chip"/);
   assert.match(agentTranscript, /agent-transcript__question-chip-text/);
   assert.match(agentTranscript, /userQuestionSummary\(step\.payload\)/);
   assert.match(agentTranscript, /const locateQuestion = useCallback\(/);
@@ -425,7 +425,12 @@ test("the payload view resolves every row from the one document", () => {
 test("the overlay rail is the run's message chain built from the LOG's own entries", () => {
   // The LOG entries come from the app's single projection; the row vocabulary
   // is folded onto the rail by the one `buildPayloadAtoms` in the document.
-  assert.match(app, /buildLogEntries\(activeEvents, platformId\)/);
+  // The rail passes the displayed window count so a START row never pre-spends
+  // the future partner's row number/duration before that node is on screen.
+  assert.match(
+    app,
+    /buildLogEntries\(activeEvents, platformId, displayedEvents\.length\)/,
+  );
   // One data standard with the LOG list: the same builder yields the row
   // number, turn, pair duration and pair link the LOG row prints.
   assert.match(railBinding, /sequence: formatLogSequence\(index \+ 1\)/);
@@ -571,8 +576,13 @@ test("AGENT RECORD answers a running question inline in the Agent sub-mode, floa
   assert.match(app, /questionActionable && activeInteraction && questionFloats/);
   assert.match(app, /questionBinding: payloadQuestionBinding/);
   assert.match(agentTranscript, /revealedQuestionRef/);
-  assert.match(agentTranscript, /agent-step__question-live/);
-  assert.match(agentTranscript, /<QuestionContent payload=\{step\.payload\} answer=\{answer\} \/>/);
+  // The wait cue now rides inside the compact surface's single toolbar row
+  // (question-inline__hint) instead of a standalone <p> stacked above it;
+  // the compact contract itself is asserted in question-content-contract.
+  assert.match(
+    agentTranscript,
+    /<QuestionContent answer=\{answer\} compact payload=\{step\.payload\} \/>/,
+  );
 });
 
 /**
