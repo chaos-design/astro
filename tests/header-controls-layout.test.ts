@@ -35,3 +35,22 @@ test("the guide button is part of the header's right icon group", () => {
   assert.ok(group >= 0 && guide > group && guide < settings, "guide leads the icon group");
   assert.equal(app.indexOf('label="原子与连线指南"'), guide);
 });
+
+test("header controls share one 28px shape and quiet active state", () => {
+  assert.match(styles, /\.studio-header__controls > \* \{[\s\S]*?height: 28px/);
+  assert.match(styles, /\.studio-header__controls \.canvas-view-switch > button\.is-active \{[\s\S]*?background: var\(--panel-hover\)/);
+  assert.match(styles, /\.studio-header__controls \.canvas-view-switch > button\.is-active::after \{[\s\S]*?background: var\(--violet\)/);
+});
+
+test("guide trigger matches the other header icon controls on hover", () => {
+  assert.match(app, /className=\{cn\("header-guide-trigger", guideOpen && "is-active"\)\}/);
+  assert.match(styles, /\.header-guide-trigger \{[\s\S]*?border-color: transparent/);
+  assert.match(styles, /\.header-guide-trigger:hover \{[\s\S]*?border-color: var\(--violet\)/);
+  assert.match(styles, /\.header-guide-trigger:focus-visible \{[\s\S]*?outline: 2px solid/);
+});
+
+test("canvas summary is two lines with title and stream hierarchy", () => {
+  assert.match(app, /className="toolbar-summary__title"/);
+  assert.match(styles, /\.toolbar-summary__title \{[\s\S]*?align-items: baseline/);
+  assert.match(styles, /\.toolbar-summary__title > strong \{[\s\S]*?color: var\(--text-strong/);
+});

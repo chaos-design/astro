@@ -1,6 +1,6 @@
 {
   "name": "astro-pi-plugin",
-  "version": "0.0.11-8816783",
+  "version": "0.0.11-05d8f31",
   "private": true,
   "type": "module",
   "main": "index.ts"

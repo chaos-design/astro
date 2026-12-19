@@ -8440,7 +8440,7 @@ export default function App() {
           <div className="header-icon-group">
             <IconAction
               label="原子与连线指南"
-              aria-pressed={guideOpen}
+              className={cn("header-guide-trigger", guideOpen && "is-active")}
               onClick={() => setGuideOpen(true)}
             >
               <CircleHelp />
@@ -8577,13 +8577,15 @@ export default function App() {
         >
           <div className="canvas-toolbar flex min-w-0 items-center gap-2 border-b border-[var(--line)] px-2.5">
             <div className="toolbar-summary flex min-w-0 flex-1 flex-col">
-              <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
-              <strong>
-                {selectedAtom?.label ||
-                  (activeView === "payload"
-                    ? "逐条事件的 Agent 记录"
-                    : "Live execution")}
-              </strong>
+              <div className="toolbar-summary__title">
+                <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
+                <strong>
+                  {selectedAtom?.label ||
+                    (activeView === "payload"
+                      ? "逐条事件的 Agent 记录"
+                      : "Live execution")}
+                </strong>
+              </div>
               <span className="toolbar-summary__stream">
                 <Radio size={11} aria-hidden="true" />
                 {activeSession

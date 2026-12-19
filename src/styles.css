@@ -14707,3 +14707,193 @@ pre,
   padding: 3px 7px;
   font-size: 0.68rem;
 }
+
+/* Header controls share one shape and size: the trace menu, agent picker and
+ * view switch are all 28px raised surfaces with quiet borders. The active view
+ * is a raised surface with a violet underline, never a neon glow — the same
+ * normalised active language used by the right-hand icon group. */
+.studio-header__controls > * {
+  height: 28px;
+}
+
+.studio-header__controls .menu-control > [data-variant="console"] {
+  border-color: var(--line-bright);
+  border-radius: 6px;
+  color: var(--muted-soft);
+  background: var(--panel-raised);
+}
+
+.studio-header__controls .menu-control > [data-variant="console"]:hover {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.studio-header__controls .platform-select {
+  height: 28px;
+  border-radius: 6px;
+}
+
+.studio-header__controls .canvas-view-switch {
+  height: 28px;
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.studio-header__controls .canvas-view-switch > button {
+  width: 22px;
+  height: 22px;
+}
+
+.studio-header__controls .canvas-view-switch > button.is-active {
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--panel-hover);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+  opacity: 1;
+}
+
+.studio-header__controls .canvas-view-switch > button.is-active::after {
+  right: 6px;
+  bottom: 1px;
+  left: 6px;
+  height: 2px;
+  background: var(--violet);
+  box-shadow: none;
+}
+
+/* The guide trigger is the first item in the right-hand icon group. It must
+ * read exactly like settings / theme / repository: borderless, raised, muted,
+ * with the same violet hover. Only the open state adds a violet edge. */
+.header-guide-trigger {
+  border-color: transparent;
+  border-radius: 6px;
+  color: var(--muted-soft);
+  background: var(--panel-raised);
+}
+
+.header-guide-trigger:hover {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.header-guide-trigger.is-active {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.header-guide-trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--selection-border) 70%, transparent);
+  outline-offset: 1px;
+}
+
+/* Two lines, one hierarchy: eyebrow + title lead in muted / strong text, the
+ * stream line below carries the agent facts in teal. */
+.toolbar-summary__title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.toolbar-summary__title > strong {
+  margin-top: 0;
+  color: var(--text-strong, var(--text));
+}
+
+/* Header controls share one shape and size: the trace menu, agent picker and
+ * view switch are all 28px raised surfaces with quiet borders. The active view
+ * is a raised surface with a violet underline, never a neon glow — the same
+ * normalised active language used by the right-hand icon group. */
+.studio-header__controls > * {
+  height: 28px;
+}
+
+.studio-header__controls .menu-control > [data-variant="console"] {
+  border-color: var(--line-bright);
+  border-radius: 6px;
+  color: var(--muted-soft);
+  background: var(--panel-raised);
+}
+
+.studio-header__controls .menu-control > [data-variant="console"]:hover {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.studio-header__controls .platform-select {
+  height: 28px;
+  border-radius: 6px;
+}
+
+.studio-header__controls .canvas-view-switch {
+  height: 28px;
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.studio-header__controls .canvas-view-switch > button {
+  width: 22px;
+  height: 22px;
+}
+
+.studio-header__controls .canvas-view-switch > button.is-active {
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--panel-hover);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+  opacity: 1;
+}
+
+.studio-header__controls .canvas-view-switch > button.is-active::after {
+  right: 6px;
+  bottom: 1px;
+  left: 6px;
+  height: 2px;
+  background: var(--violet);
+  box-shadow: none;
+}
+
+/* The guide trigger is the first item in the right-hand icon group. It must
+ * read exactly like settings / theme / repository: borderless, raised, muted,
+ * with the same violet hover. Only the open state adds a violet edge. */
+.header-guide-trigger {
+  border-color: transparent;
+  border-radius: 6px;
+  color: var(--muted-soft);
+  background: var(--panel-raised);
+}
+
+.header-guide-trigger:hover {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.header-guide-trigger.is-active {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.header-guide-trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--selection-border) 70%, transparent);
+  outline-offset: 1px;
+}
+
+/* Two lines, one hierarchy: eyebrow + title lead in muted / strong text, the
+ * stream line below carries the agent facts in teal. */
+.toolbar-summary__title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.toolbar-summary__title > strong {
+  margin-top: 0;
+  color: var(--text-strong, var(--text));
+}
