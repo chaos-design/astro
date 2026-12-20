@@ -1,4 +1,4 @@
-import { Circle, CircleDashed, CircleDot, SignalHigh, SignalLow, SignalMedium } from "lucide-react";
+import { Circle, CircleDot, Loader2, SignalHigh, SignalLow, SignalMedium } from "lucide-react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { memo, useState } from "react";
 
@@ -64,7 +64,7 @@ function RelatedItemList({ items }: { items: readonly string[] }) {
 /** Status glyph + tone: pending is empty, in-progress is partial, done is filled. */
 const TODO_STATUS_ICON = {
   pending: Circle,
-  in_progress: CircleDashed,
+  in_progress: Loader2,
   completed: CircleDot,
 } as const;
 
@@ -108,7 +108,13 @@ function TodoChecklist({ items }: { items: readonly TodoItem[] }) {
             )}
             key={`${index}-${item.content}`}
           >
-            <StatusIcon aria-hidden="true" className="todo-checklist__status" />
+            <StatusIcon
+              aria-hidden="true"
+              className={cn(
+                "todo-checklist__status",
+                item.status === "in_progress" && "is-loading",
+              )}
+            />
             <span className="todo-checklist__content">{item.content}</span>
             {PriorityIcon ? (
               <span

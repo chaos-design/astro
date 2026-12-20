@@ -6721,6 +6721,15 @@ export default function App() {
     activePromptRuns.find((run) => run.key === activePromptRunKey) ||
     activePromptRuns.at(-1);
   const latestPromptRun = activePromptRuns.at(-1);
+  // While Live is armed the canvas must land on the newest *running* message,
+  // not merely the newest message — a just-finished run is not a Live target.
+  // Reviews the same display state the RUN HISTORY capsule reads, so the two
+  // surfaces agree on what "running" means.
+  const latestRunningPromptRun = activePromptRuns.findLast((run) =>
+    isLiveRunStatus(
+      getRunDisplayState(run, now, appTimings.activeRunTimeoutMs).status,
+    ),
+  );
   const activeEvents =
     activePromptRun?.events ?? activeSession?.events ?? EMPTY_EVENTS;
   // The Agent view is a pure projection of the same events the AGENT RECORD
@@ -6823,10 +6832,20 @@ export default function App() {
     if (!activeSession || initialLocation !== null) {
       return;
     }
+    if (followingSessionLive && latestRunningPromptRun) {
+      // An armed Live follows the newest running message: when a new message
+      // arrives and starts executing, the canvas relocates onto its prompt.
+      // Re-arming a already-running message keeps the same target.
+      if (latestRunningPromptRun.key !== activePromptRunKey) {
+        setActivePromptRunKey(latestRunningPromptRun.key);
+      }
+      setSelectedEventId(latestRunningPromptRun.events.at(-1)?.id || "");
+      return;
+    }
     if (followingSessionLive && activePromptRun) {
-      // Live follows the message the reader is watching, never a newer one:
-      // a later message gaining a prompt is a manual switch. Stay on this
-      // run's key and advance only to its own newest event.
+      // No message is executing: Live keeps the last selected one in view,
+      // still advancing within that message. A newer, finished prompt is a
+      // manual switch and must not steal the selection.
       if (activePromptRun.key !== activePromptRunKey) {
         setActivePromptRunKey(activePromptRun.key);
       }
@@ -6854,6 +6873,7 @@ export default function App() {
     followingSessionLive,
     initialLocation,
     activePromptRun,
+    latestRunningPromptRun,
     selectedEventId,
   ]);
 
@@ -7959,7 +7979,8 @@ export default function App() {
       if (armed) {
         // Arming keeps the message on screen: a reader watching message2 must
         // stay on message2 even if message1 has since gained a newer prompt.
-        const followRun = activePromptRun || latestPromptRun;
+        const followRun =
+          latestRunningPromptRun || activePromptRun || latestPromptRun;
         if (followRun && followRun.key !== activePromptRunKey) {
           setActivePromptRunKey(followRun.key);
         }
@@ -7969,7 +7990,13 @@ export default function App() {
       }
       setSelectedAtomId(currentAtomId || null);
     },
-    [activePromptRun, activePromptRunKey, currentAtomId, latestPromptRun],
+    [
+      activePromptRun,
+      activePromptRunKey,
+      currentAtomId,
+      latestPromptRun,
+      latestRunningPromptRun,
+    ],
   );
 
   // Scrolling back to the tail is a fresh gesture, distinct from the explicit

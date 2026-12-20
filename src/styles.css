@@ -4058,6 +4058,12 @@ pre,
   white-space: nowrap;
 }
 
+/* The session code reads like the branch badge beside it: a brighter teal
+ * surface so the identifier is scannable instead of washed into the caption. */
+.run-history__copy > code {
+  color: color-mix(in srgb, var(--teal) 82%, var(--text));
+}
+
 .run-history__tags {
   display: flex;
   min-width: 0;
@@ -14755,6 +14761,7 @@ pre,
   border: 1px solid var(--violet);
   color: var(--text);
   background: var(--panel-hover);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet) 38%, transparent);
 }
 
 .studio-header__controls .canvas-view-switch {
@@ -14888,8 +14895,15 @@ pre,
 .todo-checklist__item.is-pending .todo-checklist__status {
   color: var(--muted-soft);
 }
-.todo-checklist__item.is-in_progress .todo-checklist__status {
+.todo-checklist__item.is-in_progress .todo-checklist__status.is-loading {
   color: var(--amber);
+  animation: todo-status-spin 1.1s linear infinite;
+}
+
+@keyframes todo-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .todo-checklist__item.is-completed .todo-checklist__status {
   color: var(--teal);
@@ -14905,6 +14919,11 @@ pre,
   color: var(--muted-soft);
   text-decoration: line-through;
   text-decoration-color: var(--muted-soft);
+}
+
+.todo-checklist__item.is-in_progress .todo-checklist__content {
+  color: var(--text-strong, var(--text));
+  font-weight: 600;
 }
 
 .todo-checklist__priority,

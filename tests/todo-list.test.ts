@@ -50,4 +50,16 @@ test("related-data renderer uses status and priority as separate channels", () =
   assert.match(relatedFields, /`is-\$\{item\.priority\}`/);
   assert.match(relatedFields, /todo-checklist__status/);
   assert.match(relatedFields, /todo-checklist__priority/);
+  // In-progress carries a loading spinner; completed keeps the strikethrough.
+  assert.match(relatedFields, /in_progress: Loader2/);
+  assert.match(relatedFields, /item\.status === "in_progress" && "is-loading"/);
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    styles,
+    /\.todo-checklist__item\.is-completed \.todo-checklist__content \{[\s\S]*?text-decoration: line-through/,
+  );
+  assert.match(styles, /\.todo-checklist__item\.is-in_progress \.todo-checklist__status\.is-loading \{[\s\S]*?animation: todo-status-spin/);
 });

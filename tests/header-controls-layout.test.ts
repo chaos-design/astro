@@ -54,3 +54,17 @@ test("canvas summary is two lines with title and stream hierarchy", () => {
   assert.match(styles, /\.toolbar-summary__title \{[\s\S]*?align-items: baseline/);
   assert.match(styles, /\.toolbar-summary__title > strong \{[\s\S]*?color: var\(--text-strong/);
 });
+
+test("session code label is brightened like the branch badge", () => {
+  assert.match(
+    styles,
+    /\.run-history__copy > code \{[\s\S]*?color: color-mix\(in srgb, var\(--teal\)/,
+  );
+});
+
+test("picker hover adds a violet border ring highlight", () => {
+  assert.match(
+    styles,
+    /\.studio-header__controls \.platform-select:hover,[\s\S]*?box-shadow: 0 0 0 1px color-mix\(in srgb, var\(--violet\)/,
+  );
+});

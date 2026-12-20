@@ -667,7 +667,7 @@ test("the rail's follow toggle mirrors the console's live following", () => {
   // newer message that gains a prompt while the reader is elsewhere.
   assert.match(
     app,
-    /handlePayloadFollowingChange[\s\S]*?const followRun = activePromptRun \|\| latestPromptRun;/,
+    /handlePayloadFollowingChange[\s\S]*?const followRun =\s*\n\s*latestRunningPromptRun \|\| activePromptRun \|\| latestPromptRun;/,
   );
   assert.match(
     app,
@@ -675,7 +675,11 @@ test("the rail's follow toggle mirrors the console's live following", () => {
   );
   assert.match(
     app,
-    /followingSessionLive && activePromptRun[\s\S]*?activePromptRun\.events\.at\(-1\)\?\.id/,
+    /followingSessionLive && latestRunningPromptRun[\s\S]*?latestRunningPromptRun\.events\.at\(-1\)\?\.id/,
+  );
+  assert.match(
+    app,
+    /const latestRunningPromptRun = activePromptRuns\.findLast\([\s\S]*?isLiveRunStatus\(/,
   );
 });
 
