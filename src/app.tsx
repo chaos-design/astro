@@ -26,6 +26,7 @@ import {
   Loader2,
   Maximize2,
   Menu,
+  SlidersHorizontal,
   Network,
   Pause,
   Play,
@@ -7152,11 +7153,20 @@ export default function App() {
   const sessionRecordedStatus = activeSession
     ? getRunHistoryDisplayStatus(activeSession.status, activePromptRuns)
     : undefined;
+  // A finished message has nothing to follow *in this session*, but another
+  // session may still be running. The toolbar Live button stays clickable in
+  // that case and arms onto that run, so the reader never hits a dead control
+  // while the N LIVE chip is lit.
+  const liveFollowTarget = [...liveSessionKeys]
+    .map((key) => ({ key, runs: promptRunsBySession.get(key) ?? [] }))
+    .find(({ runs }) =>
+      runs.some((run) => isLiveRunStatus(run.status)),
+    );
   const payloadFollowAvailable =
     Boolean(activeSession) &&
     !isDemo &&
     !replayMode &&
-    isLiveRunStatus(sessionRecordedStatus);
+    (isLiveRunStatus(sessionRecordedStatus) || Boolean(liveFollowTarget));
   // Armed = the follow posture: no explicit atom selection, so a genuinely
   // executing message keeps advancing the selection to its newest atom. A run
   // that is only recorded-running (STALE) lands on its newest event and
@@ -7977,6 +7987,16 @@ export default function App() {
   const handlePayloadFollowingChange = useCallback(
     (armed: boolean) => {
       if (armed) {
+        // The current session is finished but another is running: jump to it
+        // and arm there instead of leaving the button dead.
+        if (!isLiveRunStatus(sessionRecordedStatus) && liveFollowTarget) {
+          const run = [...liveFollowTarget.runs]
+            .reverse()
+            .find((candidate) => isLiveRunStatus(candidate.status));
+          selectSession(liveFollowTarget.key, run?.key);
+          setSelectedAtomId(undefined);
+          return;
+        }
         // Arming keeps the message on screen: a reader watching message2 must
         // stay on message2 even if message1 has since gained a newer prompt.
         const followRun =
@@ -7996,6 +8016,9 @@ export default function App() {
       currentAtomId,
       latestPromptRun,
       latestRunningPromptRun,
+      liveFollowTarget,
+      selectSession,
+      sessionRecordedStatus,
     ],
   );
 
@@ -8243,7 +8266,7 @@ export default function App() {
               aria-expanded={menuOpen}
               className={menuOpen ? "is-active" : ""}
             >
-              <Menu />
+              <SlidersHorizontal />
             </IconAction>
             {menuOpen ? (
               <div className="action-menu">

@@ -62,9 +62,23 @@ test("session code label is brightened like the branch badge", () => {
   );
 });
 
-test("picker hover adds a violet border ring highlight", () => {
+test("picker hover matches the other header buttons exactly", () => {
   assert.match(
     styles,
-    /\.studio-header__controls \.platform-select:hover,[\s\S]*?box-shadow: 0 0 0 1px color-mix\(in srgb, var\(--violet\)/,
+    /\.studio-header__controls \.platform-select:hover,[\s\S]*?border: 1px solid var\(--violet\);[\s\S]*?background: var\(--panel-hover\);\n\}/,
+  );
+  const hoverBlock = styles.slice(
+    styles.indexOf(".studio-header__controls .platform-select:hover"),
+    styles.indexOf(".studio-header__controls .canvas-view-switch"),
+  );
+  assert.doesNotMatch(hoverBlock, /box-shadow:/);
+});
+
+test("trace menu uses a sliders icon and path name is brightened", () => {
+  const app = readFileSync(path.resolve(process.cwd(), "src/app.tsx"), "utf8");
+  assert.match(app, /label="追踪操作"[\s\S]*?<SlidersHorizontal \/>/);
+  assert.match(
+    styles,
+    /\.run-history__path-name \{[\s\S]*?color: color-mix\(in srgb, var\(--teal\)/,
   );
 });

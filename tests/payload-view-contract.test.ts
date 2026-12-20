@@ -655,7 +655,7 @@ test("the rail's follow toggle mirrors the console's live following", () => {
   );
   assert.match(
     app,
-    /payloadFollowAvailable =\s*\n\s*Boolean\(activeSession\) &&\s*\n\s*!isDemo &&\s*\n\s*!replayMode &&\s*\n\s*isLiveRunStatus\(sessionRecordedStatus\)/,
+    /payloadFollowAvailable =\s*\n\s*Boolean\(activeSession\) &&\s*\n\s*!isDemo &&\s*\n\s*!replayMode &&\s*\n\s*\(isLiveRunStatus\(sessionRecordedStatus\) \|\| Boolean\(liveFollowTarget\)\)/,
   );
   // Armed is the follow posture: no explicit atom selection, so a genuinely
   // executing message keeps advancing to its newest atom.
@@ -665,6 +665,10 @@ test("the rail's follow toggle mirrors the console's live following", () => {
   );
   // Arming keeps the message on screen: Live follows the selected run, not a
   // newer message that gains a prompt while the reader is elsewhere.
+  assert.match(
+    app,
+    /if \(!isLiveRunStatus\(sessionRecordedStatus\) && liveFollowTarget\) \{[\s\S]*?selectSession\(liveFollowTarget\.key, run\?\.key\)/,
+  );
   assert.match(
     app,
     /handlePayloadFollowingChange[\s\S]*?const followRun =\s*\n\s*latestRunningPromptRun \|\| activePromptRun \|\| latestPromptRun;/,
