@@ -638,7 +638,7 @@ test("the rail's follow toggle mirrors the console's live following", () => {
   );
   assert.match(
     app,
-    /handlePayloadFollowingChange[\s\S]*?setSelectedAtomId\(undefined\);\s*\n\s*setSelectedEventId\(latestPromptRun\?\.events\.at\(-1\)\?\.id \|\| ""\);/,
+    /handlePayloadFollowingChange[\s\S]*?setSelectedAtomId\(undefined\);\s*\n\s*setSelectedEventId\(followRun\?\.events\.at\(-1\)\?\.id \|\| ""\);/,
   );
   assert.match(
     app,
@@ -663,10 +663,19 @@ test("the rail's follow toggle mirrors the console's live following", () => {
     app,
     /const payloadFollowing =\s*\n\s*payloadFollowAvailable && selectedAtomId === undefined;/,
   );
-  // Arming rides the session's newest prompt run, like the footer Live jump.
+  // Arming keeps the message on screen: Live follows the selected run, not a
+  // newer message that gains a prompt while the reader is elsewhere.
   assert.match(
     app,
-    /handlePayloadFollowingChange[\s\S]*?latestPromptRun\.key !== activePromptRunKey[\s\S]*?setActivePromptRunKey\(latestPromptRun\.key\)/,
+    /handlePayloadFollowingChange[\s\S]*?const followRun = activePromptRun \|\| latestPromptRun;/,
+  );
+  assert.match(
+    app,
+    /handlePayloadFollowingChange[\s\S]*?setActivePromptRunKey\(followRun\.key\)/,
+  );
+  assert.match(
+    app,
+    /followingSessionLive && activePromptRun[\s\S]*?activePromptRun\.events\.at\(-1\)\?\.id/,
   );
 });
 

@@ -121,7 +121,7 @@ test("the canvas switch names all three views, record first", () => {
     app.indexOf('className="canvas-view-switch"'),
     app.indexOf('label="轨迹视图"'),
   );
-  assert.ok(group.includes("<Braces />"), "record icon");
+  assert.ok(group.includes("<Bot />"), "record icon");
   assert.ok(group.includes("<Network />"), "topology icon");
   const recordAt = group.indexOf("Agent 记录视图");
   const topologyAt = group.indexOf("拓扑视图");

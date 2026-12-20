@@ -1,7 +1,6 @@
 import {
   Activity,
   Bot,
-  Braces,
   Boxes,
   CheckCircle2,
   ChevronDown,
@@ -4628,7 +4627,7 @@ const ReplayFooter = memo(function ReplayFooter({
             side="top"
             onClick={onOpenPayload}
           >
-            <Braces />
+            <Bot />
           </IconAction>
         ) : null}
       </div>
@@ -6824,13 +6823,14 @@ export default function App() {
     if (!activeSession || initialLocation !== null) {
       return;
     }
-    if (
-      followingSessionLive &&
-      latestPromptRun &&
-      latestPromptRun.key !== activePromptRunKey
-    ) {
-      setActivePromptRunKey(latestPromptRun.key);
-      setSelectedEventId(latestPromptRun.events.at(-1)?.id || "");
+    if (followingSessionLive && activePromptRun) {
+      // Live follows the message the reader is watching, never a newer one:
+      // a later message gaining a prompt is a manual switch. Stay on this
+      // run's key and advance only to its own newest event.
+      if (activePromptRun.key !== activePromptRunKey) {
+        setActivePromptRunKey(activePromptRun.key);
+      }
+      setSelectedEventId(activePromptRun.events.at(-1)?.id || "");
       return;
     }
     if (followingLive) {
@@ -6853,7 +6853,7 @@ export default function App() {
     followingLive,
     followingSessionLive,
     initialLocation,
-    latestPromptRun,
+    activePromptRun,
     selectedEventId,
   ]);
 
@@ -7957,16 +7957,19 @@ export default function App() {
   const handlePayloadFollowingChange = useCallback(
     (armed: boolean) => {
       if (armed) {
-        if (latestPromptRun && latestPromptRun.key !== activePromptRunKey) {
-          setActivePromptRunKey(latestPromptRun.key);
+        // Arming keeps the message on screen: a reader watching message2 must
+        // stay on message2 even if message1 has since gained a newer prompt.
+        const followRun = activePromptRun || latestPromptRun;
+        if (followRun && followRun.key !== activePromptRunKey) {
+          setActivePromptRunKey(followRun.key);
         }
         setSelectedAtomId(undefined);
-        setSelectedEventId(latestPromptRun?.events.at(-1)?.id || "");
+        setSelectedEventId(followRun?.events.at(-1)?.id || "");
         return;
       }
       setSelectedAtomId(currentAtomId || null);
     },
-    [activePromptRunKey, currentAtomId, latestPromptRun],
+    [activePromptRun, activePromptRunKey, currentAtomId, latestPromptRun],
   );
 
   // Scrolling back to the tail is a fresh gesture, distinct from the explicit
@@ -8290,7 +8293,7 @@ export default function App() {
               aria-pressed={activeView === "payload"}
               onClick={() => setActiveView("payload")}
             >
-              <Braces />
+              <Bot />
             </IconAction>
             <IconAction
               label="拓扑视图"

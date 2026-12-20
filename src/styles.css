@@ -465,7 +465,7 @@ pre,
   min-width: 0;
   grid-template-columns: max-content minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--panel) 92%, transparent);
@@ -479,7 +479,7 @@ pre,
   min-width: 0;
   max-width: none;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
 }
 
 .brand-mark {
@@ -590,7 +590,7 @@ pre,
   min-width: 0;
   align-items: center;
   justify-self: start;
-  gap: 8px;
+  gap: 10px;
 }
 
 .studio-header__actions {
@@ -14739,11 +14739,20 @@ pre,
 
 /* The picker is a <select> styled as a console button: its default hover is a
  * border lightening, not the shared icon-button effect, so it gets the same
- * violet edge + raised surface as the trace menu and the right-hand group. */
+ * violet edge + raised surface as the trace menu and the right-hand group.
+ * The border is written in full (width + color) because the outline variant's
+ * utilities otherwise leave the width at 0px and the highlight would not show. */
+.studio-header__controls .platform-select {
+  transition:
+    border-color 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
+}
+
 .studio-header__controls .platform-select:hover,
 .studio-header__controls .platform-select:focus-visible,
 .studio-header__controls .platform-select[data-state="open"] {
-  border-color: var(--violet);
+  border: 1px solid var(--violet);
   color: var(--text);
   background: var(--panel-hover);
 }
@@ -14842,4 +14851,110 @@ pre,
 .toolbar-summary__title > strong {
   margin-top: 0;
   color: var(--text-strong, var(--text));
+}
+
+/* Captured todos are a checklist, not a JSON blob: status drives the glyph
+ * and tone, priority drives the badge. Two independent channels keep both
+ * "where it stands" and "how urgent" readable at a glance. */
+.todo-checklist {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo-checklist__item {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-raised);
+  font-size: var(--text-caption);
+  line-height: 1.35;
+}
+
+.todo-checklist__status {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.todo-checklist__item.is-pending .todo-checklist__status {
+  color: var(--muted-soft);
+}
+.todo-checklist__item.is-in_progress .todo-checklist__status {
+  color: var(--amber);
+}
+.todo-checklist__item.is-completed .todo-checklist__status {
+  color: var(--teal);
+}
+
+.todo-checklist__content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.todo-checklist__item.is-completed .todo-checklist__content {
+  color: var(--muted-soft);
+  text-decoration: line-through;
+  text-decoration-color: var(--muted-soft);
+}
+
+.todo-checklist__priority,
+.todo-checklist__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: var(--text-overline);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.todo-checklist__priority svg {
+  width: 11px;
+  height: 11px;
+}
+
+.todo-checklist__item.is-high .todo-checklist__priority {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+}
+.todo-checklist__item.is-medium .todo-checklist__priority {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+.todo-checklist__item.is-low .todo-checklist__priority {
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+}
+
+.todo-checklist__state {
+  color: var(--muted-soft);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+.todo-checklist__item.is-in_progress .todo-checklist__state {
+  color: var(--amber);
+}
+.todo-checklist__item.is-completed .todo-checklist__state {
+  color: var(--teal);
+}
+
+@media (max-width: 640px) {
+  .todo-checklist__item {
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+  }
+  .todo-checklist__state {
+    display: none;
+  }
 }
