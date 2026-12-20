@@ -14711,22 +14711,29 @@ pre,
   height: 28px;
 }
 
-.studio-header__controls .menu-control > [data-variant="console"] {
+/* The trace menu sits in the .studio-brand cluster, not in the controls
+ * cluster — scope to the header so both menus share the quiet, borderless
+ * raised surface of the right-hand icon group; only hover / open adds the
+ * violet edge. */
+.studio-header .menu-control > [data-variant="console"] {
   border-color: transparent;
   border-radius: 6px;
   color: var(--muted-soft);
   background: var(--panel-raised);
 }
 
-.studio-header__controls .menu-control > [data-variant="console"]:hover {
+.studio-header .menu-control > [data-variant="console"]:hover {
   border-color: var(--violet);
   color: var(--text);
   background: var(--panel-hover);
 }
 
+/* The picker's outline variant ships a 0-width border, which makes the chip
+ * one pixel smaller than every sibling; give it the same 1px transparent
+ * border so the resting surfaces are identical. */
 .studio-header__controls .platform-select {
   height: 28px;
-  border-color: transparent;
+  border: 1px solid transparent;
   border-radius: 6px;
 }
 

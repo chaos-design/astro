@@ -1,6 +1,6 @@
 {
   "name": "astro",
-  "version": "0.0.11-9a48a01",
+  "version": "0.0.11-3dc2a69",
   "description": "ASTRO captures ChatGPT lifecycle events locally for search, inspection, and replay.",
   "author": {
     "name": "ASTRO Contributors"
