@@ -735,17 +735,18 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `v旧(未标记)` bucket and, when stale, a copyable host-specific restart command
   (`captureRestartCommand`: `opencode service restart` or a Pi session hint) —
   it never claims to have restarted a process a browser cannot touch.
-- The release string is **`v0.0.x-<7-char commit hash>`**, never a pure hash
-  and never a hand-bumped semver alone. `scripts/stamp-version.mjs` writes
-  `0.0.11-e85fac4`-style values (without the leading `v`; the header adds it)
-  into all eight package manifests (root + opencode/deepseek/pi `package.json`
-  + the four per-client `plugin.json` under hidden `.*/` dirs) and
-  `src/config/app-config.ts`'s `appVersion`. The base is `RELEASE_BASE` in
-  that script, bumped alongside a release tag. It runs as the `prebuild`
-  hook (`pnpm build`), pinned to `GITHUB_SHA` in CI so a deployed build
-  carries the commit under test; `.githooks/pre-commit` re-stamps at the
-  parent hash before every local commit so the tree is never one commit
-  stale. Activate the hook once per clone with
+- The release string is **`v0.0.x-<YYYY-MM-DD_HH:mm:ss>`**, never a bare
+  timestamp and never a hand-bumped semver alone. `scripts/stamp-version.mjs`
+  writes `0.0.11-2026-12-21_21:53:49`-style values (without the leading `v`;
+  the header adds it) into all eight package manifests (root +
+  opencode/deepseek/pi `package.json` + the four per-client `plugin.json`
+  under hidden `.*/` dirs) and `src/config/app-config.ts`'s `appVersion`.
+  The suffix is the local build time (`buildTimestamp`); an explicit
+  `ASTRO_VERSION` still overrides it (full semver, timestamp or a legacy
+  hash). The base is `RELEASE_BASE` in that script, bumped alongside a
+  release tag. It runs as the `prebuild` hook (`pnpm build`);
+  `.githooks/pre-commit` re-stamps at commit time so the tree is never one
+  commit stale. Activate the hook once per clone with
   `git config core.hooksPath .githooks` (the config is local, not in the
   repo). Tests that assert a version read the manifest instead of pinning
   a string (`tests/opencode-index.test.ts`). After a version change, a

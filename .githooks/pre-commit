@@ -1,9 +1,8 @@
 #!/bin/sh
-# Every commit ships release manifests stamped as v0.0.x-<parent hash>
-# (git HEAD, i.e. the parent of the commit being created), so the version string
-# is never stale between commits. CI deploys via `pnpm build`, which re-stamps
-# against GITHUB_SHA — the exact commit under test. The semver base lives in
-# scripts/stamp-version.mjs and is bumped with a release tag.
+# Every commit ships release manifests stamped as v0.0.x-<YYYY-MM-DD_HH:mm:ss>
+# (local build time), so the version string is never stale between commits.
+# CI deploys via `pnpm build`, which re-stamps at build time. The semver base
+# lives in scripts/stamp-version.mjs and is bumped with a release tag.
 set -e
 node scripts/stamp-version.mjs
 git add \

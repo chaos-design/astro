@@ -3,22 +3,22 @@
 /**
  * Stamp a reproducible release string into every manifest and the frontend.
  *
- * The format is `v0.0.x-<7-char commit hash>`, written without the leading
- * `v` in manifests (the header adds it): `0.0.11-e85fac4`. The semver base
- * stays readable — a pure hash loses the release line — while the hash keeps
- * every build traceable to the exact commit.
+ * The format is `v0.0.x-<YYYY-MM-DD_HH:mm:ss>`, written without the leading
+ * `v` in manifests (the header adds it): `0.0.11-2026-12-21_21:53:49`. The
+ * semver base stays readable — a bare timestamp loses the release line —
+ * while the timestamp says exactly when the build was stamped.
  *
- * Hash resolution order:
- *   GITHUB_SHA  (CI: the commit under test — always the right one to deploy)
- *   ASTRO_VERSION (explicit override: full semver, or a hash to append)
- *   git HEAD    (local working tree)
- *   0000000     (no git metadata — tests / vendored checkouts stay runnable)
+ * Suffix resolution order:
+ *   ASTRO_VERSION (explicit override: full semver, timestamp or hash)
+ *   build time    (local wall clock, `YYYY-MM-DD_HH:mm:ss`)
+ *
+ * A hash suffix is still accepted for an explicit `ASTRO_VERSION` override,
+ * but the default is a build timestamp rather than a commit hash.
  *
  * `pnpm build` runs this first via `prebuild`; `pnpm stamp` runs it on
- * demand. Writes are idempotent.
+ * demand. Writes are idempotent within the same second.
  */
 
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,34 +32,38 @@ const packageDir = join(scriptDir, "..");
  */
 export const RELEASE_BASE = "0.0.11";
 
+/** `YYYY-MM-DD_HH:mm:ss` in local time — the release suffix. */
+export function buildTimestamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `_${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  );
+}
+
 /** Pure formatter so the version contract can be unit-tested without writes. */
 export function formatVersion(base, value) {
   const cleanBase = String(base || RELEASE_BASE).trim().replace(/^v/, "");
   const cleanValue = String(value || "").trim().replace(/^v/, "");
-  // An explicit full version is authoritative; a hash gets the base prefix.
-  if (/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.]+)?$/.test(cleanValue)) {
+  // An explicit full version is authoritative (a timestamp suffix uses `_` and
+  // `:`, so the semver prerelease check must allow them too).
+  if (/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z._:-]+)?$/.test(cleanValue)) {
     return cleanValue;
+  }
+  // A timestamp is the default suffix; a legacy 7-char hash still passes
+  // through unchanged when supplied explicitly.
+  if (/^\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/.test(cleanValue)) {
+    return `${cleanBase}-${cleanValue}`;
   }
   return `${cleanBase}-${cleanValue.slice(0, 7) || "0000000"}`;
 }
 
 export function resolveVersion() {
-  const explicit = process.env.GITHUB_SHA || process.env.ASTRO_VERSION;
+  const explicit = process.env.ASTRO_VERSION;
   if (explicit) {
     return formatVersion(RELEASE_BASE, explicit);
   }
-  try {
-    const hash = execFileSync(
-      "git",
-      ["rev-parse", "--short=7", "HEAD"],
-      { cwd: packageDir, stdio: ["ignore", "pipe", "pipe"] },
-    )
-      .toString()
-      .trim();
-    return formatVersion(RELEASE_BASE, hash);
-  } catch {
-    return formatVersion(RELEASE_BASE, "0000000");
-  }
+  return formatVersion(RELEASE_BASE, buildTimestamp());
 }
 
 /** Every manifest the release string shows up in. The server's health probe
@@ -78,7 +82,7 @@ const manifestPaths = [
 
 export function stampVersion(version) {
   const target = formatVersion(RELEASE_BASE, version);
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(target)) {
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z._:-]+)?$/.test(target)) {
     throw new Error(`Invalid release version: ${target}`);
   }
   const stamped = [];

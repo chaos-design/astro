@@ -87,6 +87,28 @@ function winningRules(rules: MappingRule[], source: string) {
 }
 
 /**
+ * The rule that currently decides one event's landing, using the same
+ * precedence and source filter as the effective map. The editor's read-only
+ * "view rule" mode shows this exact object, so the row a reader clicks and the
+ * rule they inspect can never disagree.
+ */
+export function getEffectiveRule(
+  payload: MappingRulesPayload | null,
+  source: string,
+  eventName: string,
+): { rule: MappingRule | null; builtinAtom: string; effectiveAtom: string } {
+  const builtinAtom =
+    payload?.builtinEventAtomMap?.[eventName] || builtinEventAtomMap()[eventName] ||
+    "trace-append";
+  const rule = winningRules(payload?.rules || [], source).get(eventName) || null;
+  return {
+    rule,
+    builtinAtom,
+    effectiveAtom: rule?.then?.atom || builtinAtom,
+  };
+}
+
+/**
  * The canvas overlay and the rule table must name the same active rule.
  * Both read this function, so precedence and source filtering have one home.
  */

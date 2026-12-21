@@ -115,6 +115,8 @@ export const mappingViewCopy = Object.freeze({
   noLocalRules: "还没有本地规则。内置规则已在生效；新增一条即可覆盖某个事件的落点。",
   captureEmpty:
     "这个来源没有采集段改写。宿主事件按原名称进入规范事件，规则表仍可调整落点。",
+  sourcesTitle: "规则层级与状态",
+  sourcesHint: "规则从哪里加载、当前是否生效。内置随程序只读，本地文件可编辑，远程默认关闭。",
   layerTitles: {
     builtin: "内置规则",
     local: "本地文件",

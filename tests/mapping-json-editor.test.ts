@@ -20,11 +20,14 @@ test("half-written JSON still highlights without throwing", () => {
   assert.ok(highlightJson("{").length > 0);
 });
 
-test("the rule source, preview payload and preview result use the code editor", () => {
+test("the rule source and read-only views use the code editor", () => {
   assert.match(view, /<JsonCodeEditor[\s\S]*ariaLabel="规则 JSON 源码"/);
-  assert.match(view, /<JsonCodeEditor[\s\S]*ariaLabel="示例 payload"/);
-  assert.match(view, /<JsonCodeBlock value=\{previewResult\} \/>/);
+  // The preview payload/result block was retired as redundant; the read-only
+  // rule inspector and the built-in JSON view are the remaining code surfaces.
+  assert.doesNotMatch(view, /ariaLabel="示例 payload"/);
+  assert.doesNotMatch(view, /previewResult/);
   assert.match(view, /<JsonCodeBlock[\s\S]*eventAtomMap: builtinMap/);
+  assert.match(view, /<JsonCodeBlock value=\{detail\} \/>/);
   assert.doesNotMatch(view, /className="mapping-editor"/);
 });
 

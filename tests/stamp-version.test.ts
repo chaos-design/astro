@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { formatVersion, RELEASE_BASE } from "../scripts/stamp-version.mjs";
+import {
+  buildTimestamp,
+  formatVersion,
+  RELEASE_BASE,
+} from "../scripts/stamp-version.mjs";
 
 const manifests = [
   "package.json",
@@ -14,9 +18,9 @@ const manifests = [
   "zcode-plugin/.zcode-plugin/plugin.json",
 ];
 
-const versionPattern = /^0\.0\.\d+-[0-9a-f]{7}$/;
+const versionPattern = /^0\.0\.\d+-\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/;
 
-test("all release manifests and the frontend share one semver+hash version", async () => {
+test("all release manifests and the frontend share one semver+timestamp version", async () => {
   const root = JSON.parse(
     readFileSync(new URL("../package.json", import.meta.url), "utf8"),
   ) as { version: string };
@@ -33,9 +37,19 @@ test("all release manifests and the frontend share one semver+hash version", asy
   assert.equal(appVersion, root.version);
 });
 
-test("formatVersion prefixes hashes but keeps explicit full versions", () => {
+test("formatVersion prefixes a timestamp but keeps explicit full versions", () => {
+  assert.equal(
+    formatVersion(RELEASE_BASE, "2026-12-21_21:53:49"),
+    "0.0.11-2026-12-21_21:53:49",
+  );
+  // A legacy hash still passes through for an explicit override.
   assert.equal(formatVersion(RELEASE_BASE, "e85fac4"), "0.0.11-e85fac4");
-  assert.equal(formatVersion(RELEASE_BASE, "v0123456789"), "0.0.11-0123456");
   assert.equal(formatVersion("0.0.11", "0.0.12-abc1234"), "0.0.12-abc1234");
   assert.equal(formatVersion("0.0.11", ""), "0.0.11-0000000");
+});
+
+test("buildTimestamp renders a fixed-width local wall clock", () => {
+  const stamp = buildTimestamp(new Date(2026, 11, 21, 9, 5, 7));
+  assert.equal(stamp, "2026-12-21_09:05:07");
+  assert.match(stamp, /^\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/);
 });

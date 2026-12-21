@@ -35,8 +35,8 @@ test("App wires the fourth view, overlay and workspace takeover", () => {
 test("mapping view degrades silently when the backend serves HTML (older service)", () => {
   // An older local service has no /api/mapping-rules route; its SPA static
   // fallback answers with text/html. The view must not surface a red error
-  // in that case — it degrades to the built-in table. Save/preview instead
-  // name the upgrade path explicitly.
+  // in that case — it degrades to the built-in table. Save names the upgrade
+  // path explicitly (the preview panel was retired as redundant).
   const view = readFileSync(
     path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
     "utf8",
@@ -45,10 +45,10 @@ test("mapping view degrades silently when the backend serves HTML (older service
   assert.ok(loadMatch, "load() not found");
   assert.match(loadMatch[0], /content-type/, "load() must probe the response content-type");
   assert.match(loadMatch[0], /setPayload\(null\);[\s\S]*?return;/, "non-JSON answer must degrade silently (no notice)");
-  // save/preview must give an explicit, actionable message instead of a raw
+  // save must give an explicit, actionable message instead of a raw
   // JSON.parse of HTML ("Unexpected token <").
   assert.match(view, /尚未支持原子化规则（本地服务过旧/);
-  assert.match(view, /尚未支持原子化规则试算（本地服务过旧/);
+  assert.doesNotMatch(view, /试算一条规则/);
 });
 
 test("effective projection overlay does not touch run-state sources", () => {
@@ -257,7 +257,7 @@ test("built-in events expose their node config; rule form uses 1-2-3 progression
     "utf8",
   );
   assert.match(view, /<MappingNodePreview[\s\S]*eventName=\{selectedBuiltinEvent\}/);
-  assert.match(view, /onClick=\{\(\) => setBuiltinEvent\(row\.eventName\)\}/);
+  assert.match(view, /setBuiltinEvent\(row\.eventName\);[\s\S]{0,80}inspectRow\(row\.eventName\)/);
   assert.match(view, /mapping-step--event/);
   assert.match(view, /mapping-step--atom/);
   assert.match(view, /mapping-step--scope/);
@@ -279,7 +279,10 @@ test("the view renders the view model instead of scattered raw payload fields", 
   assert.match(view, /buildMappingViewModel\(\{ payload, source, query \}\)/);
   assert.match(view, /viewModel\.rows\.map/);
   assert.match(view, /viewModel\.layers\.map/);
-  assert.match(view, /viewModel\.captureRows\.map/);
+  // The capture segment block was redundant with the source cards; the
+  // read-only inspector now uses the same precedence projection as the canvas.
+  assert.doesNotMatch(view, /viewModel\.captureRows\.map/);
+  assert.match(view, /getEffectiveRule\(payload, source/);
   // The redundant footer note is gone; the same facts live in the source cards.
   assert.doesNotMatch(view, /viewModel\.sourceNote/);
   assert.doesNotMatch(view, /Object\.entries\(layer\.source\)/);

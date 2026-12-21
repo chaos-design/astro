@@ -9,7 +9,6 @@ import {
   Plus,
   RotateCcw,
   Save,
-  Send,
   Table2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react";
@@ -39,6 +38,7 @@ import {
 import {
   buildEffectiveAtomMap,
   buildMappingViewModel,
+  getEffectiveRule,
   type MappingRulesPayload,
 } from "@/lib/mapping-view-model";
 import { cn } from "@/lib/utils";
@@ -105,7 +105,7 @@ export type MappingRulesViewProps = {
 };
 
 export type MappingTableMode = "table" | "builtin" | "graph";
-type EditMode = "form" | "json";
+type EditMode = "form" | "json" | "view";
 
 const emptyDoc = (): RuleDocument => ({ version: 1, rules: [] });
 const emptyRule = (source: string): MappingRule => ({
@@ -181,10 +181,9 @@ const MappingRulesView = memo(function MappingRulesView({
   const [docText, setDocText] = useState<string>(() => JSON.stringify(emptyDoc(), null, 2));
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [saving, setSaving] = useState(false);
-  const [previewEventName, setPreviewEventName] = useState<string>("Stop");
-  const [previewPayload, setPreviewPayload] = useState<string>('{\n  "status": "failed"\n}');
-  const [previewResult, setPreviewResult] = useState<Record<string, unknown> | null>(null);
   const [showBuiltinJson, setShowBuiltinJson] = useState(false);
+  /** Event chosen in the left table to inspect read-only in the editor. */
+  const [inspectEvent, setInspectEvent] = useState<string | null>(null);
   const [focusRuleId, setFocusRuleId] = useState<string | null>(null);
   const [builtinEvent, setBuiltinEvent] = useState<string | null>(null);
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
@@ -205,6 +204,13 @@ const MappingRulesView = memo(function MappingRulesView({
     },
     [tableModeProp, onTableModeChange],
   );
+
+  // Clicking a rule row jumps to the editor's read-only inspector instead of
+  // silently doing nothing — the same row is both an answer and a way in.
+  const inspectRow = useCallback((eventName: string) => {
+    setInspectEvent(eventName);
+    setEditMode("view");
+  }, []);
 
   const sourceOptions = useMemo<SearchableOption[]>(
 
@@ -358,47 +364,6 @@ const MappingRulesView = memo(function MappingRulesView({
     }
   }, [validateText, docText, joinApi, apiBase, onNotice, load]);
 
-  const handlePreview = useCallback(async () => {
-    const doc = validateText(docText);
-    if (!doc) {
-      onNotice("无法试算：请先修复校验错误", "error");
-      return;
-    }
-    let parsedPayload: Record<string, unknown>;
-    try {
-      parsedPayload = JSON.parse(previewPayload);
-    } catch (error) {
-      onNotice(`示例 payload 不是合法 JSON：${(error as Error).message}`, "error");
-      return;
-    }
-    try {
-      const response = await fetch(joinApi(apiBase, "/api/mapping-rules/preview"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          event: { eventName: previewEventName, source, payload: parsedPayload },
-          platform: source,
-          rules: doc,
-        }),
-      });
-      if (!(response.headers.get("content-type") || "").includes("application/json")) {
-        throw new Error("当前服务尚未支持原子化规则试算（本地服务过旧，请重启服务加载新版）");
-      }
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-      setPreviewResult(result);
-    } catch (error) {
-      if (isNetwork(error)) {
-        onNotice(
-          "无法连接本地服务（页面部署在其它域，或服务未启动 / 未升级），无法试算",
-          "error",
-        );
-      } else {
-        onNotice(`试算失败：${(error as Error).message}`, "error");
-      }
-    }
-  }, [validateText, docText, previewEventName, previewPayload, source, joinApi, apiBase, onNotice]);
-
   const handleAddRule = useCallback(() => {
     let doc: unknown;
     try {
@@ -423,10 +388,23 @@ const MappingRulesView = memo(function MappingRulesView({
   }, [docText, source, validateText, onNotice]);
 
   if (loading && !payload) {
+    // Three skeleton tracks mirror the workspace that is about to appear; a
+    // violet signal sweeps each row like a flow packet (see styles.css).
     return (
       <div className="mapping-view mapping-view--loading" role="status" aria-live="polite">
-        <Loader2 className="animate-spin" size={16} aria-hidden="true" />
-        正在加载原子化规则…
+        <span className="sr-only">正在加载原子化规则…</span>
+        {[0, 1, 2].map((column) => (
+          <div className="mapping-skeleton-col" key={column} aria-hidden="true">
+            <div className="mapping-skeleton-row is-head" />
+            <div className="mapping-skeleton-row is-short" />
+            {Array.from({ length: 7 }, (_, row) => (
+              <div
+                className={cn("mapping-skeleton-row", row % 3 === 0 ? "is-mid" : "")}
+                key={row}
+              />
+            ))}
+          </div>
+        ))}
       </div>
     );
   }
@@ -490,7 +468,12 @@ const MappingRulesView = memo(function MappingRulesView({
                     <tr
                       key={row.eventName}
                       data-event={row.eventName}
-                      className={cn(row.overridden && "is-overridden")}
+                      className={cn(
+                        "is-inspectable",
+                        row.overridden && "is-overridden",
+                        inspectEvent === row.eventName && editMode === "view" && "is-inspected",
+                      )}
+                      onClick={() => inspectRow(row.eventName)}
                     >
                       <td className="mapping-cell-event">
                         <strong>{row.eventName}</strong>
@@ -530,8 +513,14 @@ const MappingRulesView = memo(function MappingRulesView({
                       <tr
                         key={row.eventName}
                         data-event={row.eventName}
-                        className={cn(builtinEvent === row.eventName && "is-selected")}
-                        onClick={() => setBuiltinEvent(row.eventName)}
+                        className={cn(
+                          "is-inspectable",
+                          builtinEvent === row.eventName && "is-selected",
+                        )}
+                        onClick={() => {
+                          setBuiltinEvent(row.eventName);
+                          inspectRow(row.eventName);
+                        }}
                       >
                         <td className="mapping-cell-event">
                           <strong>{row.eventName}</strong>
@@ -587,22 +576,6 @@ const MappingRulesView = memo(function MappingRulesView({
             </div>
           </div>
         )}
-        <div className="mapping-subhead">采集段 · {source}</div>
-        <div className="mapping-capture-list">
-          {viewModel.captureRows.length === 0 ? (
-            <div className="mapping-empty mapping-empty--panel">{viewModel.captureEmptyText}</div>
-          ) : (
-            viewModel.captureRows.map((row) => (
-              <div key={row.id} className="mapping-capture-row">
-                <code>{row.from}</code>
-                <span className="mapping-arrow">→</span>
-                <code>{row.to}</code>
-                {row.tags.map((tag) => <span key={tag} className="mapping-tag">{tag}</span>)}
-                <span className="mapping-capture-id">{row.id}</span>
-              </div>
-            ))
-          )}
-        </div>
       </div>
 
       <div className="mapping-col mapping-col--editor">
@@ -618,6 +591,13 @@ const MappingRulesView = memo(function MappingRulesView({
         <div className="mapping-mode-switch" role="group" aria-label="编辑模式">
           <button
             type="button"
+            className={cn("mapping-mode-btn", editMode === "view" && "is-active")}
+            onClick={() => setEditMode("view")}
+          >
+            查看规则
+          </button>
+          <button
+            type="button"
             className={cn("mapping-mode-btn", editMode === "form" && "is-active")}
             onClick={() => setEditMode("form")}
           >
@@ -631,7 +611,19 @@ const MappingRulesView = memo(function MappingRulesView({
             JSON 源码
           </button>
         </div>
-        {editMode === "form" ? (
+        {editMode === "view" ? (
+          <RuleInspector
+            eventName={inspectEvent || selectedBuiltinEvent}
+            effective={getEffectiveRule(payload, source, inspectEvent || selectedBuiltinEvent)}
+            note={getCanonicalEventNote(inspectEvent || selectedBuiltinEvent)}
+            onEdit={() => {
+              setEditMode("form");
+              if (getEffectiveRule(payload, source, inspectEvent || "").rule?.id) {
+                setFocusRuleId(getEffectiveRule(payload, source, inspectEvent || "").rule!.id);
+              }
+            }}
+          />
+        ) : editMode === "form" ? (
           <FormEditor
             docText={docText}
             focusRuleId={focusRuleId}
@@ -672,35 +664,13 @@ const MappingRulesView = memo(function MappingRulesView({
           </button>
         </div>
 
-        <details className="mapping-preview">
-          <summary><Send size={13} /> 试算一条规则（不落盘）</summary>
-          <div className="mapping-preview-form">
-            <MappingSelect
-              ariaLabel="试算事件"
-              onChange={setPreviewEventName}
-              options={CANONICAL_EVENT_NAMES.map((name) => ({ value: name, label: name }))}
-              value={previewEventName}
-            />
-            <JsonCodeEditor
-              ariaLabel="示例 payload"
-              small
-              value={previewPayload}
-              onChange={setPreviewPayload}
-            />
-            <button type="button" className="mapping-btn" onClick={handlePreview}>
-              <Send size={14} /> 试算
-            </button>
-          </div>
-          {previewResult ? (
-            <JsonCodeBlock value={previewResult} />
-          ) : null}
-        </details>
       </div>
 
       <div className="mapping-col mapping-col--sources">
         <div className="mapping-col__head">
-          <div className="mapping-col__title"><Cloud size={15} /> 规则来源</div>
+          <div className="mapping-col__title"><Cloud size={15} /> {mappingViewCopy.sourcesTitle}</div>
         </div>
+        <p className="mapping-sources-hint">{mappingViewCopy.sourcesHint}</p>
         <div className="mapping-source-list">
           {viewModel.layers.map((card) => (
             <div key={card.id} className="mapping-source-card">
@@ -727,6 +697,65 @@ const MappingRulesView = memo(function MappingRulesView({
     </div>
   );
 });
+
+/**
+ * Read-only inspector shown when a reader clicks a rule row on the left. It
+ * answers "which rule decided this event and where does it land" using the
+ * same projection as the canvas overlay — never a second precedence rule.
+ */
+function RuleInspector({
+  eventName,
+  effective,
+  note,
+  onEdit,
+}: {
+  eventName: string;
+  effective: ReturnType<typeof getEffectiveRule>;
+  note: { category: string; meaning: string };
+  onEdit: () => void;
+}) {
+  const { rule, builtinAtom, effectiveAtom } = effective;
+  const detail = rule
+    ? {
+        id: rule.id,
+        kind: rule.kind,
+        source: rule.source || "(所有来源)",
+        when: rule.when,
+        then: rule.then,
+      }
+    : {
+        event: eventName,
+        builtinAtom,
+        note: "内置落点 · 没有覆盖规则",
+      };
+  return (
+    <div className="mapping-inspector">
+      <div className="mapping-inspector__head">
+        <div>
+          <strong>{eventName}</strong>
+          <span className="mapping-inspector__category">{note.category}</span>
+        </div>
+        <LayerBadge layer={rule?.layer || "builtin"} />
+      </div>
+      <p className="mapping-inspector__note">{note.meaning}</p>
+      <div className="mapping-inspector__landing">
+        <span className="mapping-inspector__label">画布落点</span>
+        <strong>{effectiveAtom}</strong>
+        {rule ? (
+          <span className="mapping-inspector__before">内置 {builtinAtom}</span>
+        ) : null}
+      </div>
+      <MappingNodePreview atomId={effectiveAtom} eventName={eventName} />
+      <div className="mapping-inspector__json">
+        <div className="mapping-inspector__label">规则定义（只读）</div>
+        <JsonCodeBlock value={detail} />
+      </div>
+      <button type="button" className="mapping-btn mapping-inspector__edit" onClick={onEdit}>
+        <FileJson size={13} /> 在表单中编辑这条规则
+      </button>
+    </div>
+  );
+}
 
 type FormEditorProps = {
   docText: string;
