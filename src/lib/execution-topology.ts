@@ -136,6 +136,13 @@ type TopologyAtomState = {
   matchSet: Set<string>;
   countSet: Set<string>;
   matching: TraceEvent[];
+  /**
+   * Ids of `matching`, kept in lockstep so the node build reads a pre-folded
+   * array instead of re-mapping the whole (growing) match list on every
+   * streaming batch — that map is O(n) per batch and is what made a long,
+   * many-turn run cost 137ms/batch at 300k events.
+   */
+  matchingIds: string[];
   lastToolResult: TraceEvent | null;
   counting: number;
 };
@@ -146,6 +153,7 @@ function createAtomStates(atoms: AtomDefinition[]): TopologyAtomState[] {
     matchSet: new Set(atom.eventTypes),
     countSet: new Set(atom.countEventTypes || atom.eventTypes),
     matching: [],
+    matchingIds: [],
     lastToolResult: null,
     counting: 0,
   }));
@@ -241,6 +249,7 @@ function foldAtomEvents(
             : state.matchSet.has(event.eventName);
       if (match) {
         state.matching.push(event);
+        state.matchingIds.push(event.id);
         if (toolResultEventNames.has(event.eventName)) {
           state.lastToolResult = event;
         }
@@ -320,7 +329,7 @@ function buildAtomNodes(
             : null,
         iterations: preToolCount,
         event,
-        eventIds: matchingEvents.map((candidate) => candidate.id),
+        eventIds: state.matchingIds,
         startEvent: event,
         endEvent,
         meta: { tone: atom.tone },
