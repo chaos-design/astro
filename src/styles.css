@@ -14759,9 +14759,12 @@ pre,
 .studio-header__controls .platform-select:hover,
 .studio-header__controls .platform-select:focus-visible,
 .studio-header__controls .platform-select[data-state="open"] {
-  border: 1px solid var(--violet);
+  border-width: 1px !important;
+  border-style: solid !important;
+  border-color: var(--violet) !important;
   color: var(--text);
   background: var(--panel-hover);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet) 32%, transparent);
 }
 
 .studio-header__controls .canvas-view-switch {

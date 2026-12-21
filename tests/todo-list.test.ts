@@ -63,3 +63,16 @@ test("related-data renderer uses status and priority as separate channels", () =
   );
   assert.match(styles, /\.todo-checklist__item\.is-in_progress \.todo-checklist__status\.is-loading \{[\s\S]*?animation: todo-status-spin/);
 });
+
+
+test("related-field collector keeps a todos array as one JSON field", () => {
+  const preview = readFileSync(
+    new URL("../src/lib/payload-preview.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(preview, /function isTodoArray\(/);
+  assert.match(
+    preview,
+    /Array\.isArray\(item\) && isTodoArray\(item\)[\s\S]*?value: JSON\.stringify\(item\)/,
+  );
+});

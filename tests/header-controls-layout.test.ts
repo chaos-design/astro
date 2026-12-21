@@ -62,16 +62,19 @@ test("session code label is brightened like the branch badge", () => {
   );
 });
 
-test("picker hover matches the other header buttons exactly", () => {
+test("picker hover shows a real violet border highlight", () => {
   assert.match(
     styles,
-    /\.studio-header__controls \.platform-select:hover,[\s\S]*?border: 1px solid var\(--violet\);[\s\S]*?background: var\(--panel-hover\);\n\}/,
+    /\.studio-header__controls \.platform-select:hover,[\s\S]*?border-color: var\(--violet\) !important;[\s\S]*?background: var\(--panel-hover\);/,
   );
   const hoverBlock = styles.slice(
     styles.indexOf(".studio-header__controls .platform-select:hover"),
     styles.indexOf(".studio-header__controls .canvas-view-switch"),
   );
-  assert.doesNotMatch(hoverBlock, /box-shadow:/);
+  // The shadcn outline utility zeroes border-width after our rule, so the
+  // width / style must be forced for the highlight to actually render.
+  assert.match(hoverBlock, /border-width: 1px !important/);
+  assert.match(hoverBlock, /box-shadow: 0 0 0 1px color-mix\(in srgb, var\(--violet\)/);
 });
 
 test("trace menu uses a sliders icon and path name is brightened", () => {
