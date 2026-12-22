@@ -680,8 +680,10 @@
   （服务从源码目录或缺少清单的旧安装启动），而不是甩一个 `unknown` 让用户猜。
 - 发布版本格式为 `v0.0.x-<YYYY-MM-DD_HH:mm:ss>`，例如 `v0.0.11-2026-12-21_21:53:49`。清单里写
   `0.0.11-2026-12-21_21:53:49`，header 显示时补 `v`；纯时间戳会丢掉版本线，所以 semver 基线取自
-  `scripts/stamp-version.mjs` 的 `RELEASE_BASE`，发版打 tag 时同步递增。后缀是本地构建时间（
-  `buildTimestamp`）；显式 `ASTRO_VERSION` 可覆盖（完整 semver、时间戳或旧 hash）。
+  `scripts/stamp-version.mjs` 的 `RELEASE_BASE`，发版打 tag 时同步递增。后缀是构建时间
+  （`buildTimestamp`）：本地即 `pnpm build` / 提交时刻，CI 部署即该次部署的构建时刻——
+  线上页面标注的是「何时发布」而非某个 commit；显式 `ASTRO_VERSION` 可覆盖
+  （完整 semver、时间戳或旧 hash）。
 - 采集插件版本可观测：长驻采集器（opencode / pi）把各自 `package.json` 版本作为 `payload.captureVersion` 盖在事件上，服务按 source 汇总到 `/api/health.captureVersions`。漂移判定必须把「无版本」事件单独计桶——旧代码进程根本不写版本，只数带版本事件会永远看不到它仍在写入；`stale`＝两个带版本版本并存，或无版本事件不早于最新带版本事件，按事件时间而非墙上时钟推导。卡片显示 `v旧(未标记)` 桶，`stale` 时给出可一键复制的宿主相关重启指令（`captureRestartCommand`，opencode 为 `opencode service restart`，Pi 为会话提示），不假装浏览器能重启进程。单一来源就是适配器自己的清单，不在别处硬编码期望版本。
 - 每个图标按钮都保留 `aria-label`，但 **tooltip 是可选装饰**：只有图标本身说不清动作
   （收起/展开哪一侧面板的箭头、操作菜单、拓扑/轨迹切换）或者能补充状态与后果

@@ -6,7 +6,9 @@
  * The format is `v0.0.x-<YYYY-MM-DD_HH:mm:ss>`, written without the leading
  * `v` in manifests (the header adds it): `0.0.11-2026-12-21_21:53:49`. The
  * semver base stays readable — a bare timestamp loses the release line —
- * while the timestamp says exactly when the build was stamped.
+ * while the timestamp says exactly when the build was stamped. In a CI
+ * deploy that is the deploy time: the page names when it was published,
+ * never a commit.
  *
  * Suffix resolution order:
  *   ASTRO_VERSION (explicit override: full semver, timestamp or hash)

@@ -974,7 +974,10 @@
   `0.0.11-2026-12-21_21:53:49` and the header adds the `v`; a bare timestamp
   loses the release line, so the semver base comes from `RELEASE_BASE` in
   `scripts/stamp-version.mjs` and is bumped with a release tag. The suffix is
-  the local build time (`buildTimestamp`); an explicit `ASTRO_VERSION` still
+  the build time (`buildTimestamp`): locally the moment `pnpm build` or the
+  pre-commit hook runs, in a CI deploy that run's own build moment — a
+  published page names when it was published, never a commit. An explicit
+  `ASTRO_VERSION` still
   overrides it (full semver, timestamp or a legacy hash).
 - Long-lived adapters (opencode / pi) stamp their own `package.json` version as
    `payload.captureVersion`; the service aggregates it per source into

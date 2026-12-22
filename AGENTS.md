@@ -741,11 +741,14 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   the header adds it) into all eight package manifests (root +
   opencode/deepseek/pi `package.json` + the four per-client `plugin.json`
   under hidden `.*/` dirs) and `src/config/app-config.ts`'s `appVersion`.
-  The suffix is the local build time (`buildTimestamp`); an explicit
-  `ASTRO_VERSION` still overrides it (full semver, timestamp or a legacy
-  hash). The base is `RELEASE_BASE` in that script, bumped alongside a
-  release tag. It runs as the `prebuild` hook (`pnpm build`);
-  `.githooks/pre-commit` re-stamps at commit time so the tree is never one
+  The suffix is the build time (`buildTimestamp`): locally that is the
+  moment `pnpm build` / the pre-commit hook runs, and in the CI deploy it is
+  the deploy time (the run's own `pnpm build` moment) — a deployed page names
+  when it was published, never a commit. An explicit `ASTRO_VERSION` still
+  overrides it (full semver, timestamp or a legacy hash). The base is
+  `RELEASE_BASE` in that script, bumped alongside a release tag. It runs as
+  the `prebuild` hook (`pnpm build`); `.githooks/pre-commit` re-stamps at
+  commit time so the tree is never one
   commit stale. Activate the hook once per clone with
   `git config core.hooksPath .githooks` (the config is local, not in the
   repo). Tests that assert a version read the manifest instead of pinning
