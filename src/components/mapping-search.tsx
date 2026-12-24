@@ -1,4 +1,4 @@
-import { CornerDownLeft, Search, SearchX } from "lucide-react";
+import { Search, SearchX } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { getAtomPlatformConfig } from "@/config/atom-platforms";
 import { canonicalEventNotes } from "@/config/mapping-copy";
@@ -57,6 +57,9 @@ export const MappingSearch = memo(function MappingSearch({
   onSelect: (entry: MappingSearchEntry) => void;
 }) {
   const [query, setQuery] = useState("");
+  /** The kind chips filter which class of result is listed — never the
+   * events on the page itself; picking a result still only highlights a row. */
+  const [kindFilter, setKindFilter] = useState<"all" | MappingSearchEntry["kind"]>("all");
   const [focusedIndex, setFocusedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -107,16 +110,18 @@ export const MappingSearch = memo(function MappingSearch({
   const needle = query.trim().toLowerCase();
   const results = useMemo(
     () =>
-      (needle
-        ? entries.filter((entry) => entry.haystack.includes(needle))
-        : entries
-      ).slice(0, 40),
-    [entries, needle],
+      entries
+        .filter((entry) => (kindFilter === "all" ? true : entry.kind === kindFilter))
+        .filter((entry) =>
+          needle ? entry.haystack.includes(needle) : true,
+        )
+        .slice(0, 40),
+    [entries, needle, kindFilter],
   );
 
   useEffect(() => {
     setFocusedIndex(0);
-  }, [query, open]);
+  }, [query, open, kindFilter]);
 
   useEffect(() => {
     if (!open) return;
@@ -182,6 +187,31 @@ export const MappingSearch = memo(function MappingSearch({
             onKeyDown={handleKeyDown}
           />
         </InputGroup>
+        {/* The kind tag is a FILTER condition, not decoration: pick a class
+         * to narrow the results, or leave 全部 to see events, atoms and
+         * sources side by side. */}
+        <div className="mapping-search__filters" role="group" aria-label="结果类型筛选">
+          <button
+            type="button"
+            className={cn(
+              "mapping-search__filter",
+              kindFilter === "all" && "is-active",
+            )}
+            onClick={() => setKindFilter("all")}
+          >
+            全部
+          </button>
+          {(Object.keys(kindLabels) as Array<MappingSearchEntry["kind"]>).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className={cn("mapping-search__filter", kindFilter === kind && "is-active")}
+              onClick={() => setKindFilter((current) => (current === kind ? "all" : kind))}
+            >
+              {kindLabels[kind]}
+            </button>
+          ))}
+        </div>
         <div className="mapping-search__meta">
           <span>{results.length} 个结果</span>
           <span>↑↓ 选择 · Enter 跳转 · Esc 关闭</span>
@@ -215,7 +245,6 @@ export const MappingSearch = memo(function MappingSearch({
                   <strong>{entry.title}</strong>
                   <small>{entry.description}</small>
                 </span>
-                <CornerDownLeft size={12} aria-hidden="true" />
               </Button>
             ))
           )}

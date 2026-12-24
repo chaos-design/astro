@@ -5,7 +5,9 @@ import {
   Cloud,
   Copy,
   FileJson,
-  Grid2X2,
+  GitBranch,
+  Inbox,
+  ListTree,
   Loader2,
   Plus,
   RotateCcw,
@@ -42,6 +44,8 @@ import {
   getEffectiveRule,
   type MappingRulesPayload,
 } from "@/lib/mapping-view-model";
+import { atomTypeLabel } from "@/lib/atom-types";
+import { toAtomicDefinition } from "@/lib/atomic-projection";
 import { cn } from "@/lib/utils";
 import type { PlatformId } from "@/types/trace";
 import {
@@ -95,8 +99,12 @@ export type MappingRulesViewProps = {
   sources: ReadonlyArray<{ id: string; label: string }>;
   onNotice: (message: string, tone?: "info" | "error") => void;
   onEffectiveMapChange: (map: Record<string, string> | null) => void;
-  /** Header search filters the rule table and the built-in tables in place. */
-  query?: string;
+  /**
+   * Header-search pick: a single event / atom name to HIGHLIGHT. It is
+   * deliberately not a filter — the whole table stays visible so the reader
+   * can compare the match against its neighbours.
+   */
+  highlight?: string;
   /** Optional controlled selection used by the header search dialog. */
   sourceId?: string;
   tableMode?: MappingTableMode;
@@ -158,7 +166,7 @@ function LayerLegend() {
 const modeIcons = {
   table: Table2,
   builtin: BookOpen,
-  graph: Grid2X2,
+  graph: ListTree,
 } as const;
 
 const MappingRulesView = memo(function MappingRulesView({
@@ -167,7 +175,7 @@ const MappingRulesView = memo(function MappingRulesView({
   sources,
   onNotice,
   onEffectiveMapChange,
-  query = "",
+  highlight = "",
   sourceId,
   tableMode: tableModeProp,
   focusToken = 0,
@@ -182,12 +190,14 @@ const MappingRulesView = memo(function MappingRulesView({
   const [docText, setDocText] = useState<string>(() => JSON.stringify(emptyDoc(), null, 2));
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [saving, setSaving] = useState(false);
-  const [showBuiltinJson, setShowBuiltinJson] = useState(false);
   /** Event chosen in the left table to inspect read-only in the editor. */
   const [inspectEvent, setInspectEvent] = useState<string | null>(null);
   const [focusRuleId, setFocusRuleId] = useState<string | null>(null);
   const [builtinEvent, setBuiltinEvent] = useState<string | null>(null);
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
+  /** The selected atom's 规则定义 JSON in the editor strip; expanded by
+   * default so the reader sees the rule data without an extra click. */
+  const [selectionJsonOpen, setSelectionJsonOpen] = useState(true);
 
   const source = sourceId ?? sourceState;
   const tableMode = tableModeProp ?? tableModeState;
@@ -212,6 +222,17 @@ const MappingRulesView = memo(function MappingRulesView({
     setInspectEvent(eventName);
     setEditMode("view");
   }, []);
+
+  // A search pick highlights rows (never hides them). An event pick matches
+  // the row's event name; an atom pick matches the atom that row lands on.
+  const highlightKey = highlight.trim().toLowerCase();
+  const rowMatchesHighlight = (
+    row: { eventName: string; builtinAtom: string; effectiveAtom: string },
+  ) =>
+    highlightKey !== "" &&
+    (row.eventName.toLowerCase() === highlightKey ||
+      row.builtinAtom.toLowerCase() === highlightKey ||
+      row.effectiveAtom.toLowerCase() === highlightKey);
 
   const sourceOptions = useMemo<SearchableOption[]>(
 
@@ -276,11 +297,12 @@ const MappingRulesView = memo(function MappingRulesView({
     void load();
   }, [load]);
 
-  // A search result carries a token so the table scrolls only on selection,
-  // not on every keystroke in the dialog.
+  // A search pick carries a token + the highlighted key. It scrolls the table
+  // to that row on selection (not on every keystroke) and paints it bright —
+  // it never hides the other rows.
   useEffect(() => {
-    if (!focusToken || !query.trim()) return;
-    const needle = query.trim().toLowerCase();
+    if (!focusToken || !highlight.trim()) return;
+    const needle = highlight.trim().toLowerCase();
     const frame = window.requestAnimationFrame(() => {
       const row = Array.from(
         document.querySelectorAll<HTMLElement>(".mapping-table tbody tr[data-event]"),
@@ -288,12 +310,14 @@ const MappingRulesView = memo(function MappingRulesView({
       row?.scrollIntoView({ block: "center", behavior: "smooth" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [focusToken, query, tableMode]);
+  }, [focusToken, highlight, tableMode]);
 
-  // One projection feeds every column, card and empty state below.
+  // One projection feeds every column, card and empty state below. The table
+  // is never filtered by a search pick (that would hide events the reader
+  // needs to compare) — a pick only highlights a row, so `query` stays "".
   const viewModel = useMemo(
-    () => buildMappingViewModel({ payload, source, query }),
-    [payload, source, query],
+    () => buildMappingViewModel({ payload, source, query: "" }),
+    [payload, source],
   );
   const builtinMap = payload?.builtinEventAtomMap || builtinEventAtomMap();
   const effectiveMap = useMemo(
@@ -308,10 +332,60 @@ const MappingRulesView = memo(function MappingRulesView({
     return () => onEffectiveMapChange(null);
   }, [effectiveMap, onEffectiveMapChange]);
 
-  const selectedBuiltinEvent =
-    viewModel.rows.find((row) => row.eventName === builtinEvent)?.eventName ??
-    viewModel.rows[0]?.eventName ??
+  // The event the editor follows: whatever the left column has explicitly
+  // picked (a clicked row wins; otherwise the builtin tab's pick). There is
+  // NO fallback to the table's first row — with nothing picked the editor
+  // shows the 暂无数据 card, and 新增规则 is the only way data appears.
+  const contextEvent =
+    (viewModel.rows.some((row) => row.eventName === inspectEvent)
+      ? inspectEvent
+      : null) ||
+    (viewModel.rows.some((row) => row.eventName === builtinEvent)
+      ? builtinEvent
+      : null) ||
     "";
+
+  // The selected event's editor data, one binding: the 查看规则 tab shows it
+  // as a visual rule, 表单 shows it as form data (only when a local rule
+  // exists), JSON 源码 shows it as JSON data. `localRuleId` is the rule in the
+  // editable document that owns this event — the form's data source.
+  const selection = useMemo(() => {
+    if (!contextEvent) return null;
+    const effective = getEffectiveRule(payload, source, contextEvent);
+    const json = JSON.stringify(
+      {
+        event: contextEvent,
+        builtinAtom: effective.builtinAtom,
+        effectiveAtom: effective.effectiveAtom,
+        layer: effective.rule?.layer ?? "builtin",
+        rule: effective.rule ?? null,
+      },
+      null,
+      2,
+    );
+    let localRuleId: string | null = null;
+    try {
+      const doc = JSON.parse(docText) as RuleDocument;
+      if (Array.isArray(doc?.rules)) {
+        const owned = doc.rules.find(
+          (r) => r.when?.event === contextEvent && (!r.source || r.source === source),
+        );
+        if (owned) localRuleId = owned.id;
+      }
+    } catch {
+      // Unparseable draft: the JSON tab will flag it, the form falls back to
+      // "no local rule yet".
+    }
+    return { event: contextEvent, effective, json, localRuleId };
+  }, [contextEvent, payload, source, docText]);
+
+  // The 表单 / JSON 源码 tabs follow the picked event; the read-only JSON data
+  // view resets to "full document" whenever the pick changes.
+  const [jsonFullDoc, setJsonFullDoc] = useState(false);
+  useEffect(() => {
+    setJsonFullDoc(false);
+  }, [contextEvent]);
+  const jsonReadOnly = editMode === "json" && !!selection && !jsonFullDoc;
 
   const validateText = useCallback((text: string) => {
     let doc: unknown;
@@ -373,7 +447,15 @@ const MappingRulesView = memo(function MappingRulesView({
       doc = emptyDoc();
     }
     if (!doc || typeof doc !== "object" || !Array.isArray((doc as RuleDocument).rules)) doc = emptyDoc();
+    // The draft starts from what the reader is already looking at: the
+    // selected event's current landing becomes the new rule's event + atom,
+    // so "新增规则" produces data for the selection instead of a blank Stop
+    // default the reader has to re-type.
     const rule = emptyRule(source);
+    if (contextEvent) {
+      rule.when.event = contextEvent as MappingRule["when"]["event"];
+      rule.then.atom = builtinMap[contextEvent] || rule.then.atom;
+    }
     const next: RuleDocument = {
       ...(doc as RuleDocument),
       rules: [...(doc as RuleDocument).rules, rule],
@@ -385,8 +467,8 @@ const MappingRulesView = memo(function MappingRulesView({
     // it is a poor first edit. The form now edits the very same document.
     setEditMode("form");
     setFocusRuleId(rule.id);
-    onNotice("已新增规则草稿：在表单里选择触发事件与目标原子，再保存到本地文件", "info");
-  }, [docText, source, validateText, onNotice]);
+    onNotice("已新增规则草稿：在表单里确认触发事件与目标原子，再保存到本地文件", "info");
+  }, [docText, source, validateText, onNotice, contextEvent, builtinMap]);
 
   /** Copy the event's current landing into a local, editable rule. This is the
    * "make this my own" path: a built-in landing (or a remote/local rule the
@@ -542,6 +624,7 @@ const MappingRulesView = memo(function MappingRulesView({
                         "is-inspectable",
                         row.overridden && "is-overridden",
                         inspectEvent === row.eventName && editMode === "view" && "is-inspected",
+                        rowMatchesHighlight(row) && "is-highlighted",
                       )}
                       onClick={() => inspectRow(row.eventName)}
                     >
@@ -587,6 +670,7 @@ const MappingRulesView = memo(function MappingRulesView({
                         className={cn(
                           "is-inspectable",
                           builtinEvent === row.eventName && "is-selected",
+                          rowMatchesHighlight(row) && "is-highlighted",
                         )}
                         onClick={() => {
                           setBuiltinEvent(row.eventName);
@@ -604,116 +688,124 @@ const MappingRulesView = memo(function MappingRulesView({
                 </table>
               </div>
             )}
-            <div className="mapping-builtin__preview">
-              <div className="mapping-builtin__preview-head">
-                <span>节点配置预览 · 点击上方事件切换</span>
-                <strong>{selectedBuiltinEvent}</strong>
-              </div>
-              <MappingNodePreview
-                atomId={builtinMap[selectedBuiltinEvent]}
-                eventName={selectedBuiltinEvent}
-              />
-            </div>
-            <button
-              type="button"
-              className="mapping-btn mapping-builtin__toggle"
-              onClick={() => setShowBuiltinJson((current) => !current)}
-            >
-              <FileJson size={13} /> {showBuiltinJson ? "收起 JSON" : "查看完整 JSON"}
-            </button>
-            {showBuiltinJson ? (
-              <JsonCodeBlock
-                className="mapping-builtin__json"
-                value={{
-                  eventAtomMap: builtinMap,
-                  captureRules: builtinCaptureRules(source),
-                }}
-              />
-            ) : null}
           </div>
         ) : (
-          <div className="mapping-graph" role="list" aria-label="事件到原子的分组关系">
+          <div className="mapping-connections" role="list" aria-label="事件到原子的连线">
+            <p className="mapping-connections__caption">{mappingViewCopy.graphCaption}</p>
             {(() => {
-              // One card per landing atom, events grouped under it. This reads
-              // as "which nodes exist on the canvas and which events feed each
-              // one" — the two-lane view left the reader to connect the lanes
-              // by eye, which was the "看不懂" part.
+              // Three kinds of relationship, in one picture:
+              //  1) event → landed atom (the routing this page edits),
+              //  2) overridden vs built-in (colour on the wire), and
+              //  3) atom → atom: the canvas edges, so a reader sees not just
+              //     "where an event lands" but "what that atom then feeds".
               const config = getAtomPlatformConfig();
-              const groups = new Map<string, { atom: string; builtin: string[]; overridden: string[] }>();
-              for (const row of viewModel.rows) {
-                if (row.effectiveAtom !== row.builtinAtom) continue;
-                const group =
-                  groups.get(row.effectiveAtom) ||
-                  { atom: row.effectiveAtom, builtin: [], overridden: [] };
-                group.builtin.push(row.eventName);
-                groups.set(row.effectiveAtom, group);
+              const labelOf = (id: string) =>
+                config.atoms.find((item) => item.id === id)?.label
+                || config.layers.find((item) => item.id === id)?.label
+                || id;
+              // atom → the atoms its canvas edges point to (deduped).
+              const downstream = new Map<string, string[]>();
+              for (const edge of config.edges) {
+                const [from, to] = edge;
+                if (!downstream.has(from)) downstream.set(from, []);
+                const list = downstream.get(from)!;
+                if (!list.includes(labelOf(to))) list.push(labelOf(to));
               }
-              for (const row of viewModel.rows) {
-                if (row.effectiveAtom === row.builtinAtom) continue;
-                const group =
-                  groups.get(row.effectiveAtom) ||
-                  { atom: row.effectiveAtom, builtin: [], overridden: [] };
-                group.overridden.push(row.eventName);
-                groups.set(row.effectiveAtom, group);
-              }
-              const atomMeta = (id: string) => {
-                const atom = config.atoms.find((item) => item.id === id);
-                if (atom) return { label: atom.label, description: atom.description, key: atom.key };
-                const layer = config.layers.find((item) => item.id === id);
-                return layer
-                  ? { label: layer.label, description: layer.description, key: String(layer.index) }
-                  : { label: id, description: "", key: "—" };
-              };
-              return [...groups.entries()]
-                .sort(
-                  (a, b) =>
-                    b[1].builtin.length + b[1].overridden.length -
-                    (a[1].builtin.length + a[1].overridden.length) ||
-                    a[0].localeCompare(b[0]),
-                )
-                .map(([atomId, group]) => {
-                  const meta = atomMeta(atomId);
-                  return (
-                    <div key={atomId} className="mapping-graph-card" role="listitem">
-                      <div className="mapping-graph-card__head">
-                        <strong>{meta.label}</strong>
-                        <code>{meta.key}</code>
-                        <span className="mapping-graph-card__count">
-                          {group.builtin.length + group.overridden.length} 个事件
-                        </span>
-                      </div>
-                      {meta.description ? <p className="mapping-graph-card__desc">{meta.description}</p> : null}
-                      {group.overridden.length ? (
-                        <div className="mapping-graph-card__section">
-                          <span className="mapping-graph-card__tag is-overridden">覆盖</span>
-                          {group.overridden.map((event) => (
-                            <button
-                              key={event}
-                              type="button"
-                              className="mapping-graph-node mapping-graph-node--override"
-                              onClick={() => inspectRow(event)}
-                            >
-                              {event}
-                            </button>
-                          ))}
-                        </div>
-                      ) : null}
-                      <div className="mapping-graph-card__section">
-                        <span className="mapping-graph-card__tag">内置</span>
-                        {group.builtin.map((event) => (
-                          <button
-                            key={event}
-                            type="button"
-                            className="mapping-graph-node"
-                            onClick={() => inspectRow(event)}
-                          >
-                            {event}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                });
+              const landedAtoms = new Map<string, { label: string; key: string }>();
+              const lanes = viewModel.rows.map((row) => {
+                const overridden = row.effectiveAtom !== row.builtinAtom;
+                const atom = config.atoms.find((item) => item.id === row.effectiveAtom);
+                const layer = config.layers.find(
+                  (item) => item.id === (atom?.layer ?? row.effectiveAtom),
+                );
+                const meta = {
+                  label: atom?.label ?? layer?.label ?? row.effectiveAtom,
+                  key: atom?.key ?? String(layer?.index ?? "—"),
+                };
+                if (!landedAtoms.has(row.effectiveAtom)) {
+                  landedAtoms.set(row.effectiveAtom, meta);
+                }
+                return { ...row, overridden, atomMeta: meta };
+              });
+              const atoms = [...landedAtoms.entries()];
+              const laneCount = Math.max(lanes.length, atoms.length, 1);
+              const laneH = 40;
+              const topPad = 14;
+              const svgW = 560;
+              const leftX = 168;
+              const rightX = svgW - 168;
+              const yOf = (index: number) => topPad + index * laneH + laneH / 2;
+              const leftIndex = new Map(lanes.map((row, index) => [row.eventName, index]));
+              const rightIndex = new Map(atoms.map(([id], index) => [id, index]));
+              return (
+                <div className="mapping-connections__lanes">
+                  <ul className="mapping-connections__lane mapping-connections__lane--events">
+                    {lanes.map((row) => (
+                      <li key={row.eventName} style={{ height: laneH }}>
+                        <button
+                          type="button"
+                          className={cn(
+                            "mapping-connections__node",
+                            row.overridden && "is-overridden",
+                          )}
+                          onClick={() => inspectRow(row.eventName)}
+                        >
+                          <strong>{row.eventName}</strong>
+                          <small>{row.note}</small>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mapping-connections__wires">
+                    <svg
+                      viewBox={`0 0 ${svgW} ${topPad * 2 + laneCount * laneH}`}
+                      style={{ height: topPad * 2 + laneCount * laneH }}
+                      aria-hidden="true"
+                    >
+                      {lanes.map((row) => {
+                        const from = yOf(leftIndex.get(row.eventName)!);
+                        const to = yOf(rightIndex.get(row.effectiveAtom)!);
+                        const midX = (leftX + rightX) / 2;
+                        return (
+                          <path
+                            key={row.eventName}
+                            d={`M ${leftX} ${from} C ${midX} ${from}, ${midX} ${to}, ${rightX} ${to}`}
+                            className={cn(
+                              "mapping-connections__wire",
+                              row.overridden && "is-overridden",
+                            )}
+                          />
+                        );
+                      })}
+                    </svg>
+                  </div>
+                  <ul className="mapping-connections__lane mapping-connections__lane--atoms">
+                    {atoms.map(([atomId, meta]) => {
+                      const feeds = lanes.filter((row) => row.effectiveAtom === atomId);
+                      const next = downstream.get(atomId) || [];
+                      return (
+                        <li key={atomId} style={{ height: laneH }}>
+                          <div className="mapping-connections__node is-atom">
+                            <strong>{meta.label}</strong>
+                            <code>{meta.key}</code>
+                            <small>
+                              {feeds.length} 事件
+                              {feeds.some((row) => row.overridden)
+                                ? ` · ${feeds.filter((row) => row.overridden).length} 覆盖`
+                                : ""}
+                            </small>
+                            {next.length ? (
+                              <span className="mapping-connections__flow" title="画布拓扑中的下游原子">
+                                下游 {next.join("、")}
+                              </span>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
             })()}
           </div>
         )}
@@ -753,26 +845,75 @@ const MappingRulesView = memo(function MappingRulesView({
           </button>
         </div>
         {editMode === "view" ? (
-          <RuleInspector
-            eventName={inspectEvent || selectedBuiltinEvent}
-            effective={getEffectiveRule(payload, source, inspectEvent || selectedBuiltinEvent)}
-            note={getCanonicalEventNote(inspectEvent || selectedBuiltinEvent)}
-            payload={payload}
-            source={source}
-            builtinMap={builtinMap}
-            onEdit={() => {
-              setEditMode("form");
-              const effective = getEffectiveRule(payload, source, inspectEvent || "");
-              if (effective.rule?.id) {
-                setFocusRuleId(effective.rule.id);
-              }
-            }}
-            onCopyAsCustom={handleCopyAsCustomRule}
-          />
+          contextEvent ? (
+          <>
+            {/* The selected event's node preview + rule definition live INSIDE
+             * the 查看规则 tab, so each tab owns exactly the content shown
+             * below it: form edits the local draft, JSON source edits the raw
+             * document, and the read-only view reads the selected event. */}
+            <div className="mapping-editor-context">
+              <div className="mapping-editor-context__head">
+                <span>节点配置预览 · {contextEvent}</span>
+                <strong>{builtinMap[contextEvent]}</strong>
+              </div>
+              <MappingNodePreview
+                atomId={builtinMap[contextEvent]}
+                eventName={contextEvent}
+              />
+              <button
+                type="button"
+                className="mapping-btn mapping-editor-context__json-toggle"
+                onClick={() => setSelectionJsonOpen((current) => !current)}
+                aria-expanded={selectionJsonOpen}
+              >
+                <FileJson size={13} /> {selectionJsonOpen ? "收起规则定义 JSON" : "规则定义 JSON"}
+              </button>
+              {selectionJsonOpen ? (
+                <JsonCodeBlock
+                  className="mapping-editor-context__json"
+                  value={
+                    (() => {
+                      const effective = getEffectiveRule(payload, source, contextEvent);
+                      return {
+                        event: contextEvent,
+                        builtinAtom: effective.builtinAtom,
+                        effectiveAtom: effective.effectiveAtom,
+                        rule: effective.rule,
+                      };
+                    })()
+                  }
+                />
+              ) : null}
+            </div>
+            <RuleInspector
+              eventName={contextEvent}
+              effective={getEffectiveRule(payload, source, contextEvent)}
+              note={getCanonicalEventNote(contextEvent)}
+              onEdit={() => {
+                setEditMode("form");
+                const effective = getEffectiveRule(payload, source, contextEvent);
+                if (effective.rule?.id) {
+                  setFocusRuleId(effective.rule.id);
+                }
+              }}
+              onCopyAsCustom={() => handleCopyAsCustomRule(contextEvent)}
+            />
+          </>
+          ) : (
+            <div className="mapping-editor-empty">
+              <Inbox size={18} aria-hidden="true" />
+              <p>{mappingViewCopy.editorEmpty}</p>
+              <div className="mapping-editor-empty__actions">
+                <button type="button" className="mapping-btn mapping-btn--primary" onClick={handleAddRule}>
+                  <Plus size={13} /> 新增规则
+                </button>
+              </div>
+            </div>
+          )
         ) : editMode === "form" ? (
           <FormEditor
             docText={docText}
-            focusRuleId={focusRuleId}
+            focusRuleId={focusRuleId ?? selection?.localRuleId}
             setDocText={setDocText}
             source={source}
             validateText={validateText}
@@ -783,14 +924,36 @@ const MappingRulesView = memo(function MappingRulesView({
             }
           />
         ) : (
-          <JsonCodeEditor
-            ariaLabel="规则 JSON 源码"
-            value={docText}
-            onChange={(text) => {
-              setDocText(text);
-              validateText(text);
-            }}
-          />
+          jsonReadOnly ? (
+            /* The 源码 tab follows the picked event: its rule data as JSON,
+             * read-only, with a switch back to the full editable document. */
+            <div className="mapping-json-readonly">
+              <div className="mapping-json-readonly__head">
+                <span>
+                  JSON 数据 · {selection.event}
+                  {selection.localRuleId ? "" : " · 尚无本地规则"}
+                </span>
+                <button
+                  type="button"
+                  className="mapping-btn"
+                  onClick={() => setJsonFullDoc(true)}
+                >
+                  编辑完整文档
+                </button>
+              </div>
+              <JsonCodeBlock value={JSON.parse(selection.json)} />
+            </div>
+          ) : (
+            <JsonCodeEditor
+              ariaLabel="规则 JSON 源码"
+              value={jsonFullDoc ? docText : selection?.json || docText}
+              onChange={(text) => {
+                setJsonFullDoc(true);
+                setDocText(text);
+                validateText(text);
+              }}
+            />
+          )
         )}
         {editMode !== "view" ? (
           <div className="mapping-save-bar">
@@ -829,6 +992,10 @@ const MappingRulesView = memo(function MappingRulesView({
                 </span>
               </div>
               <p className="mapping-source-card__note">{card.note}</p>
+              <p className="mapping-source-card__assoc">
+                <GitBranch size={11} aria-hidden="true" />
+                {card.assoc}
+              </p>
               {card.details.length ? (
                 <div className="mapping-source-meta">
                   {card.details.map((detail) => (
@@ -850,59 +1017,23 @@ const MappingRulesView = memo(function MappingRulesView({
  * Read-only inspector shown when a reader clicks a rule row on the left. It
  * answers "which rule decided this event and where does it land" using the
  * same projection as the canvas overlay — never a second precedence rule.
- * The "规则定义" block always shows real data: the winning local/remote rule
- * object, or the built-in landing it would copy from — so a built-in row is
- * never an empty panel.
+ * The node preview and the 规则定义 JSON live once, in the editor strip
+ * above; this card only adds the landing decision and the two actions.
  */
 function RuleInspector({
   eventName,
   effective,
   note,
-  payload,
-  source,
-  builtinMap,
   onEdit,
   onCopyAsCustom,
 }: {
   eventName: string;
   effective: ReturnType<typeof getEffectiveRule>;
   note: { category: string; meaning: string };
-  payload: MappingRulesPayload | null;
-  source: string;
-  builtinMap: Record<string, string>;
   onEdit: () => void;
   onCopyAsCustom: (eventName: string) => void;
 }) {
   const { rule, builtinAtom, effectiveAtom } = effective;
-  // The rule definition the reader can act on: the local/remote rule when one
-  // wins, otherwise the built-in landing (its capture rule + event map entry).
-  const detail = rule
-    ? {
-        layer: rule.layer || (rule.kind === "capture" ? "builtin" : "local"),
-        id: rule.id,
-        kind: rule.kind,
-        source: rule.source || "(所有来源)",
-        when: rule.when,
-        then: rule.then,
-      }
-    : {
-        layer: "builtin",
-        event: eventName,
-        builtinAtom,
-        source,
-        note: "内置落点 · 没有覆盖规则。可「复制为自定义规则」后编辑。",
-      };
-  const captureRule =
-    payload?.rules.find(
-      (r) =>
-        r.kind === "capture" &&
-        r.layer === "builtin" &&
-        r.when?.event === eventName &&
-        (!r.source || r.source === source),
-    ) ||
-    builtinCaptureRules(source).find(
-      (r) => r.when?.event === eventName && (!r.source || r.source === source),
-    );
   return (
     <div className="mapping-inspector">
       <div className="mapping-inspector__head">
@@ -919,17 +1050,6 @@ function RuleInspector({
         {rule ? (
           <span className="mapping-inspector__before">内置 {builtinAtom}</span>
         ) : null}
-      </div>
-      <MappingNodePreview atomId={effectiveAtom} eventName={eventName} />
-      <div className="mapping-inspector__json">
-        <div className="mapping-inspector__label">规则定义</div>
-        <JsonCodeBlock
-          value={
-            captureRule && !rule
-              ? { ...detail, capture: captureRule }
-              : detail
-          }
-        />
       </div>
       {rule ? (
         <button
@@ -974,6 +1094,19 @@ const atomOptions = ATOM_IDS.map((id) => {
     label: atom ? `${atom.label} · ${id}` : `${layer?.label ?? id} · ${id}`,
   };
 });
+
+/**
+ * The atom's TYPE badge, read from the SAME closed label table the LOG row and
+ * trajectory badges use (`atomTypeLabel`), so a reader who learned the label
+ * in the Flow view recognises it here — the rule editor never invents a
+ * second, free-text "type" vocabulary.
+ */
+function atomTypeTag(atomId: string) {
+  const atom = atomConfig.atoms.find((item) => item.id === atomId);
+  if (!atom) return null;
+  const definition = toAtomicDefinition(atom);
+  return atomTypeLabel(definition.key, definition.kind);
+}
 
 /** Editable `when.match` predicates. Each row is field + one closed op + value;
  *  the engine still owns precedence and interpretation. */
@@ -1246,12 +1379,22 @@ function FormEditor({
                 </div>
               </div>
               <div className="mapping-step__body">
-                <MappingSelect
-                  ariaLabel="目标原子"
-                  onChange={(value) => updateRule(index, { then: { ...rule.then, atom: value } })}
-                  options={atomOptions}
-                  value={atom}
-                />
+                <div className="mapping-step__atom-row">
+                  <MappingSelect
+                    ariaLabel="目标原子"
+                    onChange={(value) => updateRule(index, { then: { ...rule.then, atom: value } })}
+                    options={atomOptions}
+                    value={atom}
+                  />
+                  {atomTypeTag(atom) ? (
+                    <span
+                      className="mapping-step__type"
+                      title="与 LOG / 轨迹徽标同源的原子类型标签"
+                    >
+                      {atomTypeTag(atom)}
+                    </span>
+                  ) : null}
+                </div>
                 <MappingNodePreview atomId={atom} compact showEvent={false} />
               </div>
             </section>

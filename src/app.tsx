@@ -8364,12 +8364,21 @@ export default function App() {
             >
               <ListTree />
             </IconAction>
-            <IconAction
-              label="原子化规则"
-              onClick={() => {
-                window.open("./mapping/", "_blank", "noopener");
-              }}
-            >
+          <IconAction
+            label="原子化规则"
+            onClick={() => {
+              // Carry the currently selected agent (or its topology platform
+              // when "Others" has no platform) so the rule page opens on the
+              // source the reader is actually looking at, not the default.
+              const agentParam =
+                agentId !== OTHERS_AGENT_ID ? agentId : platformId;
+              window.open(
+                `./mapping/?agent=${encodeURIComponent(agentParam)}`,
+                "_blank",
+                "noopener",
+              );
+            }}
+          >
               <Grid2X2 />
             </IconAction>
           </div>

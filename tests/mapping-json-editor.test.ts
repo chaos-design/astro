@@ -26,12 +26,16 @@ test("the rule source and read-only views use the code editor", () => {
   // rule inspector and the built-in JSON view are the remaining code surfaces.
   assert.doesNotMatch(view, /ariaLabel="示例 payload"/);
   assert.doesNotMatch(view, /previewResult/);
-  assert.match(view, /<JsonCodeBlock[\s\S]*eventAtomMap: builtinMap/);
-  // The inspector's rule definition must always carry data: the winning rule
-  // object, or the built-in landing (+ capture rule) it would copy from —
-  // never an empty panel for a built-in row.
-  assert.match(view, /value=\{\s*captureRule && !rule/);
-  assert.match(view, /\{ \.\.\.detail, capture: captureRule \}/);
+  // The 规则定义 JSON now lives ONCE, in the middle editor strip, driven by
+  // the left column's selected event (`mapping-editor-context`) — the
+  // read-only inspector no longer duplicates it, so a built-in row is never
+  // an empty panel.
+  assert.match(view, /mapping-editor-context/);
+  assert.match(view, /<JsonCodeBlock[\s\S]*rule: effective\.rule/);
+  assert.doesNotMatch(view, /eventAtomMap: builtinMap/);
+  // The duplicate inspector JSON (capture-rule fallback) is retired.
+  assert.doesNotMatch(view, /value=\{\s*captureRule && !rule/);
+  assert.doesNotMatch(view, /\{ \.\.\.detail, capture: captureRule \}/);
   assert.doesNotMatch(view, /className="mapping-editor"/);
   // A built-in landing can be made the reader's own rule in one step: the
   // copy action lands in the form focused on the new draft.

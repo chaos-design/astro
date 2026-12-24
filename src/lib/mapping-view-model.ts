@@ -53,6 +53,14 @@ export type MappingCaptureRow = {
   id: string;
   from: string;
   to: string;
+  /**
+   * Tag chips for the 采集段 panel. Fixed vocabulary:
+   * - `<status>` (engine STATUSES) → "writes payload.status"
+   * - `改名 N` → "renames N payload fields to the canonical shape"
+   * - `条件 · <field> <op>` → "only fires when the payload field predicate holds"
+   * - `丢弃` → "event is dropped, never written to the trace"
+   * Definitions live in `mapping-copy.ts` (`captureTagDefs`), one spot.
+   */
   tags: string[];
 };
 
@@ -61,6 +69,8 @@ export type MappingLayerCard = {
   title: string;
   status: string;
   note: string;
+  /** One line explaining how this layer feeds the rule table on the left. */
+  assoc: string;
   details: Array<{ label: string; value: string }>;
 };
 
@@ -84,6 +94,15 @@ function winningRules(rules: MappingRule[], source: string) {
     if (!winners.has(event)) winners.set(event, rule);
   }
   return winners;
+}
+
+/**
+ * One "why this layer matters" line per card, so a reader stops asking what
+ * the right column is for: each card names how it feeds the table on the
+ * left instead of only describing where it is stored.
+ */
+function layerAssociation(id: RuleLayer | "builtin"): string {
+  return mappingViewCopy.layerAssoc[id];
 }
 
 /**
@@ -168,7 +187,7 @@ function layerCard(
     }
   }
 
-  return { id, title: mappingViewCopy.layerTitles[id], status, note, details };
+  return { id, title: mappingViewCopy.layerTitles[id], status, note, assoc: layerAssociation(id), details };
 }
 
 export function buildMappingViewModel({
@@ -217,6 +236,14 @@ export function buildMappingViewModel({
   const allCaptureRows = builtinCaptureRules(source).map((rule) => {
     const tags: string[] = [];
     if (rule.then?.status) tags.push(rule.then.status);
+    if (rule.then?.drop) tags.push("丢弃");
+    const match = rule.when?.match;
+    if (match && Object.keys(match).length > 0) {
+      for (const [field, clause] of Object.entries(match)) {
+        const [op] = Object.keys(clause);
+        tags.push(`条件 · ${field} ${op}`);
+      }
+    }
     if (rule.then?.rename) tags.push(`改名 ${Object.keys(rule.then.rename).length}`);
     return {
       id: rule.id,

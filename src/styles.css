@@ -3020,14 +3020,56 @@ pre,
   color: var(--text-caption);
 }
 
+/* The three edit modes read as ONE segmented control (a pill track with
+ * flush segments) instead of three loose buttons: the selected segment is a
+ * raised pill, the track owns the border, and the whole control sits in the
+ * editor column's sticky head band. */
 .mapping-mode-switch {
-  display: flex;
-  gap: 4px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 60%, var(--panel));
+  width: fit-content;
+  margin: 8px 12px;
+  position: sticky;
+  z-index: 3;
+  top: 44px;
 }
 
-.mapping-mode-btn,
+.mapping-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  border: none !important;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, var(--text));
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  /* Labels stay whole — a segment never squeezes its text; a too-narrow
+   * column wraps the control instead of compressing the tabs. */
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.mapping-mode-btn:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.mapping-mode-btn.is-active {
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--line) 80%, transparent);
+}
+
 .mapping-btn {
   display: inline-flex;
   align-items: center;
@@ -3043,22 +3085,13 @@ pre,
 
 /* Match the console header's function buttons: violet border + panel-hover on
  * hover, and the same violet edge / wash when selected — no per-page language. */
-.mapping-mode-btn,
 .mapping-btn:not(.mapping-btn--primary):not(.mapping-btn--add) {
   transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
 }
-.mapping-mode-btn:hover,
 .mapping-btn:not(.mapping-btn--primary):not(.mapping-btn--add):not(:disabled):hover {
   border-color: var(--violet) !important;
   color: var(--text);
   background: var(--panel-hover);
-}
-.mapping-mode-btn.is-active {
-  border-color: var(--violet) !important;
-  color: var(--text);
-  background: var(--panel-hover);
-  box-shadow: none;
-  font-weight: 600;
 }
 
 .mapping-btn--primary {
@@ -3360,40 +3393,6 @@ pre,
   border-bottom: 1px solid var(--line);
 }
 
-.mapping-capture-list {
-  overflow: auto;
-  max-height: 30%;
-  padding: 6px 10px;
-}
-
-.mapping-capture-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 0;
-  font-size: 0.72rem;
-  flex-wrap: wrap;
-}
-
-.mapping-capture-row code {
-  font-family: var(--font-mono, monospace);
-  color: var(--text);
-}
-
-.mapping-capture-id {
-  margin-left: auto;
-  color: var(--text-caption);
-  font-size: 0.66rem;
-}
-
-.mapping-tag {
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 0 4px;
-  color: var(--text-muted);
-  font-size: 0.66rem;
-}
-
 .mapping-empty {
   color: var(--muted-soft, var(--muted));
   font-size: var(--text-caption);
@@ -3563,6 +3562,23 @@ pre,
   font-size: var(--text-caption);
   line-height: 1.6;
 }
+
+/* Why this layer matters, tied to the left table: a branch-leaf icon + one
+   line so a reader stops asking "what is this for". */
+.mapping-source-card__assoc {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border: 1px dashed color-mix(in srgb, var(--teal) 40%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--teal) 6%, transparent);
+  color: var(--text-caption);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+.mapping-source-card__assoc svg { flex: none; color: var(--teal); margin-top: 1px; }
 
 .mapping-status {
   font-size: 0.68rem;
@@ -14099,25 +14115,32 @@ pre,
   font-weight: 700;
 }
 
-/* Column heads stick while their content scrolls, matching the console's
- * panel headers: same panel wash, blur and hairline. */
-.mapping-col__head,
-.mapping-mode-switch {
-  position: sticky;
-  z-index: 3;
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  backdrop-filter: blur(14px);
+/* Guide steps are now titled cards: a bold title line + a body sentence,
+   so the dropdown reads as a short manual instead of three loose lines. */
+.mapping-page__steps li > div { min-width: 0; flex: 1; }
+.mapping-page__steps li strong {
+  display: block;
+  color: var(--text);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.mapping-page__steps li p {
+  margin: 0;
+  color: var(--muted-soft, var(--muted));
 }
 
+/* Column heads stick while their content scrolls, matching the console's
+ * panel headers: same panel wash, blur and hairline. The segmented control
+ * carries its own sticky positioning inside the editor column. */
 .mapping-col__head {
+  position: sticky;
+  z-index: 3;
   top: 0;
   height: 44px;
   min-height: 44px;
-}
-
-.mapping-mode-switch {
-  top: 44px;
-  z-index: 2;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(14px);
 }
 
 .mapping-table th {
@@ -14169,24 +14192,25 @@ pre,
 .mapping-builtin__note svg { flex: none; color: var(--teal); }
 .mapping-builtin .mapping-table-wrap { flex: 1; }
 
-.mapping-builtin__toggle {
-  align-self: flex-start;
-  margin: 8px 12px;
-}
-
-.mapping-builtin__json {
-  max-height: 30%;
-  margin: 0 12px 12px;
-}
-
-/* A rule row is both an answer and a way in: the hover/selected wash mirrors
- * the console's list rows, and the read-only inspector reuses the same tokens. */
+/* A rule row is both an answer and a way in: hover keeps a soft wash, but a
+ * picked row marks itself with ONE leftmost highlight bar — no background
+ * flood, so the table's data ink stays intact. */
 .mapping-table tbody tr.is-inspectable { cursor: pointer; }
 .mapping-table tbody tr.is-inspectable:hover td {
   background: color-mix(in srgb, var(--violet) 10%, transparent);
 }
 .mapping-table tbody tr.is-inspected td {
-  background: color-mix(in srgb, var(--violet) 16%, transparent);
+  background: transparent;
+  box-shadow: inset 3px 0 var(--violet);
+}
+/* A search pick highlights a row (it never filters events out): the same
+ * leftmost bar, in teal, so "the one I jumped to" reads at a glance. */
+.mapping-table tbody tr.is-highlighted td {
+  background: transparent;
+  box-shadow: inset 3px 0 var(--teal);
+}
+.mapping-table tbody tr.is-highlighted strong {
+  color: var(--teal);
 }
 
 .mapping-inspector {
@@ -14239,9 +14263,7 @@ pre,
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
-.mapping-inspector__json { display: flex; flex-direction: column; gap: 5px; min-height: 0; }
 .mapping-inspector__edit { align-self: flex-start; }
-.mapping-inspector .mapping-node-preview { flex: none; }
 
 .mapping-form-empty {
   flex: 1;
@@ -14368,6 +14390,36 @@ pre,
   font-size: var(--text-body);
 }
 
+/* The result-kind tag is a FILTER row, not a per-row decoration: a compact
+   chip strip under the input narrows which class of result is listed. */
+.mapping-search__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: none;
+  padding: 8px 12px 0;
+}
+
+.mapping-search__filter {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  padding: 2px 9px;
+  font-size: var(--text-overline, 0.62rem);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+.mapping-search__filter:hover {
+  border-color: var(--violet);
+  color: var(--text);
+}
+.mapping-search__filter.is-active {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, transparent);
+}
+
 .mapping-search__meta {
   display: flex;
   flex: none;
@@ -14465,32 +14517,246 @@ pre,
 }
 
 .mapping-table--builtin tbody tr { cursor: pointer; }
-.mapping-table--builtin tbody tr:hover { background: var(--panel-hover); }
+.mapping-table--builtin tbody tr:hover { background: color-mix(in srgb, var(--violet) 10%, transparent); }
 .mapping-table--builtin tbody tr.is-selected {
-  background: color-mix(in srgb, var(--teal) 10%, transparent);
-  box-shadow: inset 2px 0 var(--teal);
+  background: transparent;
+  box-shadow: inset 3px 0 var(--teal);
+}
+.mapping-table--builtin tbody tr.is-highlighted {
+  background: transparent;
+  box-shadow: inset 3px 0 var(--teal);
+}
+.mapping-table--builtin tbody tr.is-highlighted strong {
+  color: var(--teal);
 }
 
-.mapping-builtin__preview {
+/* The node preview + rule-definition strip now lives in the editor column,
+   driven by the left column's selected event. It is a thin context band
+   above the form/JSON editors, not a duplicate of the left preview. */
+.mapping-editor-context {
   flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 10px 12px;
-  border-top: 1px solid var(--line);
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  border-bottom: 1px solid var(--line);
 }
 
-.mapping-builtin__preview-head {
+.mapping-editor-context__head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
   color: var(--muted);
-  font-size: var(--text-overline, 0.62rem);
+  font-size: var(--text-caption);
 }
 
-.mapping-builtin__preview-head strong {
+.mapping-editor-context__head strong {
   color: var(--teal);
   font-family: var(--font-mono, monospace);
+}
+
+.mapping-editor-context__json-toggle {
+  align-self: flex-start;
+}
+
+.mapping-editor-context__json {
+  max-height: 180px;
+}
+
+.mapping-editor-context .mapping-node-preview {
+  flex: none;
+}
+
+/* The 源码 tab's JSON-data view: the picked event's rule as JSON, read-only,
+ * with a head that names the event and offers a switch back to the doc. */
+.mapping-json-readonly {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.mapping-json-readonly__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+}
+
+/* No event picked and no local rule yet: one compact "nothing to show" card
+   with the two ways in, instead of a strip pointing at a phantom row. */
+.mapping-editor-empty {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 12px;
+  color: var(--muted-soft, var(--muted));
+}
+
+.mapping-editor-empty svg {
+  color: var(--teal);
+  opacity: 0.8;
+}
+
+.mapping-editor-empty p {
+  margin: 0;
+  max-width: 30ch;
+  font-size: var(--text-caption);
+  line-height: 1.6;
+  color: var(--muted-soft, var(--muted));
+}
+
+.mapping-editor-empty__actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* The rule form's 目标原子 step shows the atom's TYPE badge from the same
+   closed table the LOG / trajectory rows use, so the two views agree. */
+.mapping-step__atom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mapping-step__atom-row .mapping-select[data-slot="select-trigger"] {
+  flex: 1;
+}
+
+.mapping-step__type {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--violet) 45%, var(--line));
+  border-radius: 4px;
+  color: var(--violet);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* An atom card's canvas-downstream atoms: a small teal chip under the node,
+   completing the 事件→原子→原子 relationship in the graph. */
+.mapping-connections__flow {
+  display: block;
+  margin-top: 2px;
+  color: var(--teal);
+  font-size: 0.6rem;
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 关系图 as an event→atom two-lane connection view: events left, landed
+   atoms right, one wire per routing. Purple wire = overridden by a rule;
+   grey = the built-in landing. */
+.mapping-connections {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mapping-connections__caption {
+  margin: 0;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.55;
+  max-width: 60ch;
+}
+
+.mapping-connections__lanes {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(180px, 220px) minmax(220px, 1fr);
+  align-items: start;
+}
+
+.mapping-connections__lane {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mapping-connections__lane li {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+}
+
+.mapping-connections__wires {
+  align-self: stretch;
+  position: relative;
+  overflow: hidden;
+}
+
+.mapping-connections__wires svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.mapping-connections__wire {
+  fill: none;
+  stroke: color-mix(in srgb, var(--muted) 55%, transparent);
+  stroke-width: 1;
+}
+
+.mapping-connections__wire.is-overridden {
+  stroke: var(--violet);
+  stroke-width: 1.5;
+}
+
+.mapping-connections__node {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-raised, var(--panel));
+  cursor: pointer;
+  text-align: left;
+}
+
+.mapping-connections__node strong {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+  color: var(--text);
+}
+
+.mapping-connections__node small {
+  font-size: 0.62rem;
+  color: var(--text-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mapping-connections__node.is-overridden strong { color: var(--violet); }
+
+.mapping-connections__node.is-atom {
+  cursor: default;
+}
+
+.mapping-connections__node.is-atom code {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.62rem;
+  color: var(--teal);
 }
 
 /* Atom node preview: the canvas node's config as a compact card. */

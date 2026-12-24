@@ -109,9 +109,11 @@ test("console mapping entry opens the standalone page instead of the cramped can
   // The toolbar entry must navigate to the dedicated page, not set the
   // fourth canvas view (which squeezed the editor into a side column).
   assert.match(app, /label="原子化规则"/);
+  // The toolbar entry deep-links the selected agent so the rule page opens
+  // on the source the reader is actually looking at, not the default.
   assert.match(
     app,
-    /window\.open\("\.\/mapping\/", "_blank", "noopener"\)/,
+    /window\.open\(\s*`\.\/mapping\/\?agent=\$\{encodeURIComponent\(agentParam\)\}`/,
   );
   assert.doesNotMatch(app, /setActiveView\("mapping"\)/);
   // A persisted mapping view would reopen the console into that dead-end
@@ -199,6 +201,58 @@ test("the agent switch and the mapping source switch share one searchable picker
   assert.doesNotMatch(agent, /useState\(false\)/);
 });
 
+test("mapping graph mode is an event→atom connection view with a caption", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  const styles = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf8");
+  assert.match(view, /mapping-connections__lanes/);
+  assert.match(view, /mapping-connections__wire/);
+  assert.match(view, /mappingViewCopy\.graphCaption/);
+  assert.match(styles, /\.mapping-connections__wire\.is-overridden/);
+  assert.match(styles, /\.mapping-connections__lanes \{[\s\S]*grid-template-columns/);
+});
+
+test("采集段 tag vocabulary has one definition table; panel was retired", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  const copy = readFileSync(
+    path.resolve(process.cwd(), "src/config/mapping-copy.ts"),
+    "utf8",
+  );
+  const model = readFileSync(
+    path.resolve(process.cwd(), "src/lib/mapping-view-model.ts"),
+    "utf8",
+  );
+  // The 采集段 panel (rules + tag chips + legend) was redundant with the
+  // event table and the editor strip, so it no longer renders.
+  assert.doesNotMatch(view, /mapping-capture-panel/);
+  assert.doesNotMatch(view, /mapping-tag-legend/);
+  // The tag definitions stay a single table in mapping-copy for docs and
+  // future surfaces; the view model still exposes the tag vocabulary.
+  assert.match(copy, /captureTagDefs: \[/);
+  for (const key of ["status", "改名", "条件", "丢弃"]) {
+    assert.ok(copy.includes(`key: "${key}"`), key);
+  }
+  assert.match(model, /tags\.push\(`改名/);
+  assert.match(model, /tags\.push\("丢弃"\)/);
+});
+
+test("console mapping entry deep-links the selected agent; page reads it", () => {
+  const main = readFileSync(
+    path.resolve(process.cwd(), "src/mapping-main.tsx"),
+    "utf8",
+  );
+  const app = readFileSync(path.resolve(process.cwd(), "src/app.tsx"), "utf8");
+  assert.match(app, /agentParam =[\s\S]{0,120}agentId !== OTHERS_AGENT_ID \? agentId : platformId/);
+  assert.match(main, /new URLSearchParams\(window\.location\.search\)\.get\("agent"\)/);
+  // An unknown ?agent value must fall back to the default source.
+  assert.match(main, /match \? match\.id : sources\[0\]\?\.id/);
+});
+
 test("built-in rules remain a mode and a new rule lands in the form editor", () => {
   const view = readFileSync(
     path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
@@ -211,7 +265,10 @@ test("built-in rules remain a mode and a new rule lands in the form editor", () 
   assert.match(view, /export type MappingTableMode = "table" \| "builtin" \| "graph"/);
   assert.match(copy, /label: "内置规则"/);
   assert.match(view, /viewModel\.modeOptions\.map/);
-  assert.match(view, /查看完整 JSON/);
+  // The full 规则定义 JSON dump now lives in the middle editor strip, driven
+  // by the left column's selected event — not under the built-in table.
+  assert.match(view, /规则定义 JSON/);
+  assert.doesNotMatch(view, /查看完整 JSON/);
   assert.match(view, /setEditMode\("form"\)[\s\S]{0,120}setFocusRuleId\(rule\.id\)/);
   assert.match(view, /ref=\{rule\.id === focusRuleId \? focusRef : undefined\}/);
   assert.match(view, /ruleSummary\(rule\)/);
@@ -256,7 +313,7 @@ test("built-in events expose their node config; rule form uses 1-2-3 progression
     path.resolve(process.cwd(), "src/components/mapping-node-preview.tsx"),
     "utf8",
   );
-  assert.match(view, /<MappingNodePreview[\s\S]*eventName=\{selectedBuiltinEvent\}/);
+  assert.match(view, /<MappingNodePreview[\s\S]*eventName=\{contextEvent\}/);
   assert.match(view, /setBuiltinEvent\(row\.eventName\);[\s\S]{0,80}inspectRow\(row\.eventName\)/);
   assert.match(view, /mapping-step--event/);
   assert.match(view, /mapping-step--atom/);
@@ -276,11 +333,15 @@ test("the view renders the view model instead of scattered raw payload fields", 
     "utf8",
   );
   assert.match(model, /export function buildMappingViewModel/);
-  assert.match(view, /buildMappingViewModel\(\{ payload, source, query \}\)/);
+  // The table is never filtered by a search pick (that would hide events the
+  // reader needs to compare): a pick only highlights a row, so the model is
+  // always built with an empty query.
+  assert.match(view, /buildMappingViewModel\(\{ payload, source, query: "" \}\)/);
   assert.match(view, /viewModel\.rows\.map/);
   assert.match(view, /viewModel\.layers\.map/);
-  // The capture segment block was redundant with the source cards; the
-  // read-only inspector now uses the same precedence projection as the canvas.
+  // The 采集段 panel was retired as redundant with the event table; the view
+  // model still projects captureRows for the header's rule count, but the
+  // view no longer renders a capture list.
   assert.doesNotMatch(view, /viewModel\.captureRows\.map/);
   assert.match(view, /getEffectiveRule\(payload, source/);
   // The redundant footer note is gone; the same facts live in the source cards.

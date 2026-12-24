@@ -6,10 +6,10 @@ import React, {
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ArrowLeft,
   Boxes,
   CircleHelp,
   Info,
+  Orbit,
   Search,
   TriangleAlert,
   X,
@@ -78,11 +78,28 @@ function MappingPage() {
     return resolved.base;
   });
   const [notices, setNotices] = useState<Notice[]>([]);
-  const [query, setQuery] = useState("");
   const [guideOpen, setGuideOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [source, setSource] = useState<string>(sources[0]?.id || "opencode");
+  const [source, setSourceState] = useState<string>(() => {
+    // The console's "原子化规则" entry deep-links the selected agent
+    // (`?agent=<id>`); open straight on that source when it is a known one,
+    // otherwise keep the default.
+    const fromUrl = new URLSearchParams(window.location.search).get("agent") || "";
+    const match = sources.find((option) => option.id === fromUrl);
+    return match ? match.id : sources[0]?.id || "opencode";
+  });
+  const setSource = useCallback((next: string) => {
+    setSourceState(next);
+    // Bidirectional link with ?agent=: a picker choice rewrites the query
+    // string (replaceState — no history spam) so the URL stays shareable and
+    // the agent label and the link always agree.
+    const url = new URL(window.location.href);
+    url.searchParams.set("agent", next);
+    window.history.replaceState(null, "", url.toString());
+  }, []);
   const [tableMode, setTableMode] = useState<MappingTableMode>("table");
+  // Search results highlight a row; they never filter events out.
+  const [highlight, setHighlight] = useState("");
   const [focusToken, setFocusToken] = useState(0);
   const [theme, setTheme] = useState<Theme>(
     () =>
@@ -141,18 +158,20 @@ function MappingPage() {
     return () => window.removeEventListener("keydown", handleShortcut);
   }, []);
 
-  // A search result selects the matching source/tab and bumps the token that
-  // scrolls the rule table to the row. No server state is touched.
+  // A search result sets the source/tab, then HIGHLIGHTS the matching row.
+  // It never filters events out: `highlight` is a single row key (event or
+  // atom), so the whole table stays visible and the reader sees the match in
+  // context instead of a reduced list. No server state is touched.
   const handleSearchSelect = useCallback((entry: MappingSearchEntry) => {
     if (entry.kind === "source") {
       setSource(entry.value);
-      setQuery("");
+      setHighlight("");
     } else {
-      setQuery(entry.value);
+      setHighlight(entry.value);
       setTableMode(entry.mode);
     }
     setFocusToken((current) => current + 1);
-  }, []);
+  }, [setSource]);
 
   // The canvas uses this callback to overlay effective atoms on the trace; a
   // standalone page has no canvas, so the map is simply acknowledged.
@@ -176,6 +195,20 @@ function MappingPage() {
             </span>
             <small>ATOM MAPPING · 原子化规则配置</small>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mapping-page__back"
+            aria-label="返回主控制台"
+            onClick={() => {
+              window.location.href = "./";
+            }}
+          >
+            {/* A planet + orbit ring, not a generic back arrow: it reads as
+             * "step back to the whole system" and fits the ASTRO brand. */}
+            <Orbit aria-hidden="true" />
+          </Button>
         </div>
         <div className="mapping-page__spacer" aria-hidden="true" />
         <div className="studio-header__actions mapping-page__actions">
@@ -213,9 +246,12 @@ function MappingPage() {
               </DropdownMenuLabel>
               <ol className="mapping-page__steps">
                 {mappingViewCopy.guideSteps.map((step, index) => (
-                  <li key={step}>
+                  <li key={step.title}>
                     <span className="mapping-page__step-n">{index + 1}</span>
-                    <div>{step}</div>
+                    <div>
+                      <strong>{step.title}</strong>
+                      <p>{step.body}</p>
+                    </div>
                   </li>
                 ))}
               </ol>
@@ -224,18 +260,6 @@ function MappingPage() {
           <div className="header-icon-group">
             <ThemeSwitcher theme={theme} onChange={setTheme} />
             <RepositoryLink />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="mapping-page__back"
-              aria-label="返回主控制台"
-              onClick={() => {
-                window.location.href = "./";
-              }}
-            >
-              <ArrowLeft aria-hidden="true" />
-            </Button>
           </div>
         </div>
       </header>
@@ -274,7 +298,7 @@ function MappingPage() {
           apiBase={apiBase}
           joinApi={joinApi}
           focusToken={focusToken}
-          query={query}
+          highlight={highlight}
           sourceId={source}
           tableMode={tableMode}
           sources={sources}

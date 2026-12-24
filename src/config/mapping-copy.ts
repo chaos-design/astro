@@ -107,16 +107,56 @@ export const mappingViewCopy = Object.freeze({
   modes: [
     { id: "table", label: "当前规则", hint: "生效落点、内置落点与规则来源" },
     { id: "builtin", label: "内置规则", hint: "只读的内置事件表与采集段" },
-    { id: "graph", label: "关系图", hint: "事件到落点的一览" },
+    { id: "graph", label: "关系图", hint: "事件 → 原子连线：每条线是一次路由" },
   ] as const,
   tableHeads: ["事件（含义）", "内置落点", "当前落点", "规则来源"] as const,
   builtinHeads: ["事件（含义）", "内置落点"] as const,
+  graphCaption:
+    "左栏规范事件 → 右栏原子：每条连线是一次路由，灰色为内置、紫色为本地/远程规则覆盖。原子卡片下方的「下游 …」列出它在画布拓扑里接着流向的原子，补全事件→原子→原子的完整关联。",
+  /** One sentence per 采集段 tag class, so a reader decodes what `failed`,
+   * `改名 3`, `条件 · …` or `丢弃` actually do. `key` is the tag prefix the
+   * chip is grouped under; the view resolves a concrete chip to its class
+   * (`status` chips are the closed status values themselves). */
+  captureTagDefs: [
+    {
+      key: "status",
+      label: "status（failed / terminated / waiting / aborted / cancelled / canceled / interrupted）",
+      meaning: "把 payload.status 写进白名单里的某个值，例如 failed = 标记这条事件为失败终态，控制台据此显示异常。",
+    },
+    {
+      key: "改名",
+      label: "改名 N",
+      meaning: "把 N 个 payload 字段从宿主原名改名为统一载荷字段名（如 toolCallId → toolUseId），让不同来源的字段对齐。",
+    },
+    {
+      key: "条件",
+      label: "条件 · 字段 谓词",
+      meaning: "命中条件：只对满足该 payload 字段谓词（= / ∈ / 存在 / >）的事件生效，其余事件按原名称透传。",
+    },
+    {
+      key: "丢弃",
+      label: "丢弃",
+      meaning: "采集段命中后不写 trace，直接丢掉这条事件。",
+    },
+  ] as const,
   help: "规则只改画布落点，不改运行状态、异常分类或 N LIVE。远程规则默认关闭。",
   noLocalRules: "还没有本地规则。内置规则已在生效；新增一条即可覆盖某个事件的落点。",
   captureEmpty:
     "这个来源没有采集段改写。宿主事件按原名称进入规范事件，规则表仍可调整落点。",
-  sourcesTitle: "规则层级与状态",
-  sourcesHint: "规则从哪里加载、当前是否生效。内置随程序只读，本地文件可编辑，远程默认关闭。",
+  /** Shown in the editor column when no event / atom is selected and there is
+   * no local rule yet: one clear "nothing to show" card with the two ways in. */
+  editorEmpty:
+    "还没有选中事件。在左栏点一个事件（或点「新增规则」），这里会显示它的节点配置、规则定义和落点。",
+  sourcesTitle: "规则从哪加载（层级）",
+  sourcesHint:
+    "规则分三层加载，高层覆盖低层的落点：内置（程序自带，只读）→ 本地文件（你保存的）→ 远程（默认关）。同名事件以最高层的规则为准。",
+  /** One line per layer card saying WHY it is here and how it relates to the
+   * table on the left — the reader stops asking "what is this for". */
+  layerAssoc: {
+    builtin: "默认落点来源：左表「内置落点」列的每一项都来自这一层，只读、随程序分发。",
+    local: "你编辑的规则落这里：左表「当前落点」被本地规则覆盖时，徽标就变成本地文件。",
+    remote: "团队共享的只读规则，默认关；启用后与本地规则一同参与覆盖，优先级高于本地。",
+  } as const,
   layerTitles: {
     builtin: "内置规则",
     local: "本地文件",
@@ -129,11 +169,28 @@ export const mappingViewCopy = Object.freeze({
   } as const,
   remoteMissing:
     "远程规则默认关闭。在 config.yaml 配置 mapping.remote 与 remoteOrigins 后重启服务即可启用。",
-  guideTitle: "三步看懂规则页",
+  guideTitle: "使用指南",
   guideSteps: [
-    "看当前规则：左栏选来源，「当前规则」列出每个事件的内置落点与当前落点，徽标显示规则来源。",
-    "改一条规则：中栏点「新增规则」，选事件、目标原子和作用范围，试算后保存到本地文件。",
-    "核对来源：右栏显示内置规则、本地文件、远程规则的状态；规则只改画布落点。",
+    {
+      title: "看懂当前落点",
+      body: "左栏「当前规则」逐行列出每个规范事件的 内置落点 与 当前落点；被本地/远程规则覆盖的行徽标变彩色。点任意一行，中栏「查看规则」立刻显示该事件的节点配置、规则定义和画布落点。",
+    },
+    {
+      title: "改一条规则",
+      body: "中栏点「新增规则」，按 1 触发事件 → 2 目标原子 → 3 作用范围 填写；「表单」和「JSON 源码」两个 tab 编辑的是同一份本地文档。改完点「保存到本地文件」即生效，无需重启。",
+    },
+    {
+      title: "用搜索快速定位",
+      body: "⌘/Ctrl+K 打开搜索，输入事件、原子或来源名；回车后列表只高亮并滚动到那一行（不会过滤掉其它事件），方便对照内置与当前落点。",
+    },
+    {
+      title: "看关系全貌",
+      body: "左栏切到「关系图」：左侧事件、右侧原子，连线展示事件→原子的路由；紫色线是被本地/远程规则覆盖的落点，灰色是内置默认。",
+    },
+    {
+      title: "核对规则来源",
+      body: "右栏「规则从哪加载」显示三层（内置/本地/远程）各自的加载状态与条数：同名事件永远以最高层的规则为准，规则只改画布落点，不改运行状态、异常分类或 N LIVE。",
+    },
   ] as const,
 });
 
