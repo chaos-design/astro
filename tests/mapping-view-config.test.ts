@@ -77,10 +77,12 @@ test("standalone mapping page is a separate build entry, not the root console", 
     "utf8",
   );
   // Dedicated HTML entry with its own root, relative assets, no console app.
-  // The root carries a themed boot shell (spinner + brand + hint) so a stale
-  // build that fails to mount never shows a blank screen.
-  assert.match(html, /<div id="mapping-root">[\s\S]*正在加载原子化规则配置页/);
-  assert.match(html, /mapping-boot__spinner/);
+  // The root carries a themed boot shell (centered skeleton, no spinner — the
+  // page has ONE loading language) so a stale build that fails to mount never
+  // shows a blank screen.
+  assert.match(html, /<div id="mapping-root">/);
+  assert.match(html, /mapping-boot__skeleton/);
+  assert.doesNotMatch(html, /mapping-boot__spinner/);
   assert.match(html, /src="\/src\/mapping-main\.tsx"/);
   // No <base> tag: the nested entry's ../assets/ URLs are document-relative
   // and resolve at any deployment depth. A <base href="../"> double-hopped

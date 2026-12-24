@@ -19,19 +19,19 @@
     <title>ASTRO · 原子化规则</title>
   </head>
   <body>
-    <!-- React replaces this boot shell on mount. It mirrors the console's
-         loading treatment (spinner + brand + hint) and reads the theme
+    <!-- React replaces this boot shell on mount. It uses the SAME skeleton
+         treatment as the post-mount view (a centered cluster of pulsing bars,
+         no spinner) so the page has ONE loading language. It reads the theme
          variables with dark fallbacks, so it stays themed even before the
          stylesheet arrives. The style lives inside #mapping-root so a mount
          clears it with the rest of the placeholder. -->
     <div id="mapping-root">
-      <div class="mapping-boot" role="status">
-        <div class="mapping-boot__spinner" aria-hidden="true"></div>
-        <div class="mapping-boot__brand">ASTRO</div>
-        <div class="mapping-boot__title">正在加载原子化规则配置页…</div>
-        <div class="mapping-boot__hint">
-          若长时间停留：请确认访问的是新版构建（必要时重启本地服务），并检查网络 /
-          服务是否可达。
+      <div class="mapping-boot" role="status" aria-label="正在加载原子化规则配置页">
+        <div class="mapping-boot__skeleton" aria-hidden="true">
+          <span class="mapping-boot__bar is-title"></span>
+          <span class="mapping-boot__bar"></span>
+          <span class="mapping-boot__bar is-short"></span>
+          <span class="mapping-boot__bar"></span>
         </div>
       </div>
       <style>
@@ -42,52 +42,45 @@
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 14px;
-          text-align: center;
-          padding: 24px;
           background: var(--bg, #07090e);
           color: var(--text, #dbe5f2);
           font-family:
             var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto,
               sans-serif);
         }
-        .mapping-boot__spinner {
-          width: 36px;
-          height: 36px;
-          border-radius: 50%;
-          border: 3px solid var(--line, #1a2230);
-          border-top-color: var(--teal, #2dd4bf);
-          animation: mapping-boot-spin 0.9s linear infinite;
+        /* One centered cluster of pulsing bars — the pre-mount twin of the
+           post-mount skeleton (same flow), so there is no second loading
+           treatment (spinner) on the page. */
+        .mapping-boot__skeleton {
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 8px;
+          width: 220px;
         }
-        .mapping-boot__brand {
-          font-family: var(
-            --font-mono,
-            ui-monospace, SFMono-Regular, Menlo, monospace
+        .mapping-boot__bar {
+          height: 10px;
+          border-radius: 4px;
+          background: linear-gradient(
+            100deg,
+            var(--line, #1a2230) 0%,
+            color-mix(in srgb, var(--teal, #2dd4bf) 34%, var(--line, #1a2230))
+              48%,
+            var(--line, #1a2230) 100%
           );
-          font-size: 13px;
-          font-weight: 700;
-          letter-spacing: 0.26em;
-          color: var(--teal, #2dd4bf);
+          background-size: 220% 100%;
+          animation: mapping-boot-flow 1.6s ease-in-out infinite;
         }
-        .mapping-boot__title {
-          font-size: 14px;
-          font-weight: 600;
-        }
-        .mapping-boot__hint {
-          max-width: 380px;
-          font-size: 12px;
-          line-height: 1.6;
-          color: var(--muted, #8a94a6);
-        }
-        @keyframes mapping-boot-spin {
-          to {
-            transform: rotate(360deg);
-          }
+        .mapping-boot__bar.is-title { height: 16px; width: 62%; }
+        .mapping-boot__bar.is-short { width: 44%; }
+        .mapping-boot__bar:nth-child(2n) { animation-delay: 0.16s; }
+        .mapping-boot__bar:nth-child(3n) { animation-delay: 0.32s; }
+        @keyframes mapping-boot-flow {
+          0%, 100% { background-position: 180% 0; opacity: 0.55; }
+          50% { background-position: -60% 0; opacity: 1; }
         }
         @media (prefers-reduced-motion: reduce) {
-          .mapping-boot__spinner {
-            animation: none;
-          }
+          .mapping-boot__bar { animation: none; }
         }
       </style>
     </div>

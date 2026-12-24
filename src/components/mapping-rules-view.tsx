@@ -533,23 +533,18 @@ const MappingRulesView = memo(function MappingRulesView({
   );
 
   if (loading && !payload) {
-    // Three skeleton tracks mirror the workspace that is about to appear; a
-    // violet signal sweeps each row like a flow packet (see styles.css).
+    // One loading language for the whole page: a centered cluster of pulsing
+    // skeleton bars (no spinner, no three-column flood) sitting in the middle
+    // of the view while the rules payload streams in.
     return (
       <div className="mapping-view mapping-view--loading" role="status" aria-live="polite">
         <span className="sr-only">正在加载原子化规则…</span>
-        {[0, 1, 2].map((column) => (
-          <div className="mapping-skeleton-col" key={column} aria-hidden="true">
-            <div className="mapping-skeleton-row is-head" />
-            <div className="mapping-skeleton-row is-short" />
-            {Array.from({ length: 7 }, (_, row) => (
-              <div
-                className={cn("mapping-skeleton-row", row % 3 === 0 ? "is-mid" : "")}
-                key={row}
-              />
-            ))}
-          </div>
-        ))}
+        <div className="mapping-skeleton" aria-hidden="true">
+          <div className="mapping-skeleton__bar is-title" />
+          <div className="mapping-skeleton__bar" />
+          <div className="mapping-skeleton__bar is-short" />
+          <div className="mapping-skeleton__bar" />
+        </div>
       </div>
     );
   }
