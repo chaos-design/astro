@@ -41,9 +41,13 @@ test("the rule source and read-only views use the code editor", () => {
   // copy action lands in the form focused on the new draft.
   assert.match(view, /复制为自定义规则/);
   assert.match(view, /handleCopyAsCustomRule/);
-  // Read-only "view rule" mode has no save target — the save bar only exists
-  // for the form/JSON editing modes.
-  assert.match(view, /editMode !== "view" \? \(\s*\n\s*<div className="mapping-save-bar">/);
+  // Read-only surfaces (view mode, and the JSON 数据 reference view) have no
+  // save target — the save bar only exists on the editable surfaces: 表单, or
+  // JSON 源码 after entering 编辑 mode (jsonFullDoc).
+  assert.match(
+    view,
+    /editMode === "form" \|\| \(editMode === "json" && jsonFullDoc\) \? \(\s*\n\s*<div className="mapping-save-bar">/,
+  );
 });
 
 test("the editor mirrors tokens behind one authoritative textarea", () => {

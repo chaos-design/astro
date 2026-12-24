@@ -3067,7 +3067,12 @@ pre,
   background: var(--surface-raised, var(--surface));
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--line) 80%, transparent);
+  /* The selected segment must read at a glance: a violet outline + tinted wash
+   * on the raised pill, not just a background swap. */
+  outline: 1.5px solid var(--violet);
+  outline-offset: -1.5px;
+  background: color-mix(in srgb, var(--violet) 16%, var(--surface-raised, var(--surface)));
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--violet) 45%, transparent);
 }
 
 .mapping-btn {
@@ -14192,21 +14197,23 @@ pre,
 .mapping-builtin__note svg { flex: none; color: var(--teal); }
 .mapping-builtin .mapping-table-wrap { flex: 1; }
 
-/* A rule row is both an answer and a way in: hover keeps a soft wash, but a
- * picked row marks itself with ONE leftmost highlight bar — no background
- * flood, so the table's data ink stays intact. */
+/* A rule row is both an answer and a way in: hover keeps a soft wash, and a
+ * picked row marks itself with a full-row wash + the leftmost highlight bar
+ * (same language as the 内置规则 selected row), so the pick is unmistakable
+ * while the table's data ink stays readable. */
 .mapping-table tbody tr.is-inspectable { cursor: pointer; }
 .mapping-table tbody tr.is-inspectable:hover td {
   background: color-mix(in srgb, var(--violet) 10%, transparent);
 }
 .mapping-table tbody tr.is-inspected td {
-  background: transparent;
+  background: color-mix(in srgb, var(--violet) 14%, transparent);
   box-shadow: inset 3px 0 var(--violet);
 }
 /* A search pick highlights a row (it never filters events out): the same
- * leftmost bar, in teal, so "the one I jumped to" reads at a glance. */
+ * full-row wash + leftmost bar, in teal, so "the one I jumped to" reads at
+ * a glance. */
 .mapping-table tbody tr.is-highlighted td {
-  background: transparent;
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
   box-shadow: inset 3px 0 var(--teal);
 }
 .mapping-table tbody tr.is-highlighted strong {
@@ -14519,11 +14526,11 @@ pre,
 .mapping-table--builtin tbody tr { cursor: pointer; }
 .mapping-table--builtin tbody tr:hover { background: color-mix(in srgb, var(--violet) 10%, transparent); }
 .mapping-table--builtin tbody tr.is-selected {
-  background: transparent;
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
   box-shadow: inset 3px 0 var(--teal);
 }
 .mapping-table--builtin tbody tr.is-highlighted {
-  background: transparent;
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
   box-shadow: inset 3px 0 var(--teal);
 }
 .mapping-table--builtin tbody tr.is-highlighted strong {
@@ -14568,6 +14575,38 @@ pre,
   flex: none;
 }
 
+/* 参考数据 vs 可编辑 surfaces: one pill vocabulary. A neutral violet pill
+ * marks the read-only reference data; a green-teal "可编辑" pill marks the
+ * editable draft surfaces. Same shape, different tint, so the boundary is
+ * legible at a glance on every editor tab. */
+.mapping-editor-context__badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--violet) 45%, transparent);
+  background: color-mix(in srgb, var(--violet) 12%, transparent);
+  color: var(--text-muted, var(--text));
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.mapping-editor-context__badge--edit {
+  margin-left: 0;
+  margin-right: 8px;
+  border-color: color-mix(in srgb, var(--teal) 50%, transparent);
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+  color: var(--teal);
+}
+.mapping-form-intro {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 /* The 源码 tab's JSON-data view: the picked event's rule as JSON, read-only,
  * with a head that names the event and offers a switch back to the doc. */
 .mapping-json-readonly {
@@ -14585,6 +14624,19 @@ pre,
   gap: 8px;
   color: var(--muted-soft, var(--muted));
   font-size: var(--text-caption);
+}
+/* The JSON 源码 tab's edit surface: entered via 编辑 JSON 数据, it edits the
+ * whole document — the 可编辑 badge marks the switch from the reference view. */
+.mapping-json-editing {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mapping-json-editing__head {
+  display: flex;
+  align-items: center;
 }
 
 /* No event picked and no local rule yet: one compact "nothing to show" card

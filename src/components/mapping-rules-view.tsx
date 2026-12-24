@@ -855,6 +855,9 @@ const MappingRulesView = memo(function MappingRulesView({
               <div className="mapping-editor-context__head">
                 <span>节点配置预览 · {contextEvent}</span>
                 <strong>{builtinMap[contextEvent]}</strong>
+                <span className="mapping-editor-context__badge" title="只读参考数据：来自内置/已加载规则，不可在此编辑；要改请走「表单」或「复制为自定义规则」">
+                  参考数据 · 只读
+                </span>
               </div>
               <MappingNodePreview
                 atomId={builtinMap[contextEvent]}
@@ -929,33 +932,48 @@ const MappingRulesView = memo(function MappingRulesView({
              * read-only, with a switch back to the full editable document. */
             <div className="mapping-json-readonly">
               <div className="mapping-json-readonly__head">
+                <span className="mapping-editor-context__badge" title="只读参考数据：当前选中事件的生效规则 JSON；点右侧按钮进入编辑">
+                  JSON 数据 · 参考
+                </span>
                 <span>
-                  JSON 数据 · {selection.event}
+                  {selection.event}
                   {selection.localRuleId ? "" : " · 尚无本地规则"}
                 </span>
                 <button
                   type="button"
-                  className="mapping-btn"
+                  className="mapping-btn mapping-btn--primary"
                   onClick={() => setJsonFullDoc(true)}
                 >
-                  编辑完整文档
+                  编辑 JSON 数据
                 </button>
               </div>
               <JsonCodeBlock value={JSON.parse(selection.json)} />
             </div>
           ) : (
-            <JsonCodeEditor
-              ariaLabel="规则 JSON 源码"
-              value={jsonFullDoc ? docText : selection?.json || docText}
-              onChange={(text) => {
-                setJsonFullDoc(true);
-                setDocText(text);
-                validateText(text);
-              }}
-            />
+            /* Entered 编辑 mode: the whole document is editable — badge the
+             * surface so it no longer reads as the reference view above. */
+            <div className="mapping-json-editing">
+              <div className="mapping-json-editing__head">
+                <span className="mapping-editor-context__badge mapping-editor-context__badge--edit" title="编辑的是完整规则文档，保存后写入本地文件">
+                  可编辑 · 完整规则文档
+                </span>
+              </div>
+              <JsonCodeEditor
+                ariaLabel="规则 JSON 源码"
+                value={docText}
+                onChange={(text) => {
+                  setDocText(text);
+                  validateText(text);
+                }}
+              />
+            </div>
           )
         )}
-        {editMode !== "view" ? (
+        {/* The save / validate bar is an editing affordance — it shows on the
+         * editable surfaces only (表单, or JSON 源码 after entering edit mode),
+         * never on the read-only 参考数据 view, so the page never mixes
+         * "this data" with "save actions for other data". */}
+        {editMode === "form" || (editMode === "json" && jsonFullDoc) ? (
           <div className="mapping-save-bar">
             {diagnostics.length > 0 ? (
               <div className="mapping-diagnostics">
@@ -1312,7 +1330,10 @@ function FormEditor({
   return (
     <div className="mapping-form-editor">
       <div className="mapping-form-intro">
-        按 1 → 2 → 3 顺序填写：先看事件释义，再选目标节点预览，最后限定来源并保存。改完点下方「保存到本地文件」。
+        <span className="mapping-editor-context__badge mapping-editor-context__badge--edit" title="此处编辑的是本地规则草稿：改动即时生效于下方卡片，保存后写入本地文件覆盖内置落点">
+          可编辑 · 本地规则草稿
+        </span>
+        <span>按 1 → 2 → 3 顺序填写：先看事件释义，再选目标节点预览，最后限定来源并保存。改完点下方「保存到本地文件」。</span>
       </div>
       {rules.map((rule, index) => {
         const event = rule.when?.event || "Stop";
