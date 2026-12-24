@@ -14203,20 +14203,31 @@ pre,
 .mapping-table tbody tr.is-inspectable:hover td {
   background: color-mix(in srgb, var(--violet) 10%, transparent);
 }
-.mapping-table tbody tr.is-inspected td {
-  background: color-mix(in srgb, var(--violet) 14%, transparent);
-  box-shadow: inset 3px 0 var(--violet);
+.mapping-table tbody tr.is-inspected td,
+.mapping-table tbody tr.is-highlighted td {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+  box-shadow: inset 3px 0 var(--selection-border);
+}
+.mapping-table tbody tr.is-inspected td strong,
+.mapping-table tbody tr.is-inspected td small,
+.mapping-table tbody tr.is-highlighted td strong,
+.mapping-table tbody tr.is-highlighted td small,
+.mapping-table tbody tr.is-inspected td .mapping-layer-badge,
+.mapping-table tbody tr.is-highlighted td .mapping-layer-badge {
+  color: var(--selection-text);
+}
+.mapping-table tbody tr.is-inspected td small,
+.mapping-table tbody tr.is-highlighted td small {
+  opacity: 0.78;
+}
+.mapping-table tbody tr.is-inspected td strong,
+.mapping-table tbody tr.is-highlighted td strong {
+  font-weight: 700;
 }
 /* A search pick highlights a row (it never filters events out): the same
- * full-row wash + leftmost bar, in teal, so "the one I jumped to" reads at
- * a glance. */
-.mapping-table tbody tr.is-highlighted td {
-  background: color-mix(in srgb, var(--teal) 14%, transparent);
-  box-shadow: inset 3px 0 var(--teal);
-}
-.mapping-table tbody tr.is-highlighted strong {
-  color: var(--teal);
-}
+ * console selection band as a clicked row, so "the one I jumped to" reads
+ * at a glance. */
 
 .mapping-inspector {
   display: flex;
@@ -14523,16 +14534,21 @@ pre,
 
 .mapping-table--builtin tbody tr { cursor: pointer; }
 .mapping-table--builtin tbody tr:hover { background: color-mix(in srgb, var(--violet) 10%, transparent); }
-.mapping-table--builtin tbody tr.is-selected {
-  background: color-mix(in srgb, var(--teal) 14%, transparent);
-  box-shadow: inset 3px 0 var(--teal);
-}
+.mapping-table--builtin tbody tr.is-selected,
 .mapping-table--builtin tbody tr.is-highlighted {
-  background: color-mix(in srgb, var(--teal) 14%, transparent);
-  box-shadow: inset 3px 0 var(--teal);
+  background: var(--selection-bg);
+  color: var(--selection-text);
+  box-shadow: inset 3px 0 var(--selection-border);
 }
+.mapping-table--builtin tbody tr.is-selected strong,
+.mapping-table--builtin tbody tr.is-selected small,
+.mapping-table--builtin tbody tr.is-highlighted strong,
+.mapping-table--builtin tbody tr.is-highlighted small {
+  color: var(--selection-text);
+}
+.mapping-table--builtin tbody tr.is-selected strong,
 .mapping-table--builtin tbody tr.is-highlighted strong {
-  color: var(--teal);
+  font-weight: 700;
 }
 
 /* The node preview + rule-definition strip now lives in the editor column,
@@ -14605,8 +14621,22 @@ pre,
   gap: 4px;
 }
 
-/* The 源码 tab's JSON-data view: the picked event's rule as JSON, read-only,
- * with a head that names the event and offers a switch back to the doc. */
+/* Read-only form value in the selected rule's field view: same slot as the
+ * editable input, but clearly reference data (no box, no affordance). */
+.mapping-readonly-value {
+  display: block;
+  padding: 5px 0;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  word-break: break-word;
+}
+.mapping-form-editor--readonly {
+  overflow: auto;
+}
+
+/* The JSON 数据 tab: the picked event's rule as JSON, read-only. */
 .mapping-json-readonly {
   flex: 1;
   min-height: 0;
@@ -14622,19 +14652,6 @@ pre,
   gap: 8px;
   color: var(--muted-soft, var(--muted));
   font-size: var(--text-caption);
-}
-/* The JSON 源码 tab's edit surface: entered via 编辑 JSON 数据, it edits the
- * whole document — the 可编辑 badge marks the switch from the reference view. */
-.mapping-json-editing {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.mapping-json-editing__head {
-  display: flex;
-  align-items: center;
 }
 
 /* No event picked and no local rule yet: one compact "nothing to show" card
@@ -14729,58 +14746,64 @@ pre,
 
 .mapping-connections__lanes {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(180px, 220px) minmax(220px, 1fr);
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 
-.mapping-connections__lane {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.mapping-connections__lane li {
-  box-sizing: border-box;
-  display: flex;
+/* Each event owns one self-contained 事件 → 原子 row. A CSS grid of
+ * [event | short wire | atom] stays aligned and never overlaps at the
+ * 400px left-rail width (the old 3-column SVG lanes overflowed it). */
+.mapping-connections__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
   align-items: center;
 }
 
-.mapping-connections__wires {
-  align-self: stretch;
-  position: relative;
-  overflow: hidden;
-}
-
-.mapping-connections__wires svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
 .mapping-connections__wire {
-  fill: none;
-  stroke: color-mix(in srgb, var(--muted) 55%, transparent);
-  stroke-width: 1;
+  position: relative;
+  height: 1px;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
 }
-
+.mapping-connections__wire::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: -3px;
+  border-left: 5px solid color-mix(in srgb, var(--muted) 70%, transparent);
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+}
 .mapping-connections__wire.is-overridden {
-  stroke: var(--violet);
-  stroke-width: 1.5;
+  height: 2px;
+  background: var(--violet);
+}
+.mapping-connections__wire.is-overridden::after {
+  border-left-color: var(--violet);
 }
 
 .mapping-connections__node {
   width: 100%;
+  min-width: 0;
+  min-height: 46px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 4px 8px;
+  gap: 2px;
+  padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel-raised, var(--panel));
   cursor: pointer;
   text-align: left;
+}
+.mapping-connections__node.is-inspected {
+  background: var(--selection-bg);
+  border-color: var(--selection-border);
+  box-shadow: inset 3px 0 var(--selection-border);
+}
+.mapping-connections__node.is-inspected strong,
+.mapping-connections__node.is-inspected small {
+  color: var(--selection-text);
 }
 
 .mapping-connections__node strong {

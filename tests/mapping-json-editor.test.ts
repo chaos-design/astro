@@ -20,20 +20,19 @@ test("half-written JSON still highlights without throwing", () => {
   assert.ok(highlightJson("{").length > 0);
 });
 
-test("the rule source and read-only views use the code editor", () => {
-  assert.match(view, /<JsonCodeEditor[\s\S]*ariaLabel="规则 JSON 源码"/);
-  // The preview payload/result block was retired as redundant; the read-only
-  // rule inspector and the built-in JSON view are the remaining code surfaces.
+test("the selected event's JSON 数据 view is read-only and only new rules save", () => {
+  // JSON 数据 is a representation of the selected event's rule, not a raw
+  // document editor: the form is the only editable surface.
+  assert.match(view, />\s*JSON 数据\s*</);
+  assert.doesNotMatch(view, /<JsonCodeEditor/);
+  assert.doesNotMatch(view, /编辑 JSON 数据/);
   assert.doesNotMatch(view, /ariaLabel="示例 payload"/);
   assert.doesNotMatch(view, /previewResult/);
-  // The 规则定义 JSON now lives ONCE, in the middle editor strip, driven by
-  // the left column's selected event (`mapping-editor-context`) — the
-  // read-only inspector no longer duplicates it, so a built-in row is never
-  // an empty panel.
+  // The 规则定义 JSON lives ONCE, in the middle editor strip, driven by
+  // the left column's selected event (`mapping-editor-context`).
   assert.match(view, /mapping-editor-context/);
-  assert.match(view, /<JsonCodeBlock[\s\S]*rule: effective\.rule/);
+  assert.match(view, /<JsonCodeBlock[\s\S]*JSON\.parse\(selection\.json\)/);
   assert.doesNotMatch(view, /eventAtomMap: builtinMap/);
-  // The duplicate inspector JSON (capture-rule fallback) is retired.
   assert.doesNotMatch(view, /value=\{\s*captureRule && !rule/);
   assert.doesNotMatch(view, /\{ \.\.\.detail, capture: captureRule \}/);
   assert.doesNotMatch(view, /className="mapping-editor"/);
@@ -41,13 +40,14 @@ test("the rule source and read-only views use the code editor", () => {
   // copy action lands in the form focused on the new draft.
   assert.match(view, /复制为自定义规则/);
   assert.match(view, /handleCopyAsCustomRule/);
-  // Read-only surfaces (view mode, and the JSON 数据 reference view) have no
-  // save target — the save bar only exists on the editable surfaces: 表单, or
-  // JSON 源码 after entering 编辑 mode (jsonFullDoc).
+  // Only a newly created rule gets the bottom save bar, on the editable form.
+  assert.match(view, /setDraftRuleId\(rule\.id\)/);
+  assert.match(view, /const hasNewDraft = !!draftRule;/);
   assert.match(
     view,
-    /editMode === "form" \|\| \(editMode === "json" && jsonFullDoc\) \? \(\s*\n\s*<div className="mapping-save-bar">/,
+    /\{hasNewDraft && editMode === "form" \? \(\s*\n\s*<div className="mapping-save-bar">/,
   );
+  assert.match(view, /setDraftRuleId\(null\);/);
 });
 
 test("the editor mirrors tokens behind one authoritative textarea", () => {

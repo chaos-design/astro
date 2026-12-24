@@ -315,7 +315,7 @@ test("built-in events expose their node config; rule form uses 1-2-3 progression
     path.resolve(process.cwd(), "src/components/mapping-node-preview.tsx"),
     "utf8",
   );
-  assert.match(view, /<MappingNodePreview[\s\S]*eventName=\{contextEvent\}/);
+  assert.match(view, /<MappingNodePreview[\s\S]*eventName=\{selection\.event\}/);
   assert.match(view, /setBuiltinEvent\(row\.eventName\);[\s\S]{0,80}inspectRow\(row\.eventName\)/);
   assert.match(view, /mapping-step--event/);
   assert.match(view, /mapping-step--atom/);
@@ -380,4 +380,44 @@ test("empty cards, equal column heads and active mode use shared panel tokens", 
   assert.match(styles, /\.mapping-empty--panel \{[\s\S]*?background: color-mix\(in srgb, var\(--panel\)/);
   assert.match(styles, /\.mapping-col__head \{[\s\S]*?height: 44px/);
   assert.match(styles, /\.mapping-mode-btn\.is-active \{[\s\S]*?font-weight: 600/);
+});
+
+test("selected rule rows use the console selection band with a left teal bar", () => {
+  const styles = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf8");
+  assert.match(
+    styles,
+    /\.mapping-table tbody tr\.is-inspected td,\s*\n\.mapping-table tbody tr\.is-highlighted td \{\s*\n\s*background: var\(--selection-bg\);\s*\n\s*color: var\(--selection-text\);\s*\n\s*box-shadow: inset 3px 0 var\(--selection-border\);/,
+  );
+  assert.match(
+    styles,
+    /\.mapping-table--builtin tbody tr\.is-selected,\s*\n\.mapping-table--builtin tbody tr\.is-highlighted \{\s*\n\s*background: var\(--selection-bg\);/,
+  );
+});
+
+test("graph mode uses aligned event→atom pair rows instead of overflowing SVG lanes", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  const styles = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf8");
+  assert.match(view, /mapping-connections__pair/);
+  assert.match(view, /mapping-connections__wire/);
+  assert.doesNotMatch(view, /mapping-connections__wires/);
+  assert.match(
+    styles,
+    /\.mapping-connections__pair \{[\s\S]*grid-template-columns: minmax\(0, 1fr\) 28px minmax\(0, 1fr\)/,
+  );
+  assert.match(styles, /\.mapping-connections__wire::after/);
+});
+
+test("every editor tab renders the selected event's rule; only a new draft is editable", () => {
+  const view = readFileSync(
+    path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
+    "utf8",
+  );
+  assert.match(view, /function RuleFormPreview/);
+  assert.match(view, /<RuleFormPreview selection=\{selection\} source=\{source\} \/>/);
+  assert.match(view, /hasNewDraft \? \(\s*\n\s*<FormEditor/);
+  assert.match(view, /inspectEvent === row\.eventName && "is-inspected"/);
+  assert.match(view, /setDraftRuleId\(created \? target\.id : null\)/);
 });

@@ -12,7 +12,7 @@
  *
  * Suffix resolution order:
  *   ASTRO_VERSION (explicit override: full semver, timestamp or hash)
- *   build time    (local wall clock, `YYYY-MM-DD_HH:mm:ss`)
+ *   build time    (UTC+8 wall clock, `YYYY-MM-DD_HH:mm:ss`)
  *
  * A hash suffix is still accepted for an explicit `ASTRO_VERSION` override,
  * but the default is a build timestamp rather than a commit hash.
@@ -34,12 +34,16 @@ const packageDir = join(scriptDir, "..");
  */
 export const RELEASE_BASE = "0.0.11";
 
-/** `YYYY-MM-DD_HH:mm:ss` in local time — the release suffix. */
+/** Fixed UTC+8 offset so CI (usually UTC) and local builds stamp the same clock. */
+const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** `YYYY-MM-DD_HH:mm:ss` in UTC+8 — the release suffix. */
 export function buildTimestamp(date = new Date()) {
+  const shifted = new Date(date.getTime() + UTC8_OFFSET_MS);
   const pad = (value) => String(value).padStart(2, "0");
   return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `_${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}` +
+    `_${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(shifted.getUTCSeconds())}`
   );
 }
 

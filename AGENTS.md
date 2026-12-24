@@ -741,7 +741,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   the header adds it) into all eight package manifests (root +
   opencode/deepseek/pi `package.json` + the four per-client `plugin.json`
   under hidden `.*/` dirs) and `src/config/app-config.ts`'s `appVersion`.
-  The suffix is the build time (`buildTimestamp`): locally that is the
+  The suffix is the build time (`buildTimestamp`, fixed UTC+8): locally that is the
   moment `pnpm build` / the pre-commit hook runs, and in the CI deploy it is
   the deploy time (the run's own `pnpm build` moment) — a deployed page names
   when it was published, never a commit. An explicit `ASTRO_VERSION` still

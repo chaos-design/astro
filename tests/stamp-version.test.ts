@@ -48,8 +48,12 @@ test("formatVersion prefixes a timestamp but keeps explicit full versions", () =
   assert.equal(formatVersion("0.0.11", ""), "0.0.11-0000000");
 });
 
-test("buildTimestamp renders a fixed-width local wall clock", () => {
-  const stamp = buildTimestamp(new Date(2026, 11, 21, 9, 5, 7));
-  assert.equal(stamp, "2026-12-21_09:05:07");
-  assert.match(stamp, /^\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/);
+test("buildTimestamp renders a fixed-width UTC+8 wall clock regardless of host TZ", () => {
+  // 01:05 UTC is 09:05 UTC+8; 20:05 UTC rolls the date to the next day.
+  assert.equal(buildTimestamp(new Date("2026-12-21T01:05:07Z")), "2026-12-21_09:05:07");
+  assert.equal(buildTimestamp(new Date("2026-12-21T20:05:07Z")), "2026-12-22_04:05:07");
+  assert.match(
+    buildTimestamp(new Date("2026-12-21T01:05:07Z")),
+    /^\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/,
+  );
 });
