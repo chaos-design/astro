@@ -240,6 +240,35 @@ test("ZCode rollout recovery yields reasoning, dedupes, and is incremental", () 
   }), []);
 });
 
+test("ZCode rollout drains a tail larger than the old 8 MiB window", () => {
+  const { recoverZcodeRollout } = require("../plugin/zcode-rollout.cjs");
+  const os = require("node:os");
+  const fsSync = require("node:fs");
+  const path = require("node:path");
+  const tmp = fsSync.mkdtempSync(path.join(os.tmpdir(), "astro-rollout-big-"));
+  const rollDir = path.join(tmp, "rollout");
+  fsSync.mkdirSync(rollDir);
+  const target = path.join(rollDir, "model-io-sess_big.jsonl");
+  // 10 MiB across ~20 calls: the old 8 MiB read stranded the final calls.
+  const filler = "x".repeat(512 * 1024);
+  const lines = Array.from({ length: 20 }, (_, index) => JSON.stringify({
+    type: "model_io",
+    requestId: `req-${index}`,
+    attempt: 1,
+    completedAt: `2026-12-06T10:${String(index).padStart(2, "0")}:00.000Z`,
+    response: { reasoningText: `thinking ${index}:${filler}`, text: "" },
+  }));
+  fsSync.writeFileSync(target, lines.join("\n") + "\n");
+  const payloads = recoverZcodeRollout({
+    sessionId: "sess_big",
+    environment: { ASTRO_ZCODE_ROLLOUT_DIR: rollDir },
+    source: "zcode",
+    stateDirectory: path.join(tmp, "state"),
+  });
+  assert.equal(payloads.length, 20);
+  assert.equal(payloads.at(-1).payload.text, `thinking 19:${filler}`);
+});
+
 test("both ZCode adapter copies recover from the durable rollout", () => {
   for (const file of [
     "plugin/zcode-adapter.cjs",

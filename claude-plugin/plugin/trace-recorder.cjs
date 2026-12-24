@@ -519,8 +519,81 @@ function resolveTraceFile(
   return resolveAgentTraceFile(source, payload, environment);
 }
 
+/**
+ * Fill a tool_response body that the host hook stripped to metadata.
+ * WorkBuddy reports Bash results as `{ stdout_bytes, exitCode, ... }` with no
+ * stdout, while a chat transcript holds the full text under the same callId.
+ * Recover it before the event is written so the LOG row and related fields
+ * show the command's actual output. Fail-open and bounded: a missing or
+ * unreadable transcript leaves the original payload untouched.
+ */
+function enrichToolResultPayload(payload, environment = process.env) {
+  if (!payload || typeof payload !== "object" || !transcriptEnrichment) {
+    return payload;
+  }
+  if (
+    !isEnabled(environment.ASTRO_TRANSCRIPT_ENRICH ?? "1") ||
+    typeof transcriptEnrichment.recoverToolResultBody !== "function"
+  ) {
+    return payload;
+  }
+  const eventName = canonicalizeEventName(
+    payload.eventName ||
+      payload.hook_event_name ||
+      payload.hookEventName ||
+      inferEventName(payload, "generic"),
+  );
+  if (eventName !== "PostToolUse" && eventName !== "PostToolUseFailure") {
+    return payload;
+  }
+  const raw = payload.payload && payload.schemaVersion ? payload.payload : payload;
+  const response = raw.tool_response;
+  if (!response || typeof response !== "object" || Array.isArray(response)) {
+    return payload;
+  }
+  const bodyKeys = [
+    "stdout", "stderr", "content", "output", "text", "result",
+    "message", "filePath", "todos", "answers", "response", "data",
+  ];
+  if (bodyKeys.some((key) => key in response)) {
+    return payload;
+  }
+  const callId =
+    raw.toolUseId || raw.toolCallId || raw.tool_use_id ||
+    raw.call_id || payload.toolUseId || payload.toolCallId;
+  if (!callId) {
+    return payload;
+  }
+  const transcriptPath = transcriptPathOf(payload, environment);
+  const body = transcriptEnrichment.recoverToolResultBody({
+    transcriptPath,
+    toolUseId: callId,
+  });
+  if (!body) {
+    return payload;
+  }
+  const field = "stdout_bytes" in response || "truncation" in response
+    ? "stdout"
+    : "content";
+  if (raw === payload) {
+    return {
+      ...payload,
+      tool_response: { ...response, [field]: body, recoveredFrom: "transcript" },
+    };
+  }
+  return {
+    ...payload,
+    payload: {
+      ...raw,
+      tool_response: { ...response, [field]: body, recoveredFrom: "transcript" },
+    },
+  };
+}
+
 function appendTraceEvents(payloads, environment = process.env, options = {}) {
-  const values = Array.isArray(payloads) ? payloads : [payloads];
+  const values = (Array.isArray(payloads) ? payloads : [payloads]).map(
+    (payload) => enrichToolResultPayload(payload, environment),
+  );
   const events = values.map((payload) =>
     createTraceEvent(payload, options, undefined, environment),
   );

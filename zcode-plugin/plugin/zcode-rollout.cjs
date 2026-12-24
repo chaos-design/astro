@@ -18,8 +18,15 @@ const path = require("node:path");
 
 const REASONING_EVENT = "Reasoning";
 const MESSAGE_EVENT = "AgentMessage";
+/**
+ * One hook drains the whole rollout tail up to this budget. The old 8 MiB
+ * window stranded later model calls whenever a session wrote more than 8 MiB
+ * between hooks or stopped before another hook arrived — those reasoning and
+ * reply steps never reached the LOG.
+ */
+const MAX_DRAIN_BYTES = 32 * 1024 * 1024;
 const MAX_LINE_READ_BYTES = 8 * 1024 * 1024;
-const MAX_SEEN_KEYS = 4000;
+const MAX_SEEN_KEYS = 20000;
 const STATE_FILE = "zcode-rollout-state.json";
 
 function stringValue(value) {
@@ -156,11 +163,10 @@ function recoverZcodeRollout(options) {
   if (start >= stats.size) {
     return [];
   }
-  // A rollout for one session is small (a few MB at most) and must be read in
-  // full on the first hook: an incremental slice would recover only the head
-  // and leave the rest until a later hook that may never come. The 8MiB line
+  // Drain the tail in one bounded read so every model call written before the
+  // hook arrives in the LOG, even on the final hook of a session. The 8MiB line
   // ceiling still bounds a pathological record.
-  let readSize = Math.min(stats.size - start, MAX_LINE_READ_BYTES);
+  let readSize = Math.min(stats.size - start, MAX_DRAIN_BYTES);
   let bytesRead = 0;
   let chunk = "";
   for (;;) {
@@ -231,6 +237,7 @@ function recoverZcodeRollout(options) {
 }
 
 module.exports = {
+  MAX_DRAIN_BYTES,
   MESSAGE_EVENT,
   REASONING_EVENT,
   STATE_FILE,
