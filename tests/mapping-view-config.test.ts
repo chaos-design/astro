@@ -382,15 +382,25 @@ test("empty cards, equal column heads and active mode use shared panel tokens", 
   assert.match(styles, /\.mapping-mode-btn\.is-active \{[\s\S]*?font-weight: 600/);
 });
 
-test("selected rule rows use the console selection band with a left teal bar", () => {
+test("selected rule rows use the console selection band with one left teal bar", () => {
   const styles = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf8");
+  // The row wash covers every cell; the single highlight block is the
+  // inset bar on the leftmost cell only — never one bar per column.
   assert.match(
     styles,
-    /\.mapping-table tbody tr\.is-inspected td,\s*\n\.mapping-table tbody tr\.is-highlighted td \{\s*\n\s*background: var\(--selection-bg\);\s*\n\s*color: var\(--selection-text\);\s*\n\s*box-shadow: inset 3px 0 var\(--selection-border\);/,
+    /\.mapping-table tbody tr\.is-inspected td,\s*\n\.mapping-table tbody tr\.is-highlighted td \{\s*\n\s*background: var\(--selection-bg\);\s*\n\s*color: var\(--selection-text\);\s*\n\}/,
+  );
+  assert.match(
+    styles,
+    /\.mapping-table tbody tr\.is-inspected td:first-child,\s*\n\.mapping-table tbody tr\.is-highlighted td:first-child \{\s*\n\s*box-shadow: inset 3px 0 var\(--selection-border\);/,
   );
   assert.match(
     styles,
     /\.mapping-table--builtin tbody tr\.is-selected,\s*\n\.mapping-table--builtin tbody tr\.is-highlighted \{\s*\n\s*background: var\(--selection-bg\);/,
+  );
+  assert.match(
+    styles,
+    /\.mapping-table--builtin tbody tr\.is-selected td:first-child,\s*\n\.mapping-table--builtin tbody tr\.is-highlighted td:first-child \{\s*\n\s*box-shadow: inset 3px 0 var\(--selection-border\);/,
   );
 });
 
@@ -410,14 +420,25 @@ test("graph mode uses aligned event→atom pair rows instead of overflowing SVG 
   assert.match(styles, /\.mapping-connections__wire::after/);
 });
 
-test("every editor tab renders the selected event's rule; only a new draft is editable", () => {
+test("every editor tab renders the selected event's rule; a new draft pins the editor", () => {
   const view = readFileSync(
     path.resolve(process.cwd(), "src/components/mapping-rules-view.tsx"),
     "utf8",
   );
   assert.match(view, /function RuleFormPreview/);
   assert.match(view, /<RuleFormPreview selection=\{selection\} source=\{source\} \/>/);
+  // A pending draft owns the editor: it renders the same draft FormEditor on
+  // every tab, so switching tabs / events can't show another event's rule
+  // next to an unsaved draft.
   assert.match(view, /hasNewDraft \? \(\s*\n\s*<FormEditor/);
+  // 放弃草稿 clears the draft and the row click only does so for a DIFFERENT
+  // event — the tab the reader was on never resets while they browse.
+  assert.match(view, /mapping-draft-banner/);
+  assert.match(view, /放弃草稿/);
+  assert.match(view, /if \(draftRuleId && eventName !== draftRule\?\.when\?\.event\)/);
   assert.match(view, /inspectEvent === row\.eventName && "is-inspected"/);
   assert.match(view, /setDraftRuleId\(created \? target\.id : null\)/);
+  // The rule's name line carries its type tags (event category + atom type).
+  assert.match(view, /function RuleTypeTags/);
+  assert.match(view, /<RuleTypeTags rule=\{rule\} \/>/);
 });

@@ -45,7 +45,7 @@ test("the selected event's JSON 数据 view is read-only and only new rules save
   assert.match(view, /const hasNewDraft = !!draftRule;/);
   assert.match(
     view,
-    /\{hasNewDraft && editMode === "form" \? \(\s*\n\s*<div className="mapping-save-bar">/,
+    /\{hasNewDraft \? \(\s*\n\s*<div className="mapping-save-bar">/,
   );
   assert.match(view, /setDraftRuleId\(null\);/);
 });

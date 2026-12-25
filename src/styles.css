@@ -14207,6 +14207,12 @@ pre,
 .mapping-table tbody tr.is-highlighted td {
   background: var(--selection-bg);
   color: var(--selection-text);
+}
+/* One highlight block, on the leftmost cell only: the row wash covers the
+ * whole row, but the inset bar sits on `td:first-child` so it reads as a
+ * single marker instead of one per column. */
+.mapping-table tbody tr.is-inspected td:first-child,
+.mapping-table tbody tr.is-highlighted td:first-child {
   box-shadow: inset 3px 0 var(--selection-border);
 }
 .mapping-table tbody tr.is-inspected td strong,
@@ -14307,6 +14313,48 @@ pre,
   font-family: var(--font-mono, monospace);
   font-size: var(--text-caption);
   font-weight: 700;
+}
+
+/* While a new-rule draft is open the editor is pinned to it: the banner
+ * says so and offers 放弃草稿, the three event tabs hide, and the save bar
+ * sits under the draft form on every mode. */
+.mapping-draft-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--violet) 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--violet) 10%, transparent);
+}
+.mapping-draft-banner__text {
+  color: var(--text);
+  font-size: var(--text-caption);
+}
+.mapping-draft-banner__text code {
+  color: var(--violet);
+  font-family: var(--font-mono, monospace);
+}
+
+/* The rule's name line carries its type tags: the event's category
+ * (closed 事件释义 table) and the atom's type label, as small chips after
+ * the summary so a reader sees "what kind of event → what kind of atom"
+ * without opening steps 1 / 2. */
+.mapping-rule-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mapping-rule-tags__item {
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 10%, transparent);
+  color: var(--teal);
+  font-size: 0.62rem;
+  white-space: nowrap;
 }
 
 .mapping-form-rule__summary {
@@ -14538,6 +14586,10 @@ pre,
 .mapping-table--builtin tbody tr.is-highlighted {
   background: var(--selection-bg);
   color: var(--selection-text);
+}
+/* The one highlight block: leftmost cell only, same as the 当前规则 table. */
+.mapping-table--builtin tbody tr.is-selected td:first-child,
+.mapping-table--builtin tbody tr.is-highlighted td:first-child {
   box-shadow: inset 3px 0 var(--selection-border);
 }
 .mapping-table--builtin tbody tr.is-selected strong,

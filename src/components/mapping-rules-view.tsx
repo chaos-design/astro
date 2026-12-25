@@ -134,6 +134,29 @@ function ruleSummary(rule: MappingRule) {
   return `${event} → ${atom}`;
 }
 
+/** The tags that ride the rule's name line: what KIND of event it is
+ *  (the closed category table behind 事件释义) and what KIND of atom it
+ *  lands on (the same type label the LOG / trajectory badges use). A reader
+ *  recognises both at a glance without opening step 1 or 2. */
+function ruleTypeTags(rule: MappingRule) {
+  const event = rule.when?.event || "Stop";
+  const atom = rule.then?.atom || rule.then?.eventName || "";
+  const tags: string[] = [getCanonicalEventNote(event).category];
+  const atomTag = atomTypeTag(atom);
+  if (atomTag) tags.push(atomTag);
+  return tags;
+}
+
+function RuleTypeTags({ rule }: { rule: MappingRule }) {
+  return (
+    <span className="mapping-rule-tags" aria-label="规则类型标签">
+      {ruleTypeTags(rule).map((tag) => (
+        <span key={tag} className="mapping-rule-tags__item">{tag}</span>
+      ))}
+    </span>
+  );
+}
+
 const layerLabel: Record<string, string> = {
   builtin: "内置",
   local: "本地文件",
@@ -220,12 +243,17 @@ const MappingRulesView = memo(function MappingRulesView({
     [tableModeProp, onTableModeChange],
   );
 
-  // Clicking a rule row jumps to the editor's read-only inspector instead of
-  // silently doing nothing — the same row is both an answer and a way in.
-  const inspectRow = useCallback((eventName: string) => {
-    setInspectEvent(eventName);
-    setEditMode("view");
-  }, []);
+  // A draft exists only while its newly created rule is still in the local
+  // document — deleting the draft or saving it makes the editor read-only again.
+  const draftRule = useMemo(() => {
+    if (!draftRuleId) return null;
+    try {
+      const doc = JSON.parse(docText) as RuleDocument;
+      return (doc.rules || []).find((r) => r.id === draftRuleId) ?? null;
+    } catch {
+      return null;
+    }
+  }, [draftRuleId, docText]);
 
   // A search pick highlights rows (never hides them). An event pick matches
   // the row's event name; an atom pick matches the atom that row lands on.
@@ -392,15 +420,6 @@ const MappingRulesView = memo(function MappingRulesView({
 
   // A draft exists only while its newly created rule is still in the local
   // document — deleting the draft or saving it makes the editor read-only again.
-  const draftRule = useMemo(() => {
-    if (!draftRuleId) return null;
-    try {
-      const doc = JSON.parse(docText) as RuleDocument;
-      return (doc.rules || []).find((r) => r.id === draftRuleId) ?? null;
-    } catch {
-      return null;
-    }
-  }, [draftRuleId, docText]);
   const hasNewDraft = !!draftRule;
 
   const validateText = useCallback((text: string) => {
@@ -415,6 +434,47 @@ const MappingRulesView = memo(function MappingRulesView({
     setDiagnostics(result.diagnostics);
     return result.ok ? (doc as RuleDocument) : null;
   }, []);
+
+  /** A pending new-rule draft owns the editor until it is saved or
+   *  discarded: while one exists the editor shows the draft instead of a
+   *  selected event's rule. Discard removes the unsaved draft rule from the
+   *  local document (nothing was ever written to disk by it). */
+  const discardDraft = useCallback(() => {
+    if (!draftRuleId) return;
+    const target = draftRuleId;
+    setDraftRuleId(null);
+    setFocusRuleId(null);
+    try {
+      const doc = JSON.parse(docText) as RuleDocument;
+      if (Array.isArray(doc?.rules) && doc.rules.some((r) => r.id === target)) {
+        const next: RuleDocument = { ...doc, rules: doc.rules.filter((r) => r.id !== target) };
+        const text = JSON.stringify(next, null, 2);
+        setDocText(text);
+        validateText(text);
+      }
+    } catch {
+      // Unparseable document: forget the draft pointer, the JSON tab flags it.
+    }
+  }, [draftRuleId, docText, validateText]);
+
+  // Clicking a rule row jumps to the editor's read-only inspector instead of
+  // silently doing nothing — the same row is both an answer and a way in.
+  // The active editor tab is KEPT: switching events re-targets the data the
+  // current tab renders, it never resets the reader back to the first tab.
+  // The one exception is a pending new-rule draft: while one is open the
+  // editor shows the draft form, not the selected event's rule — so a row
+  // click that targets another event discards the draft and lands in
+  // 查看规则 for the clicked row.
+  const inspectRow = useCallback(
+    (eventName: string) => {
+      if (draftRuleId && eventName !== draftRule?.when?.event) {
+        discardDraft();
+        setEditMode("view");
+      }
+      setInspectEvent(eventName);
+    },
+    [draftRuleId, draftRule, discardDraft],
+  );
 
   const handleSave = useCallback(async () => {
     const doc = validateText(docText);
@@ -798,7 +858,23 @@ const MappingRulesView = memo(function MappingRulesView({
             <Plus size={13} /> 新增规则
           </button>
         </div>
-        <div className="mapping-mode-switch" role="group" aria-label="编辑模式">
+        {/* A pending draft owns the editor: switching to another event's
+         *  rule is impossible until the draft is saved or discarded, so the
+         *  three event tabs hide behind it and only 放弃草稿 / 保存 return
+         *  the reader to the selected-event views. */}
+        {hasNewDraft ? (
+          <div className="mapping-draft-banner">
+            <span className="mapping-draft-banner__text">
+              新增草稿 <code>{draftRule?.when?.event || "—"}</code> 占用编辑器：
+              保存或放弃后才能查看其他事件的规则
+            </span>
+            <button type="button" className="mapping-btn" onClick={discardDraft}>
+              <RotateCcw size={12} /> 放弃草稿
+            </button>
+          </div>
+        ) : null}
+        {hasNewDraft ? null : (
+          <div className="mapping-mode-switch" role="group" aria-label="编辑模式">
           <button
             type="button"
             className={cn("mapping-mode-btn", editMode === "view" && "is-active")}
@@ -820,11 +896,28 @@ const MappingRulesView = memo(function MappingRulesView({
           >
             JSON 数据
           </button>
-        </div>
+          </div>
+        )}
         {/* One selected event, three representations: 查看规则 (preview),
-         * 表单 (1-2-3 form) and JSON 数据. Only a newly created rule makes the
-         * form editable and shows the bottom save bar. */}
-        {editMode === "view" ? (
+         * 表单 (1-2-3 form) and JSON 数据. The active tab persists across
+         * event switches — each tab re-renders the new selection's rule,
+         * it never falls back to the first tab. While a new draft is open
+         * the form pins the editor (the draft's rule can't be viewed
+         * alongside it), so view/json render the same form. */}
+        {hasNewDraft ? (
+          <FormEditor
+            docText={docText}
+            focusRuleId={focusRuleId ?? selection?.localRuleId}
+            setDocText={setDocText}
+            source={source}
+            validateText={validateText}
+            onAddRule={handleAddRule}
+            expandedRuleId={expandedRuleId}
+            onToggleRuleJson={(id) =>
+              setExpandedRuleId((current) => (current === id ? null : id))
+            }
+          />
+        ) : editMode === "view" ? (
           selection ? (
           <>
             <div className="mapping-editor-context">
@@ -879,20 +972,7 @@ const MappingRulesView = memo(function MappingRulesView({
             </div>
           )
         ) : editMode === "form" ? (
-          hasNewDraft ? (
-            <FormEditor
-              docText={docText}
-              focusRuleId={focusRuleId ?? selection?.localRuleId}
-              setDocText={setDocText}
-              source={source}
-              validateText={validateText}
-              onAddRule={handleAddRule}
-              expandedRuleId={expandedRuleId}
-              onToggleRuleJson={(id) =>
-                setExpandedRuleId((current) => (current === id ? null : id))
-              }
-            />
-          ) : selection ? (
+          selection ? (
             <RuleFormPreview selection={selection} source={source} />
           ) : (
             <div className="mapping-editor-empty">
@@ -929,9 +1009,9 @@ const MappingRulesView = memo(function MappingRulesView({
             </div>
           </div>
         )}
-        {/* Only a brand-new rule gets a save bar, and the form is its only
-         * editable surface. Existing rules stay read-only reference data. */}
-        {hasNewDraft && editMode === "form" ? (
+        {/* The save bar is an editing affordance of the pinned draft form —
+         *  it shows whenever a new draft owns the editor, and only then. */}
+        {hasNewDraft ? (
           <div className="mapping-save-bar">
             {diagnostics.length > 0 ? (
               <div className="mapping-diagnostics">
@@ -1119,6 +1199,7 @@ function RuleFormPreview({
         <div className="mapping-form-rule__head">
           <span className="mapping-form-rule__index">当前规则</span>
           <code className="mapping-form-rule__summary">{ruleSummary(rule)}</code>
+          <RuleTypeTags rule={rule} />
           <LayerBadge layer={layer} />
         </div>
         <section className="mapping-step mapping-step--event">
@@ -1426,6 +1507,7 @@ function FormEditor({
             <div className="mapping-form-rule__head">
               <span className="mapping-form-rule__index">规则 {index + 1}</span>
               <code className="mapping-form-rule__summary">{ruleSummary(rule)}</code>
+              <RuleTypeTags rule={rule} />
               <MappingSelect
                 ariaLabel="规则类型"
                 onChange={(value) => updateRule(index, { kind: value as "capture" | "projection" })}
