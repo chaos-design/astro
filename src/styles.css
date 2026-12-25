@@ -13560,6 +13560,52 @@ pre,
   border-top: 1px solid color-mix(in srgb, var(--amber) 22%, var(--line));
 }
 
+/* The result's stderr: the same terminal frame, recoloured red — a reader
+   scanning a long tool call sees the ERROR bar and knows output went wrong
+   without reading the stdout above it. */
+.agent-step__terminal--error {
+  border-top: 1px solid color-mix(in srgb, var(--red) 42%, var(--line));
+}
+.agent-step__terminal--error .agent-step__terminal-bar {
+  background: color-mix(in srgb, var(--panel) 78%, var(--red) 12%);
+}
+.agent-step__terminal--error .agent-step__terminal-bar .agent-step__command-label {
+  color: var(--red);
+}
+.agent-step__terminal-stderr {
+  margin: 0;
+  padding: 11px 12px 12px;
+  overflow-x: auto;
+  color: var(--red);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.75rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The host's one-line summary of the result (e.g. a subagent's title): a
+   quiet band directly under the card head — the reader learns *what this
+   result is* before the raw output. No border of its own; the parent frame
+   already encloses the call. */
+.agent-step__result-description {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, var(--bg));
+}
+.agent-step__result-description__text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .agent-step__terminal-bar {
   display: flex;
   align-items: center;

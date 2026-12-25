@@ -400,9 +400,19 @@ function payloadsFromEntries(entries, options) {
     fallbackCapturedAt,
   } = options;
   const payloads = [];
+  // Rolling "last known time": an entry without its own timestamp inherits
+  // the PREVIOUS entry's recorded time, never the hook's `now`. Falling back
+  // to `now` stamped a recovered reply with the recovery moment (minutes
+  // after the fact), so the UI's time sort pushed it past the reasoning and
+  // tool steps it preceded — the "reply before thinking" inversion.
+  let lastKnownTime = "";
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") {
       continue;
+    }
+    const entryTime = entryTimestamp(entry, "");
+    if (entryTime) {
+      lastKnownTime = entryTime;
     }
     const kind = entryKind(entry);
     if (!kind) {
@@ -434,7 +444,8 @@ function payloadsFromEntries(entries, options) {
       if (remembered.has(scoped)) {
         continue;
       }
-      const capturedAt = entryTimestamp(entry, fallbackCapturedAt || now);
+      const capturedAt =
+        entryTime || lastKnownTime || fallbackCapturedAt || now;
       payloads.push({
         eventName: bodyKind === "reasoning" ? REASONING_EVENT : MESSAGE_EVENT,
         id: `transcript:${sessionId}:${scoped}`,

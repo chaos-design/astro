@@ -189,6 +189,58 @@ function shellOutputOf(payload: unknown): string | null {
 }
 
 /**
+ * The shell's captured *stderr*, read from the same host-specific `tool_response`
+ * shapes as `shellOutputOf` (a zcode Bash result carries both streams). A
+ * non-empty value renders in a red ERRORS frame under the command so a failing
+ * call's error text is never lost to the stdout-only terminal.
+ */
+function shellErrorOf(payload: unknown): string | null {
+  if (payload === null || typeof payload !== "object") {
+    return null;
+  }
+  const record = payload as Record<string, unknown>;
+  for (const key of SHELL_OUTPUT_CONTAINERS) {
+    if (!(key in record)) {
+      continue;
+    }
+    const node = record[key];
+    if (node !== null && typeof node === "object" && !Array.isArray(node)) {
+      const text = String((node as Record<string, unknown>).stderr ?? "").trim();
+      if (text) {
+        return text;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The host's own one-line summary of a tool result (`tool_response.description`,
+ * e.g. a subagent's title). Rendered in the band directly under the card
+ * header — the reader sees *what this result is* before the raw output.
+ */
+function resultDescriptionOf(payload: unknown): string | null {
+  if (payload === null || typeof payload !== "object") {
+    return null;
+  }
+  const record = payload as Record<string, unknown>;
+  for (const key of SHELL_OUTPUT_CONTAINERS) {
+    if (!(key in record)) {
+      continue;
+    }
+    const node = record[key];
+    if (node !== null && typeof node === "object" && !Array.isArray(node)) {
+      const text = String((node as Record<string, unknown>).description ?? "").trim();
+      if (text) {
+        return text;
+      }
+    }
+  }
+  const top = String(record.description ?? "").trim();
+  return top || null;
+}
+
+/**
  * A captured execution line in a mac-terminal frame: a title bar with the
  * three window dots, a `$` prompt for real shell commands, and the command
  * itself. The command is rendered by the shared MarkdownView so shell tokens
@@ -267,12 +319,19 @@ function CallBlock({
   apiBase,
   inputs,
   output,
+  error,
+  description,
 }: {
   apiBase: string;
   inputs: ToolCallInputs;
   /** The shell's captured stdout, when a host provides it — rendered in a
    * terminal frame below the command. Omitted for a call with no output. */
   output?: string | null;
+  /** The shell's captured stderr, when a host provides it — rendered in a
+   * red ERRORS frame so a failing call's error text stays readable. */
+  error?: string | null;
+  /** The host's one-line summary of the result, shown under the card head. */
+  description?: string | null;
 }) {
   if (inputs.command) {
     // The far-right badge reads the language, not the tool name: the reader
@@ -286,6 +345,12 @@ function CallBlock({
     const language = inferred?.toUpperCase() || inputs.toolName || "BASH";
     return (
       <div className="agent-step__call agent-step__call--shell">
+        {description ? (
+          <div className="agent-step__result-description">
+            <span className="agent-step__command-label">DESCRIPTION</span>
+            <span className="agent-step__result-description__text">{description}</span>
+          </div>
+        ) : null}
         <div className="agent-step__call-bar" aria-hidden="true">
           <span className="agent-step__command-dots">
             <i />
@@ -312,11 +377,25 @@ function CallBlock({
             </div>
           </div>
         ) : null}
+        {error ? (
+          <div className="agent-step__terminal agent-step__terminal--error">
+            <div className="agent-step__terminal-bar" aria-hidden="true">
+              <span className="agent-step__command-label">ERRORS</span>
+            </div>
+            <pre className="agent-step__terminal-stderr">{error}</pre>
+          </div>
+        ) : null}
       </div>
     );
   }
   return (
     <div className="agent-step__call agent-step__call--fields">
+      {description ? (
+        <div className="agent-step__result-description">
+          <span className="agent-step__command-label">DESCRIPTION</span>
+          <span className="agent-step__result-description__text">{description}</span>
+        </div>
+      ) : null}
       <div className="agent-step__call-bar" aria-hidden="true">
         <span className="agent-step__command-dots">
           <i />
@@ -2392,6 +2471,17 @@ function ToolResultBody({
       step.inputs?.command ? shellOutputOf(step.payload) : null,
     [step.inputs?.command, step.payload],
   );
+  // The shell's stderr renders in a red ERRORS frame; the host's one-line
+  // description (e.g. a subagent's title) renders under the card head. Both
+  // read the same `tool_response` the stdout frame already uses.
+  const shellError = useMemo(
+    () => (step.inputs?.command ? shellErrorOf(step.payload) : null),
+    [step.inputs?.command, step.payload],
+  );
+  const description = useMemo(
+    () => resultDescriptionOf(step.payload),
+    [step.payload],
+  );
   const listPayload = hasListPayload(step.payload);
   // A top-level array payload renders as item blocks — one bordered record
   // per entry, code fenced inside — not as a markdown wall. The blocks read
@@ -2436,7 +2526,18 @@ function ToolResultBody({
   return (
     <>
       {step.inputs ? (
-        <CallBlock apiBase={apiBase} inputs={step.inputs} output={shellOutput} />
+        <CallBlock
+          apiBase={apiBase}
+          inputs={step.inputs}
+          output={shellOutput}
+          error={shellError}
+          description={description}
+        />
+      ) : description ? (
+        <div className="agent-step__result-description">
+          <span className="agent-step__command-label">DESCRIPTION</span>
+          <span className="agent-step__result-description__text">{description}</span>
+        </div>
       ) : null}
       {hasAnswers ? (
         <div className="agent-step__answers">

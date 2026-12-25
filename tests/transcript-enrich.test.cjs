@@ -871,3 +871,36 @@ test("the recorder fills a metadata-only tool_response from the transcript", () 
   assert.equal(event.payload.tool_response.stdout, "hello from bash");
   assert.equal(event.payload.tool_response.recoveredFrom, "transcript");
 });
+
+test("an untimestamped transcript entry inherits the previous entry's time, not the hook now", () => {
+  const { payloadsFromEntries } = require("../plugin/transcript-enrich.cjs");
+  const now = "2026-12-25T12:48:33.204Z";
+  const payloads = payloadsFromEntries(
+    [
+      {
+        type: "assistant",
+        uuid: "a-1",
+        timestamp: "2026-12-24T05:20:00.000Z",
+        message: { role: "assistant", content: [{ type: "text", text: "reply A" }] },
+      },
+      {
+        type: "assistant",
+        uuid: "a-2",
+        // No timestamp: it must ride entry a-1's recorded time, never the
+        // recovery moment, or the UI time-sort strands it past later steps.
+        message: { role: "assistant", content: [{ type: "text", text: "reply B" }] },
+      },
+    ],
+    {
+      sessionId: "ts-1",
+      cwd: null,
+      source: "workbuddy",
+      remembered: new Set(),
+      now,
+    },
+  );
+  assert.equal(payloads.length, 2);
+  assert.equal(payloads[0].capturedAt, "2026-12-24T05:20:00.000Z");
+  assert.equal(payloads[1].capturedAt, "2026-12-24T05:20:00.000Z");
+  assert.notEqual(payloads[1].capturedAt, now);
+});
