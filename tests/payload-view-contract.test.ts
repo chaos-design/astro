@@ -280,7 +280,7 @@ test("a live question stays visible in the Agent header while history is scrolle
   // abandoning the reader's place.
   assert.match(agentTranscript, /const questionIsLive = Boolean\(/);
   assert.match(agentTranscript, /questionIsLive \? \(/);
-  assert.match(agentTranscript, /className="agent-transcript__question-chip"/);
+  assert.match(agentTranscript, /"agent-transcript__question-chip"/);
   assert.match(agentTranscript, /agent-transcript__question-chip-text/);
   assert.match(agentTranscript, /userQuestionSummary\(step\.payload\)/);
   assert.match(agentTranscript, /const locateQuestion = useCallback\(/);
@@ -352,11 +352,11 @@ test("agent steps show a captured command and real thinking on first render", ()
   // parsed out of a flattened string.
   assert.match(
     agentTranscript,
-    /<CallBlock apiBase=\{apiBase\} inputs=\{step\.inputs\} output=\{shellOutput\} \/>/,
+    /<CallBlock[\s\S]{0,200}?apiBase=\{apiBase\}[\s\S]{0,200}?inputs=\{step\.inputs\}[\s\S]{0,200}?output=\{shellOutput\}[\s\S]{0,200}?error=\{shellError\}[\s\S]{0,200}?description=\{description\}/,
   );
   assert.match(
     agentTranscript,
-    /function CallBlock\(\{\s*apiBase,\s*inputs,\s*output,?\s*\}/,
+    /function CallBlock\(\{[\s\S]*?apiBase,[\s\S]*?inputs,[\s\S]*?output,[\s\S]*?error,[\s\S]*?description,[\s\S]*?\}\)/,
   );
   assert.match(agentTranscript, /inputs\.fields\.map\(\(field\) =>/);
   assert.match(agentTranscript, /<dt>\{field\.key\}<\/dt>/);
@@ -425,7 +425,12 @@ test("the payload view resolves every row from the one document", () => {
 test("the overlay rail is the run's message chain built from the LOG's own entries", () => {
   // The LOG entries come from the app's single projection; the row vocabulary
   // is folded onto the rail by the one `buildPayloadAtoms` in the document.
-  assert.match(app, /buildLogEntries\(activeEvents, platformId\)/);
+  // The rail passes the displayed window count so a START row never pre-spends
+  // the future partner's row number/duration before that node is on screen.
+  assert.match(
+    app,
+    /buildLogEntries\(activeEvents, platformId, displayedEvents\.length\)/,
+  );
   // One data standard with the LOG list: the same builder yields the row
   // number, turn, pair duration and pair link the LOG row prints.
   assert.match(railBinding, /sequence: formatLogSequence\(index \+ 1\)/);
@@ -571,8 +576,13 @@ test("AGENT RECORD answers a running question inline in the Agent sub-mode, floa
   assert.match(app, /questionActionable && activeInteraction && questionFloats/);
   assert.match(app, /questionBinding: payloadQuestionBinding/);
   assert.match(agentTranscript, /revealedQuestionRef/);
-  assert.match(agentTranscript, /agent-step__question-live/);
-  assert.match(agentTranscript, /<QuestionContent payload=\{step\.payload\} answer=\{answer\} \/>/);
+  // The wait cue now rides inside the compact surface's single toolbar row
+  // (question-inline__hint) instead of a standalone <p> stacked above it;
+  // the compact contract itself is asserted in question-content-contract.
+  assert.match(
+    agentTranscript,
+    /<QuestionContent answer=\{answer\} compact payload=\{step\.payload\} \/>/,
+  );
 });
 
 /**
@@ -628,7 +638,7 @@ test("the rail's follow toggle mirrors the console's live following", () => {
   );
   assert.match(
     app,
-    /handlePayloadFollowingChange[\s\S]*?setSelectedAtomId\(undefined\);\s*\n\s*setSelectedEventId\(latestPromptRun\?\.events\.at\(-1\)\?\.id \|\| ""\);/,
+    /handlePayloadFollowingChange[\s\S]*?setSelectedAtomId\(undefined\);\s*\n\s*setSelectedEventId\(followRun\?\.events\.at\(-1\)\?\.id \|\| ""\);/,
   );
   assert.match(
     app,
@@ -645,7 +655,7 @@ test("the rail's follow toggle mirrors the console's live following", () => {
   );
   assert.match(
     app,
-    /payloadFollowAvailable =\s*\n\s*Boolean\(activeSession\) &&\s*\n\s*!isDemo &&\s*\n\s*!replayMode &&\s*\n\s*isLiveRunStatus\(sessionRecordedStatus\)/,
+    /payloadFollowAvailable =\s*\n\s*Boolean\(activeSession\) &&\s*\n\s*!isDemo &&\s*\n\s*!replayMode &&\s*\n\s*\(isLiveRunStatus\(sessionRecordedStatus\) \|\| Boolean\(liveFollowTarget\)\)/,
   );
   // Armed is the follow posture: no explicit atom selection, so a genuinely
   // executing message keeps advancing to its newest atom.
@@ -653,10 +663,27 @@ test("the rail's follow toggle mirrors the console's live following", () => {
     app,
     /const payloadFollowing =\s*\n\s*payloadFollowAvailable && selectedAtomId === undefined;/,
   );
-  // Arming rides the session's newest prompt run, like the footer Live jump.
+  // Arming keeps the message on screen: Live follows the selected run, not a
+  // newer message that gains a prompt while the reader is elsewhere.
   assert.match(
     app,
-    /handlePayloadFollowingChange[\s\S]*?latestPromptRun\.key !== activePromptRunKey[\s\S]*?setActivePromptRunKey\(latestPromptRun\.key\)/,
+    /if \(!isLiveRunStatus\(sessionRecordedStatus\) && liveFollowTarget\) \{[\s\S]*?selectSession\(liveFollowTarget\.key, run\?\.key\)/,
+  );
+  assert.match(
+    app,
+    /handlePayloadFollowingChange[\s\S]*?const followRun =\s*\n\s*latestRunningPromptRun \|\| activePromptRun \|\| latestPromptRun;/,
+  );
+  assert.match(
+    app,
+    /handlePayloadFollowingChange[\s\S]*?setActivePromptRunKey\(followRun\.key\)/,
+  );
+  assert.match(
+    app,
+    /followingSessionLive && latestRunningPromptRun[\s\S]*?latestRunningPromptRun\.events\.at\(-1\)\?\.id/,
+  );
+  assert.match(
+    app,
+    /const latestRunningPromptRun = activePromptRuns\.findLast\([\s\S]*?isLiveRunStatus\(/,
   );
 });
 
@@ -1778,4 +1805,22 @@ test("the stat card paints above the progress strip and view glyphs are centred"
     stylesForOverlay,
     /\.prompt-input__mode \[data-slot="toggle-group-item"\] \{[\s\S]*?padding-inline: 8px/,
   );
+});
+
+test("a tool result shows its stderr in red and its description under the card head", () => {
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(agentTranscript, /function shellErrorOf/);
+  assert.match(agentTranscript, /function resultDescriptionOf/);
+  assert.match(agentTranscript, /ERRORS/);
+  assert.match(agentTranscript, /agent-step__result-description/);
+  // The stderr frame reuses the terminal body in a red variant.
+  assert.match(
+    styles,
+    /\.agent-step__terminal--error \{[\s\S]*?var\(--red\)/,
+  );
+  assert.match(styles, /\.agent-step__terminal-stderr \{[\s\S]*?color: var\(--red\);/);
+  assert.match(styles, /\.agent-step__result-description \{/);
 });

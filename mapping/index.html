@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- No base tag: Vite writes this nested entry's assets as ../assets/,
+         which is document-relative and resolves at both the service root
+         (/mapping/ -> /assets/) and a project sub-path
+         (/astro/mapping/ -> /astro/assets/). A base pointing one level up
+         used to double that hop on the sub-path deployment and 404 every
+         asset. -->
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#07090e" />
+    <link rel="icon" type="image/png" href="../chaos.png" />
+    <meta
+      name="description"
+      content="ASTRO 原子化规则 · 独立配置页：查看 / 编辑宿主事件到规范事件与画布原子的映射规则"
+    />
+    <title>ASTRO · 原子化规则</title>
+  </head>
+  <body>
+    <!-- React replaces this boot shell on mount. It uses the SAME skeleton
+         treatment as the post-mount view (a centered cluster of pulsing bars,
+         no spinner) so the page has ONE loading language. It reads the theme
+         variables with dark fallbacks, so it stays themed even before the
+         stylesheet arrives. The style lives inside #mapping-root so a mount
+         clears it with the rest of the placeholder. -->
+    <div id="mapping-root">
+      <div class="mapping-boot" role="status" aria-label="正在加载原子化规则配置页">
+        <div class="mapping-boot__skeleton" aria-hidden="true">
+          <span class="mapping-boot__bar is-title"></span>
+          <span class="mapping-boot__bar"></span>
+          <span class="mapping-boot__bar is-short"></span>
+          <span class="mapping-boot__bar"></span>
+        </div>
+      </div>
+      <style>
+        .mapping-boot {
+          position: fixed;
+          inset: 0;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          background: var(--bg, #07090e);
+          color: var(--text, #dbe5f2);
+          font-family:
+            var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto,
+              sans-serif);
+        }
+        /* One centered cluster of pulsing bars — the pre-mount twin of the
+           post-mount skeleton (same flow), so there is no second loading
+           treatment (spinner) on the page. */
+        .mapping-boot__skeleton {
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 8px;
+          width: 220px;
+        }
+        .mapping-boot__bar {
+          height: 10px;
+          border-radius: 4px;
+          background: linear-gradient(
+            100deg,
+            var(--line, #1a2230) 0%,
+            color-mix(in srgb, var(--teal, #2dd4bf) 34%, var(--line, #1a2230))
+              48%,
+            var(--line, #1a2230) 100%
+          );
+          background-size: 220% 100%;
+          animation: mapping-boot-flow 1.6s ease-in-out infinite;
+        }
+        .mapping-boot__bar.is-title { height: 16px; width: 62%; }
+        .mapping-boot__bar.is-short { width: 44%; }
+        .mapping-boot__bar:nth-child(2n) { animation-delay: 0.16s; }
+        .mapping-boot__bar:nth-child(3n) { animation-delay: 0.32s; }
+        @keyframes mapping-boot-flow {
+          0%, 100% { background-position: 180% 0; opacity: 0.55; }
+          50% { background-position: -60% 0; opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .mapping-boot__bar { animation: none; }
+        }
+      </style>
+    </div>
+    <script type="module" src="/src/mapping-main.tsx"></script>
+  </body>
+</html>

@@ -136,6 +136,12 @@ async function run() {
     if (allRecovered.length > 0) {
       events = recorder.appendTraceEvents(allRecovered, runtimeConfig.environment, {
         source,
+        // The recovered rollout was written while the agent worked in other
+        // directories; pin every recovered step to the host hook's workspace
+        // so one sessionId stays one RUN HISTORY row when resumed days later.
+        cwd: payload.cwd || payload.payload?.cwd || null,
+        workspaceId:
+          payload.workspaceId || payload.workspace_id || undefined,
       });
     }
     if (payloads.length) {

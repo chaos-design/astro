@@ -336,7 +336,7 @@
     reuses it for reply grouping, so envelope-written test fixtures and
     payload-written real captures cannot drift. A main-Agent step stays unmarked.
     The displayed message's execution
-    time sits after the AGENT VIEW label: it reads the root display state
+    time sits in the Agent transcript header: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,
     timeout-capped), advances on the root's secondly `now` tick while the
     message executes, and settles on the recorded total once it ends. The
@@ -562,7 +562,11 @@
     once even though both halves and every projected atom carry the same span.
     The LOG row, the trajectory data layer (`pairDuration` /
     `totalPairDuration`), the Agent step's own `durationMs`, and the hover
-    block card all read from this single source. A step's `status` is
+    block card all read from this single source. No row pre-spends a future
+    node: `isPairLinkInWindow` (same module) withholds both the span and the
+    partner marker until the partner's 1-based LOG row is inside the displayed
+    window; `buildLogEntries`'s third argument is that window count
+    (`displayedEvents.length`). A step's `status` is
     `getExceptionOutcome` plus the host's own detail text — never a second
     failure list — and the Chinese reason sentences live only in
     `src/lib/run-history-state.ts` (`runTerminalReasonDescriptions`);
@@ -965,7 +969,17 @@
   called out, and `build: "unknown"` renders as "not reported" plus the reason
   (started from source, or an older install without a manifest) instead of a
   bare `unknown` the reader has to interpret.
- - Long-lived adapters (opencode / pi) stamp their own `package.json` version as
+- Release strings are `v0.0.x-<YYYY-MM-DD_HH:mm:ss>`, e.g.
+  `v0.0.11-2026-12-21_21:53:49`. Manifests hold
+  `0.0.11-2026-12-21_21:53:49` and the header adds the `v`; a bare timestamp
+  loses the release line, so the semver base comes from `RELEASE_BASE` in
+  `scripts/stamp-version.mjs` and is bumped with a release tag. The suffix is
+  the build time (`buildTimestamp`, fixed UTC+8): locally the moment `pnpm build` or the
+  pre-commit hook runs, in a CI deploy that run's own build moment — a
+  published page names when it was published, never a commit. An explicit
+  `ASTRO_VERSION` still
+  overrides it (full semver, timestamp or a legacy hash).
+- Long-lived adapters (opencode / pi) stamp their own `package.json` version as
    `payload.captureVersion`; the service aggregates it per source into
    `/api/health.captureVersions`. Drift detection MUST bucket unversioned
    events separately — a process on pre-stamp code writes no version at all, so
@@ -1155,7 +1169,18 @@ ASTRO_HOME=/tmp/astro-check ASTRO_PORT=4401 node server/server.mjs
   outside it, and one executing message. Then `POST /api/events` to confirm a new
   prompt is located automatically.
 
-## 13. Common mistakes
+## 13. Atomic mapping rules
+
+The rule engine, the builtin event→atom table and the resolution algorithm each have one definition: `shared/mapping-rules.cjs` (the TS facade `shared/mapping-rules.ts` adds types only). `atom-platforms.ts` imports the builtin table from the engine — never keep a second hand-written table. The fourth canvas view `mapping` is driven by the last `activeViewOptions` entry; AGENT RECORD stays first. The standalone `/mapping/` page reuses the same `MappingRulesView`; its table, source cards and empty states read one pure projection from `src/lib/mapping-view-model.ts`, never raw `kind/path` fields or a second precedence rule. The usage guide is a Radix dropdown in the header and takes no layout space.
+
+- Rules only overlay the canvas atom landing: `effectiveAtomMap` in `getAtomIdForEvent` is the single point; exception classification, waiting, N LIVE and the sync timeout never read rules.
+- Predicates are a closed vocabulary (`eq`/`in`/`exists`/`gt`); a document that fails validation is rejected whole, and resolution has no clock dependency.
+- The single writer of L1 is the service `POST /api/mapping-rules`; L2 is server-fetch-only with allowlist + TLS + 512 KiB + 10 s, off by default.
+- New rule behavior needs a differential gate: with no rules the table is bit-for-bit `defaultEventAtomMap`.
+
+Full contract: [Atomic Mapping Rules](mapping-rules-en.md).
+
+## 14. Common mistakes
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |

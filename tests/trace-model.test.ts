@@ -12,6 +12,7 @@ import {
   formatLogSequence,
   getEventSummary,
   getExecutionInstruction,
+  isPairLinkInWindow,
   getFlowNodeIdForEvent,
   getPromptInput,
   getSessionTitle,
@@ -1050,6 +1051,36 @@ test("labels each pair half with the other half's LOG row number", () => {
     prefixLink.label,
     `T${prefixLink.turn}·${formatLogSequence(prefixLink.partnerIndex)}`,
   );
+});
+
+test("pair marker withheld until the partner is inside the displayed window", () => {
+  // The pair artifacts come from the full event list, but a replay/delivery
+  // window can end before the result lands. #475 must not pre-spend #477.
+  const start = {
+    id: "s",
+    eventName: "PreToolUse",
+    capturedAt: "2026-12-16T16:54:18.056Z",
+    toolUseId: "tu-1",
+    payload: {},
+  };
+  const end = {
+    id: "e",
+    eventName: "PostToolUse",
+    capturedAt: "2026-12-16T16:54:33.056Z",
+    toolUseId: "tu-1",
+    payload: {},
+  };
+  const events = [start, end];
+  const turns = buildTraceTurnIndex(events);
+  const link = buildPairLinks(events, turns).get(start.id)!;
+  assert.equal(link.role, "start");
+  assert.equal(link.partnerIndex, 2);
+  // Window stops at #475 (one event): future partner #477 is not shown.
+  assert.equal(isPairLinkInWindow(link, 1), false);
+  // Window reaches the partner: both halves may show the marker.
+  assert.equal(isPairLinkInWindow(link, 2), true);
+  // No link (unpaired row) is never in window.
+  assert.equal(isPairLinkInWindow(null, 2), false);
 });
 
 test("parses JSONL hook payloads and normalized trace events", () => {

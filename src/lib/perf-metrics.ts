@@ -539,10 +539,16 @@ export class PerfMetrics {
 /** The app's single collector; the function exports below delegate to it. */
 export const perfMetrics = new PerfMetrics();
 
-/** One headline reading for the collapsed pill, e.g. `60fps · 16.7ms`. */
+/**
+ * One headline reading for the collapsed pill, e.g. `6.7 FPS`.
+ * The unit reads `FPS` in caps (the panel's own convention). The pill is the
+ * at-a-glance number; the frame interval (mean gap between two frames,
+ * `≈ 1000 / FPS`) repeats the same information, so it stays off the pill
+ * and only the expanded panel explains what a value means.
+ */
 export function formatHudHeadline(snapshot: PerfSnapshot): string {
   const fps = snapshot.pageFps.current;
-  return `${fps || "--"}fps · ${formatPerfDuration(snapshot.pageFps.frameMs)}`;
+  return `${fps || "--"} FPS`;
 }
 
 /**
@@ -633,7 +639,7 @@ export function getHudTiles(snapshot: PerfSnapshot): HudTile[] {
   const render = snapshot.listRender.averageMs;
   return [
     {
-      value: `${fps || "--"} fps`,
+      value: `${fps || "--"} FPS`,
       label: "页面帧率",
       tone: fps >= 50 ? "ok" : fps >= 30 ? "warn" : "bad",
     },
@@ -915,7 +921,7 @@ const metricSections: Array<{
       {
         label: "当前 · 平均 · 最低",
         value: (s) =>
-          `${s.pageFps.current || "--"} / ${s.pageFps.average || "--"} / ${s.pageFps.min || "--"} fps`,
+          `${s.pageFps.current || "--"} / ${s.pageFps.average || "--"} / ${s.pageFps.min || "--"} FPS`,
         tone: (s) => {
           if (s.pageFps.samples === 0) {
             return undefined;
@@ -941,7 +947,7 @@ const metricSections: Array<{
       {
         label: "最近 · 平均 · 最差",
         value: (s) =>
-          `${s.scrollFps.last} / ${s.scrollFps.average} / ${s.scrollFps.worst} fps`,
+          `${s.scrollFps.last} / ${s.scrollFps.average} / ${s.scrollFps.worst} FPS`,
         tone: (s) => {
           // No gesture yet is "no data", not a degraded signal: the row stays
           // neutral until a real scroll sample exists.
@@ -1058,7 +1064,8 @@ export function mountPerfHud(
   pill.className = "astro-perf-hud__toggle";
   pill.setAttribute("aria-expanded", "false");
   pill.setAttribute("aria-controls", "astro-perf-hud-panel");
-  pill.title = "页面性能面板：点击展开，按住拖动可移动";
+  // The pill carries no hover title: the expanded panel's usage block already
+  // says how to open it and how to drag, so a second tooltip just repeats.
   Object.assign(pill.style, pillStyles);
 
   const panel = doc.createElement("div");

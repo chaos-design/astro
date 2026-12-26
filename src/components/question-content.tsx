@@ -1,4 +1,4 @@
-import { Check, Code2, Eye, Send, X } from "lucide-react";
+import { Check, Code2, Eye, LoaderCircle, Send, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { QuestionPanelMode } from "@/config/app-config";
 import { cn } from "@/lib/utils";
@@ -71,11 +71,15 @@ export function QuestionContent({
   panelMode,
   onPanelModeChange,
   answer = null,
+  compact = false,
 }: {
   payload: TracePayload;
   panelMode?: QuestionPanelMode;
   onPanelModeChange?: (mode: QuestionPanelMode) => void;
   answer?: QuestionAnswerBinding | null;
+  /** Inline Agent-record placement: fold the wait cue, answer box, view
+   * switch and submit into one compact row instead of stacked bands. */
+  compact?: boolean;
 }) {
   const [viewMode, setViewMode] = useState<QuestionViewMode>("preview");
 
@@ -148,7 +152,45 @@ export function QuestionContent({
 
   return (
     <div className="prompt-input">
-      <div className="prompt-input__toolbar">
+      <div
+        className={cn(
+          "prompt-input__toolbar",
+          compact && "prompt-input__toolbar--compact",
+        )}
+      >
+        {compact && viewMode === "preview" && answer && live ? (
+          <span className="question-inline__hint" role="status">
+            <LoaderCircle
+              aria-hidden="true"
+              className={answer.pending ? "animate-spin" : "question-inline__hint-idle"}
+            />
+            {answer.pending
+              ? "提交中…"
+              : "宿主正在等待回答 · 选择后立即提交"}
+          </span>
+        ) : null}
+        {compact && viewMode === "preview" && answer && live
+          ? answer.questions.slice(0, 1).map((question) => (
+              <input
+                aria-label={`Answer for ${question.question}`}
+                className="question-inline__input"
+                disabled={disabled}
+                key={question.question}
+                onChange={(event) =>
+                  answer.onDraftChange(question.question, event.target.value)
+                }
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !disabled && submittable) {
+                    event.preventDefault();
+                    answer.onSend(answers);
+                  }
+                }}
+                placeholder="选择选项，或直接输入答案…"
+                type="text"
+                value={answer.drafts[question.question] ?? ""}
+              />
+            ))
+          : null}
         <ToggleGroup
           aria-label="User question view"
           className="prompt-input__mode"
@@ -171,17 +213,39 @@ export function QuestionContent({
             Code
           </ToggleGroupItem>
         </ToggleGroup>
-        {onPanelModeChange ? (
+        {onPanelModeChange && !compact ? (
           <QuestionPanelModeControl
             className="prompt-input__layout"
             mode={panelMode ?? "dock-full"}
             onChange={onPanelModeChange}
           />
         ) : null}
+        {/* Inline placement: submit lives at the end of the same row as the
+            hint / answer box / view switch, so the reader never hunts for a
+            footer below the fold. Only Preview has an answer surface, so the
+            submit action is rendered here only in Preview mode. */}
+        {compact && viewMode === "preview" && live && answer ? (
+          <Button
+            className="question-inline__submit"
+            disabled={disabled || !submittable}
+            onClick={() => answer.onSend(answers)}
+            size="sm"
+            type="button"
+            variant="default"
+          >
+            {answer.pending ? (
+              <LoaderCircle aria-hidden="true" className="animate-spin" data-icon="inline-start" />
+            ) : (
+              <Send aria-hidden="true" data-icon="inline-start" />
+            )}
+            {answer.pending ? "提交中" : "提交"}
+          </Button>
+        ) : null}
       </div>
-      {viewMode === "preview" && answer ? (
+      {viewMode === "preview" && answer && !compact ? (
         // The batch rule belongs with the question list, not the action bar:
         // the footer stays a pure 提交 / Cancel pair on every surface.
+        // In compact placement the count folds into the single inline row.
         <div className="question-surface__summary">
           <span>{`${answer.questions.length} 个问题 · 一次提交`}</span>
           {unanswered ? (
@@ -232,7 +296,7 @@ export function QuestionContent({
                     options={normalizeQuestionOptions(question.options)}
                     selected={selectedFor(question)}
                   />
-                  {answer.result ? null : (
+                  {answer.result || (compact && viewMode === "preview" && index === 0) ? null : (
                     <input
                       aria-label={`Answer for ${question.question}`}
                       className="question-surface__input"
@@ -260,7 +324,7 @@ export function QuestionContent({
               <QuestionPreview payload={payload} />
             )}
           </div>
-          {live && answer ? (
+          {live && answer && !compact ? (
             <footer className="question-surface__footer">
               <div className="question-surface__actions">
                 {answer.pending ? (

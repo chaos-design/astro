@@ -84,7 +84,9 @@ test("the payload view hides the EVENTS column and the playback bar", () => {
   // The app applies it, and stops rendering the footer at all.
   assert.match(app, /payloadView && "is-payload-view"/);
   assert.match(app, /const payloadView = activeView === "payload";/);
-  assert.match(app, /\{!payloadView \? \(\s*\n\s*<ReplayFooter/);
+  // The fourth (mapping) view also hides the playback bar, so the guard may
+  // carry an extra `&& !mappingView`; the payload guard stays first.
+  assert.match(app, /\{!payloadView(?: && !mappingView)? \? \(\s*\n\s*<ReplayFooter/);
 });
 
 test("the payload head keeps one balanced row", () => {
@@ -119,7 +121,7 @@ test("the canvas switch names all three views, record first", () => {
     app.indexOf('className="canvas-view-switch"'),
     app.indexOf('label="轨迹视图"'),
   );
-  assert.ok(group.includes("<Braces />"), "record icon");
+  assert.ok(group.includes("<Bot />"), "record icon");
   assert.ok(group.includes("<Network />"), "topology icon");
   const recordAt = group.indexOf("Agent 记录视图");
   const topologyAt = group.indexOf("拓扑视图");

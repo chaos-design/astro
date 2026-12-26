@@ -8,7 +8,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { once } from "node:events";
 import {
   dirname,
   extname,
@@ -32,6 +31,14 @@ import {
   resolveRetentionRoot,
 } from "./retention.mjs";
 import { writeTraceDirectory } from "./runtime-settings.mjs";
+import {
+  assembleLayers,
+  fetchRemoteLayer,
+  mappingRulesEngine,
+  readLocalLayer,
+  resolveRulesFile,
+  writeLocalLayer,
+} from "./mapping-rules.mjs";
 import {
   InteractionStoreError,
   buildInteractionNotification,
@@ -268,12 +275,31 @@ function writeSseFrame(response, eventName, value) {
   return response.write(sseFrame(eventName, value));
 }
 
-/** Wait until a slow client drains the socket, or give up if it left. */
+/**
+ * Wait until a slow client drains the socket, or give up if it left.
+ *
+ * Both listeners are removed the moment either fires: the `events.once`
+ * helper used here previously left the losing side's `error` listener on
+ * the response forever, so every drain cycle added one — a busy console
+ * crossed Node's 10-listener cap and the service logged
+ * MaxListenersExceededWarning on every subsequent request.
+ */
 async function waitForDrain(response) {
   if (response.destroyed || response.writableEnded) {
     return false;
   }
-  await Promise.race([once(response, "drain"), once(response, "close")]);
+  await new Promise((resolveWait) => {
+    const onDrain = () => {
+      response.removeListener("close", onClose);
+      resolveWait();
+    };
+    const onClose = () => {
+      response.removeListener("drain", onDrain);
+      resolveWait();
+    };
+    response.once("drain", onDrain);
+    response.once("close", onClose);
+  });
   return !response.destroyed && !response.writableEnded;
 }
 
@@ -361,6 +387,90 @@ function broadcast(eventName, value) {
   for (const response of clients) {
     response.write(frame);
   }
+}
+
+/**
+ * A mid-stream `reset` used to be a single frame carrying the WHOLE history:
+ * one `JSON.stringify` of every captured event crossed V8's ~512 MB string
+ * limit on a real install — `RangeError: Invalid string length` escaped the
+ * `store.on("reset")` listener back into the poll loop's catch and was logged
+ * as `[trace-store] Invalid string length`, and no client ever saw the reset,
+ * so a pruned run stayed on screen until a manual reload.
+ *
+ * The broadcast now reuses the connect-snapshot protocol: an empty `reset`
+ * metadata frame, the history in `trace` batches (the same frame type the
+ * live path already sends, so the client needs no second parser), then a
+ * `ready` commit marker. The console already treats an in-stream reset
+ * exactly like the initial snapshot — chunked frames buffer until `ready`.
+ *
+ * Resets are chained, never interleaved: retention prune, a new trace-file
+ * discovery and a manual clear can all fire within one poll interval, and
+ * two concurrent chunked streams on one connection would interleave their
+ * `trace` batches. A reset that fires while one is in flight waits its turn.
+ */
+let resetBroadcastChain = Promise.resolve();
+function broadcastReset() {
+  resetBroadcastChain = resetBroadcastChain.then(async () => {
+    const events = store.getEvents();
+    // No `truncated` / `hours` in the mid-stream meta: the console keeps the
+    // window it asked for on connect; only `totalEventCount` and the
+    // snapshot key move.
+    const meta = {
+      eventCount: events.length,
+      totalEventCount: events.length,
+      snapshot: store.getSnapshotKey(),
+    };
+    const git = gitMapForEvents(events);
+    for (const response of clients) {
+      try {
+        if (response.destroyed || response.writableEnded) {
+          continue;
+        }
+        writeSseFrame(response, "reset", {
+          events: [],
+          git,
+          streaming: events.length > 0,
+          ...meta,
+        });
+        for (let index = 0; index < events.length; index += snapshotChunkSize) {
+          const end = Math.min(index + snapshotChunkSize, events.length);
+          for (let cursor = index; cursor < end; cursor += 1) {
+            if (response.destroyed || response.writableEnded) {
+              break;
+            }
+            if (!writeSseFrame(response, "trace", events[cursor])) {
+              if (!(await waitForDrain(response))) {
+                break;
+              }
+            }
+          }
+          if (response.destroyed || response.writableEnded) {
+            break;
+          }
+          // Yield to the event loop between batches, exactly like the
+          // connect-time snapshot: live broadcasts and health checks must
+          // not wait behind a whole-history replay.
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        if (!response.destroyed && !response.writableEnded) {
+          writeSseFrame(response, "ready", {
+            ...meta,
+            connectedAt: new Date().toISOString(),
+          });
+        }
+      } catch (error) {
+        // One dead client must not break the others: log and keep going.
+        console.error(`[trace-store] ${error.message}`);
+      }
+    }
+  });
+  // A slow or destroyed client can make the in-flight task reject; the
+  // `.catch` turns that rejection back into a fulfillment so the very next
+  // reset still runs, and the service is never taken down by one bad stream.
+  resetBroadcastChain = resetBroadcastChain.catch((error) => {
+    console.error(`[trace-store] ${error.message}`);
+  });
+  return resetBroadcastChain;
 }
 
 function readJsonBody(request) {
@@ -465,9 +575,15 @@ function serveStatic(requestPath, response) {
     candidate === publicDir || candidate.startsWith(`${publicDir}${sep}`)
       ? candidate
       : "";
+  // Clean routes: `/mapping/` is a directory holding its own index.html,
+  // not a missing file that should fall back to the console root.
+  const resolved =
+    safePath && existsSync(safePath) && statSync(safePath).isDirectory()
+      ? join(safePath, "index.html")
+      : safePath;
   const filePath =
-    safePath && existsSync(safePath) && statSync(safePath).isFile()
-      ? safePath
+    resolved && existsSync(resolved) && statSync(resolved).isFile()
+      ? resolved
       : join(publicDir, "index.html");
 
   if (!existsSync(filePath)) {
@@ -478,7 +594,9 @@ function serveStatic(requestPath, response) {
   }
 
   response.writeHead(200, {
-    "Cache-Control": filePath.endsWith("index.html")
+    // Both HTML entries (the console and the standalone mapping page) must
+    // revalidate; only fingerprinted assets under assets/ are immutable.
+    "Cache-Control": extname(filePath) === ".html"
       ? "no-cache"
       : "public, max-age=31536000, immutable",
     "Content-Type":
@@ -605,12 +723,9 @@ store.on("event", (event) => {
   }
   broadcast("trace", event);
 });
-store.on("reset", () =>
-  broadcast("reset", {
-    events: store.getEvents(),
-    git: gitMapForEvents(store.getEvents()),
-  }),
-);
+store.on("reset", () => {
+  broadcastReset();
+});
 store.on("error", (error) => {
   console.error(`[trace-store] ${error.message}`);
 });
@@ -1164,6 +1279,133 @@ async function handleRequest(request, response) {
       return;
     }
     restartInPlace(response, { dataRoot: result.dataRoot });
+    return;
+  }
+
+  // Atomic mapping rules (#40). No SSE: this is a page the reader opens and
+  // refreshes, not per-second telemetry. L1 is read/written here as the single
+  // writer; L2 is fetched server-side only (no CORS/SSRF surface in the page).
+  if (requestUrl.pathname.startsWith("/api/mapping-rules")) {
+    const rulesFile = resolveRulesFile(
+      runtimeConfig.environment,
+      resolveAstroHome(runtimeConfig.environment),
+    );
+
+    // GET /api/mapping-rules — assembled layers + effective projection table.
+    if (request.method === "GET" && requestUrl.pathname === "/api/mapping-rules") {
+      try {
+        const localLayer = readLocalLayer(rulesFile);
+        const remoteLayer = await fetchRemoteLayer(
+          runtimeConfig.config,
+          runtimeConfig.environment,
+        );
+        const assembled = assembleLayers({ localLayer, remoteLayer });
+        sendJson(response, 200, {
+          generatedAt: new Date().toISOString(),
+          ...assembled,
+        });
+      } catch (error) {
+        sendJson(response, 500, { error: `读取映射规则失败：${error.message}` });
+      }
+      return;
+    }
+
+    // GET /api/mapping-rules/remote — remote layer source only.
+    if (
+      request.method === "GET" &&
+      requestUrl.pathname === "/api/mapping-rules/remote"
+    ) {
+      try {
+        const remoteLayer = await fetchRemoteLayer(
+          runtimeConfig.config,
+          runtimeConfig.environment,
+        );
+        if (!remoteLayer.ok) {
+          sendJson(response, 200, {
+            configured: true,
+            status: "error",
+            error: remoteLayer.error,
+            diagnostics: remoteLayer.diagnostics || [],
+          });
+          return;
+        }
+        if (!remoteLayer.present) {
+          sendJson(response, 404, {
+            configured: false,
+            status: remoteLayer.status || "not-configured",
+            reason: remoteLayer.reason || "远程规则未配置",
+          });
+          return;
+        }
+        sendJson(response, 200, {
+          configured: true,
+          status: "loaded",
+          source: remoteLayer.source,
+          ruleCount: remoteLayer.rules.length,
+          doc: remoteLayer.doc,
+        });
+      } catch (error) {
+        sendJson(response, 500, { error: `读取远程规则失败：${error.message}` });
+      }
+      return;
+    }
+
+    // POST /api/mapping-rules/preview — dry-run, never writes a file.
+    if (
+      request.method === "POST" &&
+      requestUrl.pathname === "/api/mapping-rules/preview"
+    ) {
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        sendJson(response, 400, { error: error.message || "请求体不是合法 JSON" });
+        return;
+      }
+      if (!body || typeof body !== "object") {
+        sendJson(response, 400, { error: "请求体必须是对象" });
+        return;
+      }
+      const validation = mappingRulesEngine.validateMappingRules(
+        body.rules || { version: 1, rules: [] },
+      );
+      if (!validation.ok) {
+        sendJson(response, 400, { error: "规则文档校验失败", diagnostics: validation.diagnostics });
+        return;
+      }
+      const ruleSet = (body.rules.rules || []).map((rule) => ({ ...rule, layer: body.rules.sourceLayer || "local" }));
+      const preview = mappingRulesEngine.previewEvent(
+        body.event,
+        ruleSet,
+        body.platform,
+      );
+      sendJson(response, 200, preview);
+      return;
+    }
+
+    // POST /api/mapping-rules — write L1 (single writer).
+    if (request.method === "POST" && requestUrl.pathname === "/api/mapping-rules") {
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        sendJson(response, 400, { error: error.message || "请求体不是合法 JSON" });
+        return;
+      }
+      const doc = body?.doc ?? body;
+      const result = writeLocalLayer(rulesFile, doc);
+      if (!result.ok) {
+        sendJson(response, 400, {
+          error: result.error,
+          diagnostics: result.diagnostics || [],
+        });
+        return;
+      }
+      sendJson(response, 200, { ok: true, source: result.source });
+      return;
+    }
+
+    sendJson(response, 404, { error: "Not found" });
     return;
   }
 

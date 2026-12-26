@@ -8,6 +8,7 @@ const {
   enrichFromTranscript,
   isEnrichEvent,
   payloadsFromEntries,
+  recoverToolResultBody,
   readTranscriptEvents,
 } = require("../plugin/transcript-enrich.cjs");
 
@@ -221,7 +222,7 @@ test("a rotated transcript path does not duplicate remembered entries", () => {
   assert.equal(two.payloads.length, 0);
 });
 
-test("a huge transcript is read in bounded chunks and resumes", () => {
+test("a huge transcript is drained in bounded chunks in one read", () => {
   const directory = makeDir();
   const transcript = path.join(directory, "big.jsonl");
   const filler = "x".repeat(4096);
@@ -237,22 +238,33 @@ test("a huge transcript is read in bounded chunks and resumes", () => {
     sessionId: "big-1",
     source: "workbuddy",
   });
-  assert.ok(
-    first.bytesRead <= MAX_READ_BYTES,
-    `read ${first.bytesRead} bytes, cap ${MAX_READ_BYTES}`,
-  );
-  assert.ok(first.payloads.length > 0);
-  assert.ok(first.payloads.length < entries.length, "the tail must remain");
-  assert.equal(first.truncated, true);
+  // A hook no longer strands a multi-hundred-KiB tail behind a single 256 KiB
+  // window: all complete lines within the drain budget arrive in one hook.
+  assert.equal(first.payloads.length, entries.length);
+  assert.equal(first.truncated, false);
+  assert.equal(first.state.offset, fs.statSync(transcript).size);
 
-  let state = first.state;
-  let total = first.payloads.length;
+  // A smaller drain budget still resumes incrementally without losing entries.
+  const small = readTranscriptEvents({
+    transcriptPath: transcript,
+    sessionId: "big-2",
+    source: "workbuddy",
+    maxDrainBytes: MAX_READ_BYTES,
+  });
+  assert.ok(small.bytesRead <= MAX_READ_BYTES);
+  assert.ok(small.payloads.length > 0);
+  assert.ok(small.payloads.length < entries.length, "the tail must remain");
+  assert.equal(small.truncated, true);
+
+  let state = small.state;
+  let total = small.payloads.length;
   for (let round = 0; round < 40; round += 1) {
     const next = readTranscriptEvents({
       transcriptPath: transcript,
-      sessionId: "big-1",
+      sessionId: "big-2",
       state,
       source: "workbuddy",
+      maxDrainBytes: MAX_READ_BYTES,
     });
     total += next.payloads.length;
     state = next.state;
@@ -356,11 +368,18 @@ test("a corrupt line costs that line only", () => {
   assert.equal(result.payloads[1].payload.text, "坏行之后仍然要读。");
 });
 
-test("only events that can close a message spend a transcript read", () => {
-  for (const name of ["Stop", "PostToolUse", "AgentMessage", "SessionEnd"]) {
+test("hook events drain the transcript tail so no message is stranded", () => {
+  for (const name of [
+    "Stop",
+    "PreToolUse",
+    "PermissionRequest",
+    "PostToolUse",
+    "AgentMessage",
+    "SessionEnd",
+  ]) {
     assert.equal(isEnrichEvent(name), true, name);
   }
-  for (const name of ["PreToolUse", "SessionStart", "PermissionRequest"]) {
+  for (const name of ["SessionStart", "CwdChanged"]) {
     assert.equal(isEnrichEvent(name), false, name);
   }
 });
@@ -793,4 +812,95 @@ test("every thinking spelling recovers as reasoning, never as a reply", () => {
   for (const reply of replies) {
     assert.ok(!reasoning.includes(reply), `${reply} leaked into thinking`);
   }
+});
+
+test("recoverToolResultBody fills the stdout WorkBuddy's hook strips", () => {
+  const directory = makeDir();
+  const transcript = path.join(directory, "tool.jsonl");
+  writeLines(transcript, [
+    {
+      type: "function_call_result",
+      callId: "call_abc",
+      output: {
+        type: "text",
+        text: "Stdout: \r\r⣾\r\r⣽\r{\n  \"ok\": true\n}\r\nStderr: ",
+      },
+      providerData: {
+        toolResult: {
+          renderer: { type: "text", value: "{\n  \"ok\": true\n}" },
+        },
+      },
+    },
+  ]);
+  assert.equal(
+    recoverToolResultBody({ transcriptPath: transcript, toolUseId: "call_abc" }),
+    '{\n  "ok": true\n}',
+  );
+  // A callId absent from the transcript yields nothing (fail-open).
+  assert.equal(
+    recoverToolResultBody({ transcriptPath: transcript, toolUseId: "call_missing" }),
+    null,
+  );
+});
+
+test("the recorder fills a metadata-only tool_response from the transcript", () => {
+  const { appendTraceEvent } = require("../plugin/trace-recorder.cjs");
+  const directory = makeDir();
+  const transcript = path.join(directory, "session.jsonl");
+  writeLines(transcript, [
+    {
+      type: "function_call_result",
+      callId: "call_hook",
+      output: { type: "text", text: "Stdout: \r\r⣾\rhello from bash" },
+      providerData: { toolResult: { renderer: { type: "text", value: "hello from bash" } } },
+    },
+  ]);
+  const event = appendTraceEvent(
+    {
+      hook_event_name: "PostToolUse",
+      session_id: "sess-hook",
+      tool_name: "Bash",
+      call_id: "call_hook",
+      tool_use_id: "call_hook",
+      transcript_path: transcript,
+      tool_response: { exitCode: 0, stdout_bytes: 15 },
+    },
+    { ASTRO_HOME: directory, ASTRO_TRACE_DIR: path.join(directory, "traces") },
+    { source: "workbuddy", eventName: "PostToolUse" },
+  );
+  assert.equal(event.payload.tool_response.stdout, "hello from bash");
+  assert.equal(event.payload.tool_response.recoveredFrom, "transcript");
+});
+
+test("an untimestamped transcript entry inherits the previous entry's time, not the hook now", () => {
+  const { payloadsFromEntries } = require("../plugin/transcript-enrich.cjs");
+  const now = "2026-12-25T12:48:33.204Z";
+  const payloads = payloadsFromEntries(
+    [
+      {
+        type: "assistant",
+        uuid: "a-1",
+        timestamp: "2026-12-24T05:20:00.000Z",
+        message: { role: "assistant", content: [{ type: "text", text: "reply A" }] },
+      },
+      {
+        type: "assistant",
+        uuid: "a-2",
+        // No timestamp: it must ride entry a-1's recorded time, never the
+        // recovery moment, or the UI time-sort strands it past later steps.
+        message: { role: "assistant", content: [{ type: "text", text: "reply B" }] },
+      },
+    ],
+    {
+      sessionId: "ts-1",
+      cwd: null,
+      source: "workbuddy",
+      remembered: new Set(),
+      now,
+    },
+  );
+  assert.equal(payloads.length, 2);
+  assert.equal(payloads[0].capturedAt, "2026-12-24T05:20:00.000Z");
+  assert.equal(payloads[1].capturedAt, "2026-12-24T05:20:00.000Z");
+  assert.notEqual(payloads[1].capturedAt, now);
 });

@@ -29,6 +29,7 @@ const fail = (message) => failures.push(message);
 
 for (const file of [
   "index.html",
+  "mapping/index.html",
   "chaos.png",
   "data/demo-events.json",
 ]) {
@@ -46,6 +47,33 @@ if (html) {
   }
   for (const match of html.matchAll(/(?:src|href)="(\/[^"]*)"/g)) {
     fail(`index.html references an origin-root URL: ${match[1]}`);
+  }
+}
+
+const mappingHtml = existsSync(join(distDir, "mapping", "index.html"))
+  ? readFileSync(join(distDir, "mapping", "index.html"), "utf8")
+  : "";
+if (mappingHtml) {
+  // No <base> tag: Vite emits this nested entry's assets document-relatively
+  // (../assets/), which resolves at both the service root (/mapping/ ->
+  // /assets/) and a project sub-path (/astro/mapping/ -> /astro/assets/).
+  // A <base href="../"> used to add a second hop on the sub-path deployment,
+  // sending every asset to the origin root /assets/ and 404-ing the whole page.
+  if (mappingHtml.includes("<base")) {
+    fail(
+      "mapping/index.html must not set a <base> tag; the nested entry resolves its assets document-relatively at any deployment depth",
+    );
+  }
+  if (
+    !mappingHtml.includes("assets/mapping-") &&
+    !mappingHtml.includes("assets/index-")
+  ) {
+    fail(
+      "mapping/index.html must load its entry from the shared assets/ directory",
+    );
+  }
+  for (const match of mappingHtml.matchAll(/(?:src|href)="(\/[^"]*)"/g)) {
+    fail(`mapping/index.html references an origin-root URL: ${match[1]}`);
   }
 }
 

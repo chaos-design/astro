@@ -80,6 +80,10 @@ jobs:
 
       - name: Build console
         run: pnpm build
+        # The build stamps v0.0.x-<YYYY-MM-DD_HH:mm:ss> into the package
+        # manifests (prebuild hook); with no ASTRO_VERSION override the
+        # suffix is the CI build time — i.e. the moment this deployment is
+        # produced, with the v0.0.x release base unchanged.
 
       - name: Verify build output
         run: |

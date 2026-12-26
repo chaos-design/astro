@@ -5,6 +5,13 @@ import { join } from "node:path";
 import test from "node:test";
 import plugin from "../opencode-plugin/index.ts";
 
+// The stamp (scripts/stamp-version.mjs) keeps the adapter's version in lockstep
+// with the root manifest on every build, so the test reads the same value the
+// adapter reads at runtime instead of pinning a release string.
+const { version: manifestVersion } = JSON.parse(
+  readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8"),
+);
+
 const location = "/tmp/astro-opencode-index";
 
 function collectFiles(dir: string, out: string[] = []): string[] {
@@ -106,7 +113,7 @@ test("session.text.delta emits a throttled streamed AgentMessage snapshot", asyn
   // Every event carries the installed adapter's own version, making a stale
   // (reinstalled but not restarted) process observable in /api/health.
   for (const event of events) {
-    assert.equal(event.payload.captureVersion, "0.0.10", event.eventName);
+    assert.equal(event.payload.captureVersion, manifestVersion, event.eventName);
   }
 });
 

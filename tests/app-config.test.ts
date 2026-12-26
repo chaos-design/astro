@@ -205,6 +205,7 @@ test("keeps the header version in sync with the release version", () => {
   const rootPackage = JSON.parse(
     readFileSync(path.resolve(import.meta.dirname, "../package.json"), "utf8"),
   ) as { version: string };
+  assert.match(rootPackage.version, /^0\.0\.\d+-\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/);
   assert.equal(appVersion, rootPackage.version);
 });
 

@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { parseTodoList } from "../src/lib/todo-list.ts";
+
+const relatedFields = readFileSync(
+  new URL("../src/components/related-fields.tsx", import.meta.url),
+  "utf8",
+);
+
+test("parses a stringified todos payload into checklist rows", () => {
+  const raw = JSON.stringify([
+    { content: "Draw three SVGs", status: "in_progress", priority: "high" },
+    { content: "Compress chapter 2", status: "pending", priority: "high" },
+    { content: "Verify structure", status: "completed", priority: "low" },
+  ]);
+  const items = parseTodoList(raw);
+  assert.ok(items);
+  assert.deepEqual(items, [
+    { content: "Draw three SVGs", status: "in_progress", priority: "high" },
+    { content: "Compress chapter 2", status: "pending", priority: "high" },
+    { content: "Verify structure", status: "completed", priority: "low" },
+  ]);
+});
+
+test("normalizes status and priority spellings", () => {
+  const items = parseTodoList([
+    { title: "A", status: "done", priority: "urgent" },
+    { label: "B", state: "doing", priority: "normal" },
+    { text: "C", status: "not_started", priority: "p3" },
+  ]);
+  assert.deepEqual(items, [
+    { content: "A", status: "completed", priority: "high" },
+    { content: "B", status: "in_progress", priority: "medium" },
+    { content: "C", status: "pending", priority: "low" },
+  ]);
+});
+
+test("rejects plain strings and unstructured records", () => {
+  assert.equal(parseTodoList("first, second"), null);
+  assert.equal(parseTodoList("not json"), null);
+  assert.equal(parseTodoList([{ content: "only text" }]), null);
+  assert.equal(parseTodoList([]), null);
+});
+
+test("related-data renderer uses status and priority as separate channels", () => {
+  assert.match(relatedFields, /parseTodoList\(value\)/);
+  assert.match(relatedFields, /`is-\$\{item\.status\}`/);
+  assert.match(relatedFields, /`is-\$\{item\.priority\}`/);
+  assert.match(relatedFields, /todo-checklist__status/);
+  assert.match(relatedFields, /todo-checklist__priority/);
+  // In-progress carries a loading spinner; completed keeps the strikethrough.
+  assert.match(relatedFields, /in_progress: Loader2/);
+  assert.match(relatedFields, /item\.status === "in_progress" && "is-loading"/);
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    styles,
+    /\.todo-checklist__item\.is-completed \.todo-checklist__content \{[\s\S]*?text-decoration: line-through/,
+  );
+  assert.match(styles, /\.todo-checklist__item\.is-in_progress \.todo-checklist__status\.is-loading \{[\s\S]*?animation: todo-status-spin/);
+});
+
+
+test("related-field collector keeps a todos array as one JSON field", () => {
+  const preview = readFileSync(
+    new URL("../src/lib/payload-preview.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(preview, /function isTodoArray\(/);
+  assert.match(
+    preview,
+    /Array\.isArray\(item\) && isTodoArray\(item\)[\s\S]*?value: JSON\.stringify\(item\)/,
+  );
+});

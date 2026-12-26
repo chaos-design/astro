@@ -992,3 +992,32 @@ test("records WorkBuddy hooks that carry no stdin payload", () => {
   fs.rmSync(astroHome, { recursive: true, force: true });
   fs.rmSync(projectDir, { recursive: true, force: true });
 });
+
+test("recovered steps inherit the host workspace so a resumed session stays one row", () => {
+  const host = createTraceEvent(
+    {
+      session_id: "resumed-session",
+      hook_event_name: "Stop",
+      cwd: "/tmp/project-a",
+    },
+    { source: "zcode", capturedAt: "2026-12-19T08:00:00.000Z" },
+  );
+  // The transcript was written while the agent worked in another directory.
+  const recovered = createTraceEvent(
+    {
+      id: "transcript:resumed-session:1",
+      session_id: "resumed-session",
+      eventName: "Reasoning",
+      cwd: "/tmp/project-b",
+      recoveredFrom: "transcript",
+    },
+    {
+      source: "zcode",
+      capturedAt: "2026-12-19T07:59:00.000Z",
+      workspaceId: host.workspaceId,
+    },
+  );
+  assert.equal(recovered.sessionId, host.sessionId);
+  assert.equal(recovered.workspaceId, host.workspaceId);
+  assert.notEqual(createWorkspaceId("/tmp/project-b"), host.workspaceId);
+});

@@ -79,12 +79,10 @@ test("formatHudHeadline reads the page's own frame rate, not a scroll average", 
   const headline = formatHudHeadline(getPerfSnapshot());
   // The snapshot aggregates module-level samples from every test in this
   // process, so the exact values are shared state; the pill's contract is
-  // "current page fps · frame interval" in the panel's duration ladder.
-  assert.match(
-    headline,
-    /^\d+(\.\d+)?fps · (\d+ms|\d+s|\d{2}M\d{2}s|\d{2}H\d{2}M)$/,
-  );
-  assert.ok(headline.startsWith("59.5fps"), headline);
+  // just "current page FPS" — the frame interval (≈ 1000 / FPS) repeats
+  // the same number, so it stays out of the pill.
+  assert.match(headline, /^\d+(\.\d+)? FPS$/);
+  assert.ok(headline.startsWith("59.5 FPS"), headline);
 });
 
 test("formatPerfDuration follows the documented ladder", () => {

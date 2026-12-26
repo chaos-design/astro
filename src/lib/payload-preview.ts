@@ -582,6 +582,26 @@ export function findFirstListPayload(
 }
 
 /**
+ * A compact record array whose members carry a content label and an explicit
+ * status / priority — the shape a `todos` tool writes. Keeping this test here
+ * (beside the field collector) lets the related pane preserve the list as one
+ * checklist field instead of flattening it into indexed scalar rows.
+ */
+function isTodoArray(value: unknown[]): boolean {
+  if (!value.length) {
+    return false;
+  }
+  return value.every(
+    (item) =>
+      item !== null &&
+      typeof item === "object" &&
+      !Array.isArray(item) &&
+      typeof (item as Record<string, unknown>).content === "string" &&
+      ("status" in item || "priority" in item),
+  );
+}
+
+/**
  * Every scalar leaf of a captured payload, with a dotted path so a nested
  * `tool_response.tool_use_id` stays distinguishable from a top-level one.
  *
@@ -697,7 +717,18 @@ export function collectPayloadFields(
       continue;
     }
     const path = prefix ? `${prefix}.${key}` : key;
-    if (item !== null && typeof item === "object") {
+    if (Array.isArray(item) && isTodoArray(item)) {
+      // A todos list is one checklist, not a bag of indexed scalar rows. Keep
+      // it as a single JSON-valued field so RelatedValue can project it into
+      // the status / priority checklist instead of printing a raw dump.
+      fields.push({
+        key: path,
+        label: key,
+        value: JSON.stringify(item),
+        annotation: false,
+        ...(level === undefined ? {} : { level }),
+      });
+    } else if (item !== null && typeof item === "object") {
       fields.push(...collectPayloadFields(item, path, depth + 1, seen, level));
     } else {
       fields.push({

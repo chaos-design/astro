@@ -38,10 +38,17 @@ const path = require("node:path");
 const REASONING_EVENT = "Reasoning";
 const MESSAGE_EVENT = "AgentMessage";
 
-/** One read starts at this many bytes; the rest waits for the next hook. A
- * single line longer than the window grows *this* read until its newline is
- * in view, so a long message is never stranded or cut off. */
+/** Size of each bounded read chunk inside one hook's drain. */
 const MAX_READ_BYTES = 256 * 1024;
+/**
+ * Total transcript bytes drained in one hook. A hook used to read only one
+ * 256 KiB window and advance the cursor to its last newline; a busy turn that
+ * appended several MiB between hooks (or a session's final Stop) left the rest
+ * of the transcript unconsumed forever — hundreds of assistant replies and
+ * reasoning steps silently missing from the LOG. Draining up to this budget in
+ * bounded chunks keeps a hook fast while recovering the whole tail.
+ */
+const MAX_DRAIN_BYTES = 32 * 1024 * 1024;
 /**
  * Hard ceiling for growing a single read to cover one unterminated line. A
  * real transcript entry is far smaller; without a ceiling an 8 MiB+ file being
@@ -51,7 +58,7 @@ const MAX_READ_BYTES = 256 * 1024;
  */
 const MAX_LINE_READ_BYTES = 8 * 1024 * 1024;
 /** Remembered entry ids per transcript, oldest evicted first. */
-const MAX_REMEMBERED_IDS = 4000;
+const MAX_REMEMBERED_IDS = 20000;
 /**
  * Cursor file name inside the state directory. One file per session: the
  * captured session's *directory* is timestamped per run, so a cursor stored
@@ -365,6 +372,8 @@ function emptyState(transcriptPath) {
 /** Whether a host event is worth a transcript read (cheap: an offset stat). */
 const ENRICH_EVENTS = new Set([
   "AgentMessage",
+  "PreToolUse",
+  "PermissionRequest",
   "PostToolUse",
   "PostToolUseFailure",
   "SessionEnd",
@@ -391,9 +400,19 @@ function payloadsFromEntries(entries, options) {
     fallbackCapturedAt,
   } = options;
   const payloads = [];
+  // Rolling "last known time": an entry without its own timestamp inherits
+  // the PREVIOUS entry's recorded time, never the hook's `now`. Falling back
+  // to `now` stamped a recovered reply with the recovery moment (minutes
+  // after the fact), so the UI's time sort pushed it past the reasoning and
+  // tool steps it preceded — the "reply before thinking" inversion.
+  let lastKnownTime = "";
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") {
       continue;
+    }
+    const entryTime = entryTimestamp(entry, "");
+    if (entryTime) {
+      lastKnownTime = entryTime;
     }
     const kind = entryKind(entry);
     if (!kind) {
@@ -425,7 +444,8 @@ function payloadsFromEntries(entries, options) {
       if (remembered.has(scoped)) {
         continue;
       }
-      const capturedAt = entryTimestamp(entry, fallbackCapturedAt || now);
+      const capturedAt =
+        entryTime || lastKnownTime || fallbackCapturedAt || now;
       payloads.push({
         eventName: bodyKind === "reasoning" ? REASONING_EVENT : MESSAGE_EVENT,
         id: `transcript:${sessionId}:${scoped}`,
@@ -497,50 +517,60 @@ function readTranscriptEvents(options) {
       truncated: false,
     };
   }
-  let readSize = Math.min(MAX_READ_BYTES, stats.size - start);
-  let bytesRead = 0;
-  let chunk = "";
-  for (;;) {
+  const budget = Math.max(
+    MAX_READ_BYTES,
+    Math.min(options.maxDrainBytes ?? MAX_DRAIN_BYTES, MAX_DRAIN_BYTES),
+  );
+  let cursor = start;
+  let pending = Buffer.alloc(0);
+  let pendingStart = start;
+  let complete = "";
+  while (cursor < stats.size && cursor - start < budget) {
+    const readSize = Math.min(
+      MAX_READ_BYTES,
+      budget - (cursor - start),
+      stats.size - cursor,
+    );
     const buffer = Buffer.alloc(readSize);
+    let bytesRead;
     try {
       const fd = fs.openSync(transcriptPath, "r");
       try {
-        bytesRead = fs.readSync(fd, buffer, 0, readSize, start);
+        bytesRead = fs.readSync(fd, buffer, 0, readSize, cursor);
       } finally {
         fs.closeSync(fd);
       }
     } catch {
       return { payloads: [], state: previous, bytesRead: 0, truncated: false };
     }
-    chunk = buffer.subarray(0, bytesRead).toString("utf8");
-    // Only complete lines are consumed: a write can land mid-line, and the
-    // remainder is read again from the same offset next hook. If the window
-    // holds no newline because one entry is bigger than the window, grow this
-    // read (from the same file offset, so UTF-8 boundaries stay intact) until
-    // the line ends or EOF — never consume a partial message.
-    if (chunk.lastIndexOf("\n") >= 0 ||
-        bytesRead < readSize ||
-        start + readSize >= stats.size) {
-      break;
+    pending = Buffer.concat([pending, buffer.subarray(0, bytesRead)]);
+    cursor += bytesRead;
+    const lastNewline = pending.lastIndexOf(0x0a);
+    if (lastNewline >= 0) {
+      // Decode complete lines as one UTF-8 buffer so a multi-byte character
+      // split across two read chunks is never replaced with U+FFFD.
+      complete += pending.subarray(0, lastNewline + 1).toString("utf8");
+      pending = pending.subarray(lastNewline + 1);
+      pendingStart = cursor - pending.length;
+      continue;
     }
-    const grown = Math.min(readSize * 2, stats.size - start);
-    if (grown <= readSize || readSize >= MAX_LINE_READ_BYTES) {
-      break;
+    // A line without a terminator at the hard ceiling is pathological (a
+    // corrupt or gigantic record). Advance past exactly one ceiling window
+    // instead of re-reading it on every hook; only that one record is lost.
+    if (pending.length >= MAX_LINE_READ_BYTES) {
+      const skipTo = pendingStart + MAX_LINE_READ_BYTES;
+      return {
+        payloads: [],
+        state: { path: transcriptPath, offset: skipTo, ids: previous.ids },
+        bytesRead: skipTo - start,
+        truncated: skipTo < stats.size,
+      };
     }
-    readSize = Math.min(grown, MAX_LINE_READ_BYTES);
+    // Only complete lines are consumed: a partial line at EOF or at the
+    // budget boundary is read again from the same offset next hook.
+    pendingStart = cursor - pending.length;
   }
-  const lastNewline = chunk.lastIndexOf("\n");
-  const complete = lastNewline >= 0 ? chunk.slice(0, lastNewline + 1) : "";
-  // A line without a terminator at the hard ceiling is pathological (a corrupt
-  // or gigantic record). Advance past the bytes actually read instead of
-  // re-reading them on every hook; only that one record is lost.
-  const oversized =
-    lastNewline < 0 &&
-    bytesRead === readSize &&
-    readSize >= MAX_LINE_READ_BYTES;
-  const nextOffset = oversized
-    ? start + bytesRead
-    : start + Buffer.byteLength(complete, "utf8");
+  const nextOffset = pendingStart;
   const entries = [];
   for (const line of complete.split("\n")) {
     const trimmed = line.trim();
@@ -574,9 +604,101 @@ function readTranscriptEvents(options) {
   return {
     payloads,
     state: { path: transcriptPath, offset: nextOffset, ids },
-    bytesRead,
+    bytesRead: cursor - start,
     truncated: nextOffset < stats.size,
   };
+}
+
+/**
+ * Body of one tool result, recovered from the host transcript by `callId`.
+ *
+ * WorkBuddy's PostToolUse hook strips Bash stdout (and Read content) from
+ * `tool_response`, leaving only metadata like `stdout_bytes`. The transcript
+ * names the same `callId` on its `function_call_result` entry and carries the
+ * full text under `providerData.toolResult.renderer.value` or `output.text`.
+ * Reading the tail bounded (fail-open) fills the missing body without ever
+ * blocking the agent or touching its host transcript.
+ */
+const MAX_TOOL_RESULT_SCAN_BYTES = 8 * 1024 * 1024;
+
+function cleanToolOutput(text) {
+  return String(text)
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+    .replace(/^\s*Stdout:\s*/i, "")
+    .split("\r")
+    .map((segment) => segment.replace(/[\u2800-\u28ff]+/g, ""))
+    .join("")
+    .trim();
+}
+
+function recoverToolResultBody(options) {
+  const {
+    transcriptPath,
+    toolUseId,
+    maxBytes = MAX_TOOL_RESULT_SCAN_BYTES,
+  } = options;
+  const callId = stringValue(toolUseId).trim();
+  if (!transcriptPath || !callId || typeof transcriptPath !== "string") {
+    return null;
+  }
+  let stats;
+  try {
+    stats = fs.statSync(transcriptPath);
+  } catch {
+    return null;
+  }
+  const start = Math.max(0, stats.size - maxBytes);
+  const size = stats.size - start;
+  if (size <= 0) {
+    return null;
+  }
+  const buffer = Buffer.alloc(size);
+  try {
+    const fd = fs.openSync(transcriptPath, "r");
+    try {
+      const read = fs.readSync(fd, buffer, 0, size, start);
+      if (read <= 0) {
+        return null;
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  let text = buffer.toString("utf8");
+  if (start > 0) {
+    const firstNewline = text.indexOf("\n");
+    text = firstNewline >= 0 ? text.slice(firstNewline + 1) : "";
+  }
+  const lines = text.split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const trimmed = lines[index].trim();
+    if (!trimmed) {
+      continue;
+    }
+    let entry;
+    try {
+      entry = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (entry.type !== "function_call_result" || entry.callId !== callId) {
+      continue;
+    }
+    const renderer = entry.providerData?.toolResult?.renderer?.value;
+    const output = entry.output;
+    const raw = typeof renderer === "string" && renderer.trim()
+      ? renderer
+      : typeof output === "string"
+        ? output
+        : typeof output?.text === "string"
+          ? output.text
+          : "";
+    const cleaned = cleanToolOutput(raw);
+    return cleaned || null;
+  }
+  return null;
 }
 
 function readStateFile(file) {
@@ -644,6 +766,7 @@ function enrichFromTranscript(options) {
 }
 
 module.exports = {
+  MAX_DRAIN_BYTES,
   MAX_READ_BYTES,
   MESSAGE_EVENT,
   REASONING_EVENT,
@@ -653,6 +776,7 @@ module.exports = {
   entryKind,
   isEnrichEvent,
   payloadsFromEntries,
+  recoverToolResultBody,
   readStateFile,
   readTranscriptEvents,
   reasoningText,

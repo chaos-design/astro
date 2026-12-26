@@ -2253,6 +2253,25 @@ export type TracePairLink = {
 };
 
 /**
+ * Whether a pair marker may be shown for a row in the current event window.
+ *
+ * Pair artifacts are computed from the full event list, but a live/replay
+ * window can stop before the partner has been revealed (e.g. the window ends
+ * at row #475 while the result lands at #477). Showing the partner number and
+ * the closed-pair duration then spends a future node before it exists — the
+ * reader sees `#477` and `15s` on a START row whose result is not on screen.
+ * The marker is shown only once BOTH halves are inside the displayed window,
+ * i.e. the partner's 1-based LOG row is not beyond the window length.
+ */
+export function isPairLinkInWindow(
+  link: TracePairLink | null | undefined,
+  windowEventCount: number,
+): boolean {
+  if (!link) return false;
+  return link.partnerIndex <= windowEventCount;
+}
+
+/**
  * Marker identity of every *paired* flow entry, by event id. The pairing
  * source is the same `createFlowEntries` that backs `buildPairDurations`, so
  * a row has a marker exactly when it has a paired duration. Both halves point

@@ -465,7 +465,7 @@ pre,
   min-width: 0;
   grid-template-columns: max-content minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--panel) 92%, transparent);
@@ -479,7 +479,7 @@ pre,
   min-width: 0;
   max-width: none;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
 }
 
 .brand-mark {
@@ -585,39 +585,12 @@ pre,
   color: var(--red);
 }
 
-.observer-banner {
+.studio-header__controls {
   display: flex;
-  width: 100%;
   min-width: 0;
-  height: 40px;
   align-items: center;
+  justify-self: start;
   gap: 10px;
-  padding: 0 12px;
-  color: var(--teal);
-}
-
-.observer-banner > svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--teal) 42%, transparent));
-}
-
-.observer-banner > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.observer-banner strong {
-  margin-top: 3px;
-  overflow: hidden;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .studio-header__actions {
@@ -2933,6 +2906,742 @@ pre,
   grid-template-rows: 48px minmax(0, 1fr);
 }
 
+/* Atomic mapping rules (#40): a global three-column page that owns the whole
+ * workspace, like AGENT RECORD but independent of an open session. Both side
+ * tracks and the playback bar step aside; the three mapping columns use the
+ * canvas tone tokens and add no new geometry system. */
+.studio-workspace.is-mapping-view {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.studio-workspace.is-mapping-view .history-column,
+.studio-workspace.is-mapping-view .log-column {
+  display: none;
+}
+
+.canvas-column.is-mapping-view {
+  grid-template-rows: 48px minmax(0, 1fr);
+}
+
+.mapping-view {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.15fr) minmax(300px, 1fr) minmax(240px, 0.75fr);
+  gap: 1px;
+  height: 100%;
+  min-height: 0;
+  background: var(--line);
+  overflow: hidden;
+}
+
+/* Three tracks read as three distinct work surfaces, echoing the console's
+ * history / canvas / log columns instead of one flat fill. */
+.mapping-view .mapping-col--rules { background: var(--panel); }
+.mapping-view .mapping-col--editor {
+  background: color-mix(in srgb, var(--panel-raised) 55%, var(--panel));
+}
+.mapping-view .mapping-col--sources {
+  background: color-mix(in srgb, var(--panel-hover) 32%, var(--panel));
+}
+
+/* Loading reads as ONE centered cluster of pulsing skeleton bars sitting in
+ * the middle of the view — the post-mount twin of the pre-mount boot shell,
+ * so the whole page has a single skeleton language (no spinner anywhere). */
+.mapping-view--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+  overflow: hidden;
+}
+
+.mapping-skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 220px;
+}
+
+.mapping-skeleton__bar {
+  height: 10px;
+  border-radius: 4px;
+  background: linear-gradient(
+    100deg,
+    var(--line) 0%,
+    color-mix(in srgb, var(--violet) 34%, var(--line)) 48%,
+    var(--line) 100%
+  );
+  background-size: 220% 100%;
+  animation: mapping-skeleton-flow 1.6s ease-in-out infinite;
+}
+
+.mapping-skeleton__bar.is-title { height: 16px; width: 62%; }
+.mapping-skeleton__bar.is-short { width: 44%; }
+.mapping-skeleton__bar:nth-child(2n) { animation-delay: 0.16s; }
+.mapping-skeleton__bar:nth-child(3n) { animation-delay: 0.32s; }
+
+@keyframes mapping-skeleton-flow {
+  0%, 100% { background-position: 180% 0; opacity: 0.55; }
+  50% { background-position: -60% 0; opacity: 1; }
+}
+
+.mapping-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.mapping-col__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mapping-col__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.mapping-col__hint {
+  margin-left: 6px;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--text-caption);
+}
+
+/* The three edit modes read as ONE segmented control (a pill track with
+ * flush segments) instead of three loose buttons: the selected segment is a
+ * raised pill, the track owns the border, and the whole control sits in the
+ * editor column's sticky head band. */
+.mapping-mode-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 60%, var(--panel));
+  width: fit-content;
+  margin: 8px 12px;
+  position: sticky;
+  z-index: 3;
+  top: 44px;
+}
+
+.mapping-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  border: none !important;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, var(--text));
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  /* Labels stay whole — a segment never squeezes its text; a too-narrow
+   * column wraps the control instead of compressing the tabs. */
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.mapping-mode-btn:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.mapping-mode-btn.is-active {
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+  font-weight: 600;
+  /* The selected segment must read at a glance: a violet outline + tinted wash
+   * on the raised pill, not just a background swap. */
+  outline: 1.5px solid var(--violet);
+  outline-offset: -1.5px;
+  background: color-mix(in srgb, var(--violet) 16%, var(--surface-raised, var(--surface)));
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--violet) 45%, transparent);
+}
+
+.mapping-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line) !important;
+  border-radius: 6px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+  padding: 5px 9px;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+/* Match the console header's function buttons: violet border + panel-hover on
+ * hover, and the same violet edge / wash when selected — no per-page language. */
+.mapping-btn:not(.mapping-btn--primary):not(.mapping-btn--add) {
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+.mapping-btn:not(.mapping-btn--primary):not(.mapping-btn--add):not(:disabled):hover {
+  border-color: var(--violet) !important;
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.mapping-btn--primary {
+  margin: 10px 12px;
+  justify-content: center;
+  background: var(--accent, var(--surface-raised));
+  color: var(--accent-contrast, var(--text));
+}
+
+.mapping-btn--danger {
+  color: var(--danger, var(--text));
+  margin-top: 6px;
+}
+
+.mapping-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.mapping-input {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+  padding: 5px 7px;
+  font-size: 0.78rem;
+  max-width: 100%;
+}
+
+/* shadcn Select: the trigger owns its own border / colours; here we only fit
+   it into the mapping columns and keep long labels from widening the row. */
+.mapping-select[data-slot="select-trigger"] {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+.mapping-form-rule__head .mapping-select[data-slot="select-trigger"] {
+  width: auto;
+  min-width: 104px;
+}
+
+.mapping-table-wrap {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.mapping-table-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 12px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-caption);
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+.mapping-table-banner svg { flex: none; color: var(--teal); margin-top: 2px; }
+
+.mapping-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+
+.mapping-table th,
+.mapping-table td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.mapping-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--text-caption);
+  font-weight: 600;
+  z-index: 1;
+}
+
+.mapping-table tr.is-overridden {
+  background: var(--accent-soft, transparent);
+}
+
+.mapping-cell-event {
+  font-family: var(--font-mono, monospace);
+  color: var(--text);
+}
+
+.mapping-cell-muted {
+  color: var(--text-caption);
+}
+
+.mapping-cell-atom {
+  font-family: var(--font-mono, monospace);
+}
+
+.mapping-before {
+  color: var(--text-caption);
+  text-decoration: line-through;
+}
+
+.mapping-arrow {
+  margin: 0 5px;
+  color: var(--text-caption);
+}
+
+/* Three visual layers — built-in (slate), local file (teal), remote URL
+   (violet). Colour + a leading dot, so the hierarchy reads even in a dense
+   rule table and survives colour-vision differences via the text label. */
+.mapping-layer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--line-bright);
+  border-radius: 999px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.66rem;
+  white-space: nowrap;
+  background: var(--surface-raised, var(--surface));
+  color: var(--text-muted);
+}
+
+.mapping-layer-badge.is-builtin {
+  border-color: color-mix(in srgb, var(--muted) 35%, transparent);
+  background: color-mix(in srgb, var(--muted) 10%, var(--surface-raised, var(--surface)));
+  color: var(--muted);
+}
+
+.mapping-layer-badge.is-local {
+  border-color: color-mix(in srgb, var(--teal) 45%, transparent);
+  background: color-mix(in srgb, var(--teal) 14%, var(--surface-raised, var(--surface)));
+  color: var(--teal);
+}
+
+.mapping-layer-badge.is-remote {
+  border-color: rgba(160, 130, 240, 0.42);
+  background: rgba(120, 90, 200, 0.16);
+  color: #b79cff;
+}
+
+.mapping-layer-badge__dot,
+.mapping-layer-legend__item .mapping-layer-badge__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.mapping-layer-legend__item .mapping-layer-badge__dot.is-builtin { background: var(--muted); }
+.mapping-layer-legend__item .mapping-layer-badge__dot.is-local { background: var(--teal); }
+.mapping-layer-legend__item .mapping-layer-badge__dot.is-remote { background: #b79cff; }
+
+.mapping-layer-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 92%, var(--bg));
+}
+
+.mapping-layer-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-soft, var(--muted));
+  font-size: 0.66rem;
+}
+
+.mapping-table-legend-row td {
+  padding: 0;
+}
+
+/* One card per landing atom, events grouped under it. The card says "this
+ * node on the canvas; these events feed it; these you overrode" — a readable
+ * grouping instead of two lanes the reader has to connect by eye. */
+.mapping-graph {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  padding: 12px;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  grid-auto-rows: min-content;
+}
+
+.mapping-graph-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-raised, var(--panel));
+  min-width: 0;
+}
+
+.mapping-graph-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mapping-graph-card__head strong {
+  font-size: 0.8rem;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mapping-graph-card__head code {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.68rem;
+  color: var(--teal);
+  flex: none;
+}
+
+.mapping-graph-card__count {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.68rem;
+  color: var(--text-caption);
+}
+
+.mapping-graph-card__desc {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-caption);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.mapping-graph-card__section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.mapping-graph-card__tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--text-caption);
+  border: 1px solid var(--line);
+}
+
+.mapping-graph-card__tag.is-overridden {
+  color: var(--violet);
+  border-color: color-mix(in srgb, var(--violet) 40%, var(--line));
+  background: color-mix(in srgb, var(--violet) 10%, transparent);
+}
+
+.mapping-graph-node {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 0.7rem;
+  font-family: var(--font-mono, monospace);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.mapping-graph-node:hover {
+  border-color: var(--violet);
+  color: var(--violet);
+}
+
+.mapping-graph-node--override {
+  border-color: color-mix(in srgb, var(--violet) 40%, var(--line));
+  color: var(--violet);
+}
+
+.mapping-subhead {
+  padding: 8px 12px;
+  font-size: 0.7rem;
+  color: var(--text-caption);
+  text-transform: uppercase;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.mapping-empty {
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.6;
+  padding: 12px;
+}
+
+/* Every empty view uses one compact, top-aligned card: same panel wash,
+   border and spacing as the other mapping panels. */
+.mapping-empty--panel {
+  margin: 10px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.mapping-empty--panel p {
+  margin: 0 0 8px;
+}
+
+.mapping-form-editor {
+  overflow: auto;
+  padding: 8px 10px;
+}
+
+.mapping-form-rule {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+
+/* Rule identity, summary, kind and delete share one baseline: the summary
+ * takes the slack, the kind select stays a fixed compact width, and delete
+ * pins right — so every card's head lines up regardless of event length. */
+.mapping-form-rule__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mapping-form-rule__head .mapping-form-rule__summary {
+  flex: 1;
+  margin-bottom: 0;
+}
+.mapping-form-rule__head .mapping-select[data-slot="select-trigger"] {
+  flex: none;
+  width: 108px;
+}
+
+.mapping-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.mapping-form-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.68rem;
+  color: var(--text-caption);
+}
+
+.mapping-form-hint {
+  font-size: 0.66rem;
+  color: var(--text-caption);
+  margin-top: 4px;
+}
+
+.mapping-editor {
+  flex: 1;
+  min-height: 120px;
+  resize: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.74rem;
+  padding: 10px 12px;
+  outline: none;
+  overflow: auto;
+}
+
+.mapping-editor--small {
+  min-height: 60px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 6px 0;
+}
+
+.mapping-diagnostics,
+.mapping-valid {
+  padding: 6px 12px;
+  font-size: 0.7rem;
+}
+
+.mapping-diagnostic {
+  display: flex;
+  gap: 5px;
+  color: var(--danger, #f87171);
+  padding: 2px 0;
+}
+
+.mapping-valid {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--success, #4ade80);
+}
+
+.mapping-preview-form {
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px 8px;
+  gap: 2px;
+}
+
+.mapping-preview-result {
+  margin: 0 12px 10px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-raised, var(--surface));
+  font-size: 0.68rem;
+  overflow: auto;
+  max-height: 160px;
+}
+
+/* One plain sentence under the sources title says what the column is for:
+ * where each rule tier loads from and whether it is in effect. */
+.mapping-sources-hint {
+  padding: 8px 12px 2px;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+.mapping-source-list {
+  overflow: auto;
+  padding: 8px 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.mapping-source-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 8px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.mapping-source-card__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mapping-source-card__note {
+  margin: 7px 0 0;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.6;
+}
+
+/* Why this layer matters, tied to the left table: a branch-leaf icon + one
+   line so a reader stops asking "what is this for". */
+.mapping-source-card__assoc {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border: 1px dashed color-mix(in srgb, var(--teal) 40%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--teal) 6%, transparent);
+  color: var(--text-caption);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+.mapping-source-card__assoc svg { flex: none; color: var(--teal); margin-top: 1px; }
+
+.mapping-status {
+  font-size: 0.68rem;
+  color: var(--text-caption);
+}
+
+.mapping-status.is-loaded,
+.mapping-source-card .mapping-status:first-of-type {
+  color: var(--success, var(--text));
+}
+
+.mapping-source-count {
+  margin-left: auto;
+  font-size: 0.66rem;
+  color: var(--text-caption);
+}
+
+.mapping-source-meta {
+  margin-top: 6px;
+  font-size: 0.66rem;
+}
+
+.mapping-source-meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 0;
+  color: var(--text-caption);
+}
+
+.mapping-source-meta code {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.mapping-source-reason {
+  margin-top: 5px;
+  color: var(--warning, var(--text-muted));
+  font-size: 0.68rem;
+}
+
+.mapping-help {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 0.68rem;
+  color: var(--text-caption);
+}
+
+.mapping-spin {
+  animation: mapping-spin 1s linear infinite;
+}
+
+@keyframes mapping-spin {
+  to { transform: rotate(360deg); }
+}
+
 .log-column {
   grid-column: 3;
   display: grid;
@@ -3540,6 +4249,12 @@ pre,
   white-space: nowrap;
 }
 
+/* The session code reads like the branch badge beside it: a brighter teal
+ * surface so the identifier is scannable instead of washed into the caption. */
+.run-history__copy > code {
+  color: color-mix(in srgb, var(--teal) 82%, var(--text));
+}
+
 .run-history__tags {
   display: flex;
   min-width: 0;
@@ -3782,6 +4497,7 @@ pre,
 .run-history__path-name {
   overflow: hidden;
   min-width: 0;
+  color: color-mix(in srgb, var(--teal) 72%, var(--text));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3891,6 +4607,28 @@ pre,
   font-size: 9px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The stream line moved from the header banner to under the canvas title:
+ * same facts, one place. It stays on one line and fades into the caption. */
+.toolbar-summary__stream {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--teal);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbar-summary__stream svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
 }
 
 .toolbar-actions [data-variant="console"],
@@ -5738,6 +6476,73 @@ pre,
   padding: 5px 10px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--panel-raised) 72%, var(--panel));
+}
+
+/* Inline Agent-record question: the wait cue, first answer box, view switch
+   and submit share ONE row. The old stack put the cue in its own <p> and the
+   switch far to the right of a full-width input. Everything now hugs the
+   same baseline with the controls immediately after the input. */
+.prompt-input__toolbar--compact {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 10px;
+}
+
+.question-inline__hint {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--teal);
+  font-size: var(--text-caption, 0.75rem);
+  font-weight: var(--weight-medium, 600);
+  white-space: nowrap;
+}
+
+.question-inline__hint svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.question-inline__hint-idle {
+  opacity: 0.75;
+}
+
+.question-inline__input {
+  flex: 1 1 160px;
+  min-width: 120px;
+  max-width: 360px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface, var(--panel));
+  color: inherit;
+  font-size: var(--text-caption, 0.8125rem);
+}
+
+.question-inline__input:focus-visible {
+  border-color: var(--line-bright);
+  outline: 1px solid var(--selection-border);
+}
+
+.question-inline__input:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.question-inline__submit {
+  flex: 0 0 auto;
+  margin-left: 2px;
+}
+
+/* The head chip is a status, not a headline: pending uses the same spinner
+   language as the inline submit so a click reads as "sent, wait". */
+.agent-transcript__question-chip.is-pending {
+  border-color: color-mix(in srgb, var(--teal) 55%, var(--line-bright));
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel));
+  color: var(--teal);
+  cursor: default;
 }
 
 .prompt-input__mode {
@@ -10284,7 +11089,7 @@ pre,
   .studio-header {
     grid-template-areas:
       "brand nav"
-      "observer observer";
+      "controls controls";
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 7px 10px;
     /* Above the fixed side panels (z-index 40) so the disclosed menu is not
@@ -10299,10 +11104,10 @@ pre,
     grid-area: brand;
   }
 
-  .observer-banner {
-    grid-area: observer;
-    height: 30px;
-    padding: 0 4px;
+  .studio-header__controls {
+    grid-area: controls;
+    justify-self: stretch;
+    min-height: 30px;
   }
 
   /* The trace-action menu is folded into the nav panel below, so the brand
@@ -10724,9 +11529,7 @@ pre,
     font-size: var(--text-meta);
   }
 
-  .observer-banner strong {
-    font-size: 9px;
-  }
+
 
   .canvas-column {
     grid-template-rows: 48px minmax(0, 1fr) 84px;
@@ -10764,17 +11567,20 @@ pre,
  * Searchable agent dropdown (combobox). The trigger reuses .platform-select;
  * the popover adds a search input above the option list.
  */
-.agent-select__popover {
+.agent-select__popover,
+.searchable-picker__popover {
   width: 236px;
   gap: 6px;
   padding: 6px;
 }
 
-.agent-select__search {
+.agent-select__search,
+.searchable-picker__search {
   height: 30px;
 }
 
-.agent-select__list {
+.agent-select__list,
+.searchable-picker__list {
   display: flex;
   max-height: 262px;
   min-height: 34px;
@@ -10783,7 +11589,8 @@ pre,
   overscroll-behavior: contain;
 }
 
-.agent-select__option {
+.agent-select__option,
+.searchable-picker__option {
   display: flex;
   min-height: 28px;
   align-items: center;
@@ -10799,31 +11606,37 @@ pre,
 }
 
 .agent-select__option:hover,
-.agent-select__option.is-focused {
+.agent-select__option.is-focused,
+.searchable-picker__option:hover,
+.searchable-picker__option.is-focused {
   color: var(--text);
   background: var(--panel-hover);
 }
 
-.agent-select__option.is-selected {
+.agent-select__option.is-selected,
+.searchable-picker__option.is-selected {
   color: var(--selection-text);
   background: var(--atom-selected-bg);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--selection-border) 45%, transparent);
 }
 
-.agent-select__option > svg {
+.agent-select__option > svg,
+.searchable-picker__option > svg {
   width: 14px;
   height: 14px;
   flex: none;
 }
 
-.agent-select__option > span {
+.agent-select__option > span,
+.searchable-picker__option > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.agent-select__empty {
+.agent-select__empty,
+.searchable-picker__empty {
   padding: 10px 8px;
   color: var(--muted-soft);
   font-size: var(--text-caption);
@@ -10834,7 +11647,8 @@ pre,
  * HISTORY only ever lists the selected agent, so this dot is the one place the
  * console can say "a neighbour is running" — the previous design said it by
  * mixing that neighbour's live row into every agent's list. */
-.agent-select__live-dot {
+.agent-select__live-dot,
+.searchable-picker__live-dot {
   width: 6px;
   height: 6px;
   min-width: 6px;
@@ -11792,11 +12606,6 @@ pre,
   letter-spacing: 0.08em;
 }
 
-.agent-transcript__view-label {
-  margin-left: 2px;
-  color: var(--muted);
-}
-
 /* A live AskUserQuestion is the one card that must stay reachable while the
    reader scrolls through collapsed history. The header never scrolls, so the
    chip carries the question text (not just a count) and one click lands on
@@ -11808,7 +12617,7 @@ pre,
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: min(420px, 100%);
+  max-width: min(220px, 100%);
   padding: 2px 9px;
   border: 1px solid color-mix(in srgb, var(--amber) 52%, var(--line-bright));
   border-radius: 999px;
@@ -12751,6 +13560,52 @@ pre,
   border-top: 1px solid color-mix(in srgb, var(--amber) 22%, var(--line));
 }
 
+/* The result's stderr: the same terminal frame, recoloured red — a reader
+   scanning a long tool call sees the ERROR bar and knows output went wrong
+   without reading the stdout above it. */
+.agent-step__terminal--error {
+  border-top: 1px solid color-mix(in srgb, var(--red) 42%, var(--line));
+}
+.agent-step__terminal--error .agent-step__terminal-bar {
+  background: color-mix(in srgb, var(--panel) 78%, var(--red) 12%);
+}
+.agent-step__terminal--error .agent-step__terminal-bar .agent-step__command-label {
+  color: var(--red);
+}
+.agent-step__terminal-stderr {
+  margin: 0;
+  padding: 11px 12px 12px;
+  overflow-x: auto;
+  color: var(--red);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.75rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The host's one-line summary of the result (e.g. a subagent's title): a
+   quiet band directly under the card head — the reader learns *what this
+   result is* before the raw output. No border of its own; the parent frame
+   already encloses the call. */
+.agent-step__result-description {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, var(--bg));
+}
+.agent-step__result-description__text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .agent-step__terminal-bar {
   display: flex;
   align-items: center;
@@ -13147,5 +14002,1680 @@ pre,
 
   .agent-transcript__jump {
     bottom: 12px;
+  }
+}
+
+/* Standalone mapping page (`/mapping/`). Full-viewport shell around the
+   same MappingRulesView the console's fourth tab renders — one editor, one
+   engine. Only its frame and the usage guide live here. */
+.mapping-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.mapping-page__head {
+  /* Same sticky, blurred header as the console: the mapping page is a peer,
+     not a separate visual language. */
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  min-height: 56px;
+  padding: 8px 16px;
+  grid-template-columns: minmax(210px, max-content) minmax(0, 1fr) auto;
+}
+
+.mapping-page__actions {
+  gap: 8px;
+}
+
+.mapping-page__guide-trigger {
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+}
+
+.mapping-page__guide-trigger.is-active,
+.mapping-page__guide-trigger:hover {
+  color: var(--teal);
+  border-color: color-mix(in srgb, var(--teal) 45%, var(--line));
+}
+
+.mapping-page__back {
+  color: var(--muted-soft, var(--muted));
+}
+
+.mapping-page__back:hover {
+  color: var(--text);
+}
+
+.mapping-page__notices {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 40;
+  display: flex;
+  width: min(560px, calc(100% - 32px));
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mapping-page__notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-bright);
+  border-radius: 6px;
+  background: var(--panel-raised, var(--panel));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+  font-size: 0.75rem;
+}
+
+.mapping-page__notice.is-error {
+  border-color: color-mix(in srgb, var(--red, #ef4444) 55%, var(--line-bright));
+  color: var(--red, #ef4444);
+}
+
+.mapping-page__notice > span {
+  flex: 1 1 auto;
+  color: var(--text);
+}
+
+.mapping-page__notice-close {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.mapping-page__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 960px) {
+  .mapping-view {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    overflow-y: auto;
+  }
+}
+
+/* The guide is a portal dropdown from the header button. It floats above the
+   three columns instead of pushing them down when opened. */
+.mapping-guide-dropdown[data-slot="dropdown-menu-content"] {
+  z-index: 60;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(360px, 70vh);
+  padding: 6px;
+  border: 1px solid var(--line-bright);
+  background: var(--panel-raised, var(--panel));
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.32);
+}
+
+.mapping-guide-dropdown__title {
+  padding: 4px 6px 8px;
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.mapping-page__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mapping-page__steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.65;
+}
+
+.mapping-page__step-n {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--teal) 50%, transparent);
+  border-radius: 50%;
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+/* Guide steps are now titled cards: a bold title line + a body sentence,
+   so the dropdown reads as a short manual instead of three loose lines. */
+.mapping-page__steps li > div { min-width: 0; flex: 1; }
+.mapping-page__steps li strong {
+  display: block;
+  color: var(--text);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.mapping-page__steps li p {
+  margin: 0;
+  color: var(--muted-soft, var(--muted));
+}
+
+/* Column heads stick while their content scrolls, matching the console's
+ * panel headers: same panel wash, blur and hairline. The segmented control
+ * carries its own sticky positioning inside the editor column. */
+.mapping-col__head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  height: 44px;
+  min-height: 44px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+.mapping-table th {
+  top: 0;
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.mapping-source-picker[data-slot="button"] {
+  max-width: 168px;
+  min-width: 104px;
+  justify-content: space-between;
+  padding: 0 8px;
+  font-size: var(--text-caption);
+}
+
+.mapping-source-picker__popover {
+  width: 240px;
+}
+
+.mapping-col__hint {
+  font-size: var(--text-overline, 0.62rem);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.mapping-btn--add {
+  border-color: color-mix(in srgb, var(--teal) 42%, var(--line)) !important;
+  color: var(--teal);
+}
+
+.mapping-builtin {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.mapping-builtin__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 12px;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+.mapping-builtin__note svg { flex: none; color: var(--teal); }
+.mapping-builtin .mapping-table-wrap { flex: 1; }
+
+/* A rule row is both an answer and a way in: hover keeps a soft wash, and a
+ * picked row marks itself with a full-row wash + the leftmost highlight bar
+ * (same language as the 内置规则 selected row), so the pick is unmistakable
+ * while the table's data ink stays readable. */
+.mapping-table tbody tr.is-inspectable { cursor: pointer; }
+.mapping-table tbody tr.is-inspectable:hover td {
+  background: color-mix(in srgb, var(--violet) 10%, transparent);
+}
+.mapping-table tbody tr.is-inspected td,
+.mapping-table tbody tr.is-highlighted td {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+}
+/* One highlight block, on the leftmost cell only: the row wash covers the
+ * whole row, but the inset bar sits on `td:first-child` so it reads as a
+ * single marker instead of one per column. */
+.mapping-table tbody tr.is-inspected td:first-child,
+.mapping-table tbody tr.is-highlighted td:first-child {
+  box-shadow: inset 3px 0 var(--selection-border);
+}
+.mapping-table tbody tr.is-inspected td strong,
+.mapping-table tbody tr.is-inspected td small,
+.mapping-table tbody tr.is-highlighted td strong,
+.mapping-table tbody tr.is-highlighted td small,
+.mapping-table tbody tr.is-inspected td .mapping-layer-badge,
+.mapping-table tbody tr.is-highlighted td .mapping-layer-badge {
+  color: var(--selection-text);
+}
+.mapping-table tbody tr.is-inspected td small,
+.mapping-table tbody tr.is-highlighted td small {
+  opacity: 0.78;
+}
+.mapping-table tbody tr.is-inspected td strong,
+.mapping-table tbody tr.is-highlighted td strong {
+  font-weight: 700;
+}
+/* A search pick highlights a row (it never filters events out): the same
+ * console selection band as a clicked row, so "the one I jumped to" reads
+ * at a glance. */
+
+.mapping-inspector {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: auto;
+}
+.mapping-inspector__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mapping-inspector__head > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mapping-inspector__head strong {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.9rem;
+}
+.mapping-inspector__category {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-overline, 0.62rem);
+}
+.mapping-inspector__note {
+  margin: 0;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+.mapping-inspector__landing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--teal) 35%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--teal) 8%, transparent);
+}
+.mapping-inspector__landing strong { color: var(--teal); font-family: var(--font-mono, monospace); }
+.mapping-inspector__before { margin-left: auto; color: var(--text-caption); font-size: var(--text-caption); }
+.mapping-inspector__label {
+  color: var(--text-caption);
+  font-size: var(--text-overline, 0.62rem);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.mapping-inspector__edit { align-self: flex-start; }
+
+.mapping-form-empty {
+  flex: 1;
+  min-height: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.mapping-form-intro {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+.mapping-form-rule.is-focused {
+  border-color: color-mix(in srgb, var(--teal) 55%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--teal) 28%, transparent);
+}
+
+.mapping-form-rule__index {
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  font-weight: 700;
+}
+
+/* While a new-rule draft is open the editor is pinned to it: the banner
+ * says so and offers 放弃草稿, the three event tabs hide, and the save bar
+ * sits under the draft form on every mode. */
+.mapping-draft-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--violet) 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--violet) 10%, transparent);
+}
+.mapping-draft-banner__text {
+  color: var(--text);
+  font-size: var(--text-caption);
+}
+.mapping-draft-banner__text code {
+  color: var(--violet);
+  font-family: var(--font-mono, monospace);
+}
+
+/* The rule's name line carries its type tags: the event's category
+ * (closed 事件释义 table) and the atom's type label, as small chips after
+ * the summary so a reader sees "what kind of event → what kind of atom"
+ * without opening steps 1 / 2. */
+.mapping-rule-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mapping-rule-tags__item {
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 10%, transparent);
+  color: var(--teal);
+  font-size: 0.62rem;
+  white-space: nowrap;
+}
+
+.mapping-form-rule__summary {
+  margin-bottom: 8px;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+}
+
+.mapping-form-id {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 8px;
+  color: var(--text-caption);
+  font-size: var(--text-caption);
+}
+
+.mapping-form-rule__delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-soft, var(--muted));
+  cursor: pointer;
+  font-size: var(--text-overline, 0.62rem);
+}
+
+.mapping-form-rule__delete:hover { color: var(--danger, var(--red)); }
+
+.mapping-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.mapping-save-bar .mapping-btn--primary { width: calc(100% - 24px); }
+
+.mapping-preview {
+  flex: none;
+  border-top: 1px solid var(--line);
+}
+
+.mapping-preview > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  color: var(--muted-soft, var(--muted));
+  cursor: pointer;
+  font-size: var(--text-caption);
+  list-style: none;
+}
+
+.mapping-preview > summary::-webkit-details-marker { display: none; }
+.mapping-preview > summary:hover { color: var(--text); }
+
+@media (max-width: 960px) {
+  .mapping-page__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .mapping-page__guide-trigger span { display: none; }
+}
+
+/* Header search dialog: same silhouette and keyboard contract as the console
+ * history search, but its index is rule configuration, not captured events. */
+.mapping-search {
+  display: flex;
+  width: min(640px, calc(100vw - 24px));
+  max-width: 640px;
+  height: min(560px, calc(100dvh - 24px));
+  max-height: min(600px, calc(100dvh - 24px));
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  box-shadow: 0 32px 90px rgb(0 0 0 / 58%);
+}
+
+.mapping-search__input {
+  height: 42px;
+  flex: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  font-size: var(--text-body);
+}
+
+/* The result-kind tag is a FILTER row, not a per-row decoration: a compact
+   chip strip under the input narrows which class of result is listed. */
+.mapping-search__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: none;
+  padding: 8px 12px 0;
+}
+
+.mapping-search__filter {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  padding: 2px 9px;
+  font-size: var(--text-overline, 0.62rem);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+.mapping-search__filter:hover {
+  border-color: var(--violet);
+  color: var(--text);
+}
+.mapping-search__filter.is-active {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, transparent);
+}
+
+.mapping-search__meta {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline, 0.62rem);
+}
+
+.mapping-search__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.mapping-search__option {
+  width: 100%;
+  height: auto;
+  min-height: 46px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  color: var(--muted-soft);
+  text-align: left;
+}
+
+.mapping-search__option.is-focused {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.mapping-search__kind {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--line-bright);
+  border-radius: 999px;
+  color: var(--teal);
+  font-size: var(--text-overline, 0.62rem);
+  white-space: nowrap;
+}
+
+.mapping-search__copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mapping-search__copy strong {
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mapping-search__copy small {
+  overflow: hidden;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-overline, 0.62rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mapping-search__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 28px 12px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+/* Event notes in both rule tables. */
+.mapping-cell-event strong {
+  display: block;
+  font-weight: 600;
+}
+
+.mapping-cell-event small {
+  display: block;
+  margin-top: 2px;
+  max-width: 320px;
+  color: var(--text-caption);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: var(--text-overline, 0.62rem);
+  line-height: 1.45;
+}
+
+.mapping-table--builtin tbody tr { cursor: pointer; }
+.mapping-table--builtin tbody tr:hover { background: color-mix(in srgb, var(--violet) 10%, transparent); }
+.mapping-table--builtin tbody tr.is-selected,
+.mapping-table--builtin tbody tr.is-highlighted {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+}
+/* The one highlight block: leftmost cell only, same as the 当前规则 table. */
+.mapping-table--builtin tbody tr.is-selected td:first-child,
+.mapping-table--builtin tbody tr.is-highlighted td:first-child {
+  box-shadow: inset 3px 0 var(--selection-border);
+}
+.mapping-table--builtin tbody tr.is-selected strong,
+.mapping-table--builtin tbody tr.is-selected small,
+.mapping-table--builtin tbody tr.is-highlighted strong,
+.mapping-table--builtin tbody tr.is-highlighted small {
+  color: var(--selection-text);
+}
+.mapping-table--builtin tbody tr.is-selected strong,
+.mapping-table--builtin tbody tr.is-highlighted strong {
+  font-weight: 700;
+}
+
+/* The node preview + rule-definition strip now lives in the editor column,
+   driven by the left column's selected event. It is a thin context band
+   above the form/JSON editors, not a duplicate of the left preview. */
+.mapping-editor-context {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mapping-editor-context__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.mapping-editor-context__head strong {
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+}
+
+.mapping-editor-context__json-toggle {
+  align-self: flex-start;
+}
+
+.mapping-editor-context__json {
+  max-height: 180px;
+}
+
+.mapping-editor-context .mapping-node-preview {
+  flex: none;
+}
+
+/* 参考数据 vs 可编辑 surfaces: one pill vocabulary. A neutral violet pill
+ * marks the read-only reference data; a green-teal "可编辑" pill marks the
+ * editable draft surfaces. Same shape, different tint, so the boundary is
+ * legible at a glance on every editor tab. */
+.mapping-editor-context__badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--violet) 45%, transparent);
+  background: color-mix(in srgb, var(--violet) 12%, transparent);
+  color: var(--text-muted, var(--text));
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.mapping-editor-context__badge--edit {
+  margin-left: 0;
+  margin-right: 8px;
+  border-color: color-mix(in srgb, var(--teal) 50%, transparent);
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+  color: var(--teal);
+}
+.mapping-form-intro {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Read-only form value in the selected rule's field view: same slot as the
+ * editable input, but clearly reference data (no box, no affordance). */
+.mapping-readonly-value {
+  display: block;
+  padding: 5px 0;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  word-break: break-word;
+}
+.mapping-form-editor--readonly {
+  overflow: auto;
+}
+
+/* The JSON 数据 tab: the picked event's rule as JSON, read-only. */
+.mapping-json-readonly {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.mapping-json-readonly__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+}
+
+/* No event picked and no local rule yet: one compact "nothing to show" card
+   with the two ways in, instead of a strip pointing at a phantom row. */
+.mapping-editor-empty {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 12px;
+  color: var(--muted-soft, var(--muted));
+}
+
+.mapping-editor-empty svg {
+  color: var(--teal);
+  opacity: 0.8;
+}
+
+.mapping-editor-empty p {
+  margin: 0;
+  max-width: 30ch;
+  font-size: var(--text-caption);
+  line-height: 1.6;
+  color: var(--muted-soft, var(--muted));
+}
+
+.mapping-editor-empty__actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* The rule form's 目标原子 step shows the atom's TYPE badge from the same
+   closed table the LOG / trajectory rows use, so the two views agree. */
+.mapping-step__atom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mapping-step__atom-row .mapping-select[data-slot="select-trigger"] {
+  flex: 1;
+}
+
+.mapping-step__type {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--violet) 45%, var(--line));
+  border-radius: 4px;
+  color: var(--violet);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* An atom card's canvas-downstream atoms: a small teal chip under the node,
+   completing the 事件→原子→原子 relationship in the graph. */
+.mapping-connections__flow {
+  display: block;
+  margin-top: 2px;
+  color: var(--teal);
+  font-size: 0.6rem;
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 关系图 as an event→atom two-lane connection view: events left, landed
+   atoms right, one wire per routing. Purple wire = overridden by a rule;
+   grey = the built-in landing. */
+.mapping-connections {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mapping-connections__caption {
+  margin: 0;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-caption);
+  line-height: 1.55;
+  max-width: 60ch;
+}
+
+.mapping-connections__lanes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+/* Each event owns one self-contained 事件 → 原子 row. A CSS grid of
+ * [event | short wire | atom] stays aligned and never overlaps at the
+ * 400px left-rail width (the old 3-column SVG lanes overflowed it). */
+.mapping-connections__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+  align-items: center;
+}
+
+.mapping-connections__wire {
+  position: relative;
+  height: 1px;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.mapping-connections__wire::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: -3px;
+  border-left: 5px solid color-mix(in srgb, var(--muted) 70%, transparent);
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+}
+.mapping-connections__wire.is-overridden {
+  height: 2px;
+  background: var(--violet);
+}
+.mapping-connections__wire.is-overridden::after {
+  border-left-color: var(--violet);
+}
+
+.mapping-connections__node {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-raised, var(--panel));
+  cursor: pointer;
+  text-align: left;
+}
+.mapping-connections__node.is-inspected {
+  background: var(--selection-bg);
+  border-color: var(--selection-border);
+  box-shadow: inset 3px 0 var(--selection-border);
+}
+.mapping-connections__node.is-inspected strong,
+.mapping-connections__node.is-inspected small {
+  color: var(--selection-text);
+}
+
+.mapping-connections__node strong {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+  color: var(--text);
+}
+
+.mapping-connections__node small {
+  font-size: 0.62rem;
+  color: var(--text-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mapping-connections__node.is-overridden strong { color: var(--violet); }
+
+.mapping-connections__node.is-atom {
+  cursor: default;
+}
+
+.mapping-connections__node.is-atom code {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.62rem;
+  color: var(--teal);
+}
+
+/* Atom node preview: the canvas node's config as a compact card. */
+.mapping-node-preview {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  background: var(--panel-raised, var(--panel));
+}
+
+.mapping-node-preview.is-compact { padding: 8px; gap: 6px; }
+
+.mapping-node-preview__event p,
+.mapping-node-preview__node p {
+  margin: 3px 0 0;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-overline, 0.62rem);
+  line-height: 1.55;
+}
+
+.mapping-node-preview__eyebrow {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-overline, 0.62rem);
+  letter-spacing: 0.04em;
+}
+
+.mapping-node-preview__event strong { color: var(--text); font-family: var(--font-mono, monospace); font-size: var(--text-caption); }
+
+.mapping-node-preview__flow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--text-overline, 0.62rem);
+}
+
+.mapping-node-preview__node {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--teal) 35%, var(--line));
+  border-left: 3px solid var(--teal);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--teal) 6%, var(--surface, var(--panel)));
+}
+
+.mapping-node-preview__node-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--teal);
+}
+
+.mapping-node-preview__node-head strong { color: var(--text); font-size: var(--text-caption); }
+.mapping-node-preview__badge {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline, 0.62rem);
+}
+
+.mapping-node-preview__meta,
+.mapping-node-preview__io {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.mapping-node-preview__meta span {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-overline, 0.62rem);
+}
+
+.mapping-node-preview__io-label { color: var(--muted); font-size: var(--text-overline, 0.62rem); }
+.mapping-node-preview__io code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--panel-hover);
+  color: var(--text-muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline, 0.62rem);
+}
+
+/* Progressive rule form: one numbered step per decision. */
+.mapping-step {
+  padding: 9px 0;
+  border-top: 1px dashed var(--line);
+}
+
+.mapping-step__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mapping-step__n {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--teal) 18%, transparent);
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.mapping-step__head strong { display: block; color: var(--text); font-size: var(--text-caption); }
+.mapping-step__head small { display: block; color: var(--muted); font-size: var(--text-overline, 0.62rem); }
+.mapping-step__body { display: grid; gap: 7px; padding-left: 26px; }
+.mapping-step__body .mapping-select[data-slot="select-trigger"] { width: 100%; }
+
+.mapping-step__note {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted-soft, var(--muted));
+  font-size: var(--text-overline, 0.62rem);
+  line-height: 1.55;
+}
+
+.mapping-step__note span {
+  flex: none;
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.mapping-form-rule__summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-overline, 0.62rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .mapping-page__actions { gap: 5px; }
+  .mapping-page__guide-trigger span { display: none; }
+}
+
+/* Rule JSON reads as code: a gutter, highlighted tokens and a transparent,
+   perfectly aligned textarea. The mirror never receives input; the textarea
+   is the only editable document. */
+.json-code-editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.json-code-editor--small {
+  min-height: 60px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.json-code-editor--block {
+  min-height: 0;
+  margin: 6px 0 10px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+/* Read-only blocks scroll as one unit: the gutter rides the container's
+ * scrollbar, so line numbers never detach from their lines when the block
+ * overflows (the editable editor keeps its pinned gutter + synced mirror). */
+.json-code-editor--block .json-code-editor__gutter {
+  position: static;
+  overflow: visible;
+}
+
+.json-code-editor--block .json-code-editor__mirror {
+  position: static;
+  overflow: visible;
+}
+
+.json-code-editor__gutter {
+  display: flex;
+  flex: 0 0 34px;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 10px 7px 10px 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-size: 0.68rem;
+  line-height: 1.55;
+  user-select: none;
+}
+
+.json-code-editor__field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.json-code-editor__mirror,
+.json-code-editor__input {
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  font: inherit;
+  line-height: inherit;
+  tab-size: 2;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.json-code-editor__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.json-code-editor__input {
+  position: relative;
+  display: block;
+  resize: none;
+  outline: none;
+  overflow: auto;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.json-code-editor__input::selection {
+  background: color-mix(in srgb, var(--selection-bg) 70%, transparent);
+}
+
+.json-code-editor .hljs-attr,
+.json-code-editor .hljs-property {
+  color: var(--code-accent);
+}
+.json-code-editor .hljs-string {
+  color: var(--teal);
+}
+.json-code-editor .hljs-number,
+.json-code-editor .hljs-literal {
+  color: var(--amber);
+}
+.json-code-editor .hljs-punctuation {
+  color: var(--muted-soft);
+}
+
+.mapping-subeditor {
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.mapping-subeditor__head {
+  margin-bottom: 5px;
+  color: var(--text-caption);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+}
+
+.mapping-subeditor__add {
+  margin-top: 4px;
+  padding: 3px 7px;
+}
+
+.mapping-predicate-row {
+  display: grid;
+  grid-template-columns: 1fr 92px 1fr 24px;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.mapping-predicate-row .mapping-input {
+  min-width: 0;
+}
+
+.mapping-form-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted-soft);
+  font-size: 0.7rem;
+}
+
+.mapping-form-json-toggle {
+  margin-top: 8px;
+  padding: 3px 7px;
+  font-size: 0.68rem;
+}
+
+/* Rule JSON reads as code: a gutter, highlighted tokens and a transparent,
+   perfectly aligned textarea. The mirror never receives input; the textarea
+   is the only editable document. */
+.json-code-editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.json-code-editor--small {
+  min-height: 60px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.json-code-editor--block {
+  min-height: 0;
+  margin: 6px 0 10px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+/* Read-only blocks scroll as one unit: the gutter rides the container's
+ * scrollbar, so line numbers never detach from their lines when the block
+ * overflows (the editable editor keeps its pinned gutter + synced mirror). */
+.json-code-editor--block .json-code-editor__gutter {
+  position: static;
+  overflow: visible;
+}
+
+.json-code-editor--block .json-code-editor__mirror {
+  position: static;
+  overflow: visible;
+}
+
+.json-code-editor__gutter {
+  display: flex;
+  flex: 0 0 34px;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 10px 7px 10px 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-size: 0.68rem;
+  line-height: 1.55;
+  user-select: none;
+}
+
+.json-code-editor__field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.json-code-editor__mirror,
+.json-code-editor__input {
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  font: inherit;
+  line-height: inherit;
+  tab-size: 2;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.json-code-editor__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.json-code-editor__input {
+  position: relative;
+  display: block;
+  resize: none;
+  outline: none;
+  overflow: auto;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.json-code-editor__input::selection {
+  background: color-mix(in srgb, var(--selection-bg) 70%, transparent);
+}
+
+.json-code-editor .hljs-attr,
+.json-code-editor .hljs-property {
+  color: var(--code-accent);
+}
+.json-code-editor .hljs-string {
+  color: var(--teal);
+}
+.json-code-editor .hljs-number,
+.json-code-editor .hljs-literal {
+  color: var(--amber);
+}
+.json-code-editor .hljs-punctuation {
+  color: var(--muted-soft);
+}
+
+.mapping-subeditor {
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.mapping-subeditor__head {
+  margin-bottom: 5px;
+  color: var(--text-caption);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+}
+
+.mapping-subeditor__add {
+  margin-top: 4px;
+  padding: 3px 7px;
+}
+
+.mapping-predicate-row {
+  display: grid;
+  grid-template-columns: 1fr 92px 1fr 24px;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.mapping-predicate-row .mapping-input {
+  min-width: 0;
+}
+
+.mapping-form-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted-soft);
+  font-size: 0.7rem;
+}
+
+.mapping-form-json-toggle {
+  margin-top: 8px;
+  padding: 3px 7px;
+  font-size: 0.68rem;
+}
+
+/* Header controls share one shape and size: the trace menu, agent picker and
+ * view switch are all 28px raised surfaces with quiet borders. The active view
+ * is a raised surface with a violet underline, never a neon glow — the same
+ * normalised active language used by the right-hand icon group. */
+.studio-header__controls > * {
+  height: 28px;
+}
+
+/* The trace menu sits in the .studio-brand cluster, not in the controls
+ * cluster — scope to the header so both menus share the quiet, borderless
+ * raised surface of the right-hand icon group; only hover / open adds the
+ * violet edge. */
+.studio-header .menu-control > [data-variant="console"] {
+  border-color: transparent;
+  border-radius: 6px;
+  color: var(--muted-soft);
+  background: var(--panel-raised);
+}
+
+.studio-header .menu-control > [data-variant="console"]:hover {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+/* The picker's outline variant ships a 0-width border, which makes the chip
+ * one pixel smaller than every sibling; give it the same 1px transparent
+ * border so the resting surfaces are identical. */
+.studio-header__controls .platform-select {
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+/* The picker is a <select> styled as a console button: its default hover is a
+ * border lightening, not the shared icon-button effect, so it gets the same
+ * violet edge + raised surface as the trace menu and the right-hand group.
+ * The border is written in full (width + color) because the outline variant's
+ * utilities otherwise leave the width at 0px and the highlight would not show. */
+.studio-header__controls .platform-select {
+  transition:
+    border-color 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.studio-header__controls .platform-select:hover,
+.studio-header__controls .platform-select:focus-visible,
+.studio-header__controls .platform-select[data-state="open"] {
+  border-width: 1px !important;
+  border-style: solid !important;
+  border-color: var(--violet) !important;
+  color: var(--text);
+  background: var(--panel-hover);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet) 32%, transparent);
+}
+
+.studio-header__controls .canvas-view-switch {
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.studio-header__controls .canvas-view-switch > button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted-soft);
+  background: var(--panel-raised);
+}
+
+.studio-header__controls .canvas-view-switch > button:hover {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.studio-header__controls .canvas-view-switch > button.is-active {
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--panel-hover);
+  box-shadow: none;
+  opacity: 1;
+}
+
+.studio-header__controls .canvas-view-switch > button.is-active::after {
+  right: 6px;
+  bottom: 1px;
+  left: 6px;
+  height: 2px;
+  background: var(--violet);
+  box-shadow: none;
+}
+
+/* The guide trigger is the first item in the right-hand icon group. It must
+ * read exactly like settings / theme / repository: borderless, raised, muted,
+ * with the same violet hover. Only the open state adds a violet edge. */
+.header-guide-trigger {
+  border-color: transparent;
+  border-radius: 6px;
+  color: var(--muted-soft);
+  background: var(--panel-raised);
+}
+
+.header-guide-trigger:hover {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.header-guide-trigger.is-active {
+  border-color: var(--violet);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.header-guide-trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--selection-border) 70%, transparent);
+  outline-offset: 1px;
+}
+
+/* Two lines, one hierarchy: eyebrow + title lead in muted / strong text, the
+ * stream line below carries the agent facts in teal. */
+.toolbar-summary__title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.toolbar-summary__title > strong {
+  margin-top: 0;
+  color: var(--text-strong, var(--text));
+}
+
+
+/* Two lines, one hierarchy: eyebrow + title lead in muted / strong text, the
+ * stream line below carries the agent facts in teal. */
+.toolbar-summary__title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.toolbar-summary__title > strong {
+  margin-top: 0;
+  color: var(--text-strong, var(--text));
+}
+
+/* Captured todos are a checklist, not a JSON blob: status drives the glyph
+ * and tone, priority drives the badge. Two independent channels keep both
+ * "where it stands" and "how urgent" readable at a glance. */
+.todo-checklist {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo-checklist__item {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-raised);
+  font-size: var(--text-caption);
+  line-height: 1.35;
+}
+
+.todo-checklist__status {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.todo-checklist__item.is-pending .todo-checklist__status {
+  color: var(--muted-soft);
+}
+.todo-checklist__item.is-in_progress .todo-checklist__status.is-loading {
+  color: var(--amber);
+  animation: todo-status-spin 1.1s linear infinite;
+}
+
+@keyframes todo-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.todo-checklist__item.is-completed .todo-checklist__status {
+  color: var(--teal);
+}
+
+.todo-checklist__content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.todo-checklist__item.is-completed .todo-checklist__content {
+  color: var(--muted-soft);
+  text-decoration: line-through;
+  text-decoration-color: var(--muted-soft);
+}
+
+.todo-checklist__item.is-in_progress .todo-checklist__content {
+  color: var(--text-strong, var(--text));
+  font-weight: 600;
+}
+
+.todo-checklist__priority,
+.todo-checklist__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: var(--text-overline);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.todo-checklist__priority svg {
+  width: 11px;
+  height: 11px;
+}
+
+.todo-checklist__item.is-high .todo-checklist__priority {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+}
+.todo-checklist__item.is-medium .todo-checklist__priority {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+.todo-checklist__item.is-low .todo-checklist__priority {
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+}
+
+.todo-checklist__state {
+  color: var(--muted-soft);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+.todo-checklist__item.is-in_progress .todo-checklist__state {
+  color: var(--amber);
+}
+.todo-checklist__item.is-completed .todo-checklist__state {
+  color: var(--teal);
+}
+
+@media (max-width: 640px) {
+  .todo-checklist__item {
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+  }
+  .todo-checklist__state {
+    display: none;
   }
 }

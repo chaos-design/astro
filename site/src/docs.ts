@@ -80,6 +80,7 @@ const sectionBySlug: Record<string, string> = {
   "operations-zh": "zh",
   "deployment-zh": "zh",
   "implementation-details-zh": "zh",
+  "mapping-rules-zh": "zh",
   "payload-images-zh": "zh",
   "conventions-zh": "zh",
   "user-manual-en": "en",
@@ -90,6 +91,7 @@ const sectionBySlug: Record<string, string> = {
   "operations-en": "en",
   "deployment-en": "en",
   "implementation-details-en": "en",
+  "mapping-rules-en": "en",
   "conventions-en": "en",
   "plugin-installation": "common",
 };
@@ -105,6 +107,7 @@ const readingOrder: Record<string, string[]> = {
     "operations-zh",
     "deployment-zh",
     "implementation-details-zh",
+    "mapping-rules-zh",
     "payload-images-zh",
     "conventions-zh",
   ],
@@ -117,6 +120,7 @@ const readingOrder: Record<string, string[]> = {
     "operations-en",
     "deployment-en",
     "implementation-details-en",
+    "mapping-rules-en",
     "conventions-en",
   ],
 };

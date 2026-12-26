@@ -92,15 +92,31 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   — pi's `model`/`provider` keys, deepseek's model source object, opencode's
   step notification, zcode's session-start model — into one display string;
   the UI shows the tag only when a run reports a model.
+  The atomic mapping-rule engine, the builtin event→atom table and the rule
+  resolution algorithm live only in `shared/mapping-rules.cjs`; the browser uses
+  the typed facade `shared/mapping-rules.ts` and the service/hooks require the
+  CJS file directly, so one interpreter serves all three. The canvas imports
+  the builtin table from the engine (no second hand-written map), and the fourth
+  view `mapping` is the last `activeViewOptions` entry with AGENT RECORD first.
+  The standalone `/mapping/` page opens that same `MappingRulesView`; its table,
+  source cards and empty states read one pure projection from
+  `src/lib/mapping-view-model.ts`, never raw transport fields or a second
+  precedence rule. Rules only overlay `getAtomIdForEvent`'s atom landing; they never touch run
+  state, exception classification, waiting, N LIVE or the sync timeout.
   Paired-event duration (the start→result span of a closed pair, e.g.
   `PreToolUse` → `PostToolUse`/`PostToolUseFailure`) lives only in
   `src/lib/trace-model.ts` (`buildPairArtifacts`, one `createFlowEntries` pass
   producing both the span map and the pair links; `buildPairDurations` /
   `buildPairLinks` delegate to it); unpaired events are never counted, and a
   turn's `totalPairDuration` counts each closed pair once even though both
-  halves and every projected atom carry the same span. The LOG row, the
-  trajectory data layer (`pairDuration` / `totalPairDuration`), the Agent
-  step's own duration, and the hover block card all read from this one source.
+  halves and every projected atom carry the same span. A row never pre-spends a
+  future node: `isPairLinkInWindow` (same module) withholds both the span and
+  the partner marker until the partner's 1-based LOG row is inside the displayed
+  window; `buildLogEntries(events, platformId, visibleEventCount)` applies it
+  from the payload rail and the right LOG column (`displayedEvents.length`).
+  The LOG row, the trajectory data layer (`pairDuration` / `totalPairDuration`),
+  the Agent step's own duration, and the hover block card all read from this
+  one source.
   AGENT RECORD is the canvas's first view (`ActiveView`, the first item of
   `.canvas-view-switch` and of `activeViewOptions`, which also drives Settings),
   not a left-column pane and not a dialog: while it is on screen the workspace
@@ -719,6 +735,29 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `v旧(未标记)` bucket and, when stale, a copyable host-specific restart command
   (`captureRestartCommand`: `opencode service restart` or a Pi session hint) —
   it never claims to have restarted a process a browser cannot touch.
+- The release string is **`v0.0.x-<YYYY-MM-DD_HH:mm:ss>`**, never a bare
+  timestamp and never a hand-bumped semver alone. `scripts/stamp-version.mjs`
+  writes `0.0.11-2026-12-21_21:53:49`-style values (without the leading `v`;
+  the header adds it) into all eight package manifests (root +
+  opencode/deepseek/pi `package.json` + the four per-client `plugin.json`
+  under hidden `.*/` dirs) and `src/config/app-config.ts`'s `appVersion`.
+  The suffix is the build time (`buildTimestamp`, fixed UTC+8): locally that is the
+  moment `pnpm build` / the pre-commit hook runs, and in the CI deploy it is
+  the deploy time (the run's own `pnpm build` moment) — a deployed page names
+  when it was published, never a commit. An explicit `ASTRO_VERSION` still
+  overrides it (full semver, timestamp or a legacy hash). The base is
+  `RELEASE_BASE` in that script, bumped alongside a release tag. It runs as
+  the `prebuild` hook (`pnpm build`); `.githooks/pre-commit` re-stamps at
+  commit time so the tree is never one
+  commit stale. Activate the hook once per clone with
+  `git config core.hooksPath .githooks` (the config is local, not in the
+  repo). Tests that assert a version read the manifest instead of pinning
+  a string (`tests/opencode-index.test.ts`). After a version change, a
+  local install that keeps serving the old build must be re-synced
+  (`dist`/`server`/`shared`/`plugin` into the active runtime copy) and the
+  service restarted — an older service answers new routes with its SPA
+  fallback and the mapping page shows its no-JS notice instead of a blank
+  screen.
 - The card's restart button is honest about the browser boundary. With a live
   health response it posts `/api/restart` and waits for the new pid; with no
   service it does **not** fetch a dead port — it copies

@@ -68,6 +68,18 @@ export const deckPages: DeckPage[] = [
     tags: ["面试", "题库"],
     tagsEn: ["interview", "bank"],
   },
+  {
+    slug: "perf-note-topology-zh",
+    title: "性能优化一页说明 · 拓扑 O(n) 消除",
+    titleEn: "Performance Note · Topology O(n) Removal",
+    description:
+      "一页说明：定位拓扑派生里唯一随事件数无界增长的 O(n) 每批成本（长会话/多 turn/大消息），用增量 matchingIds 数组消除，300k 事件 137ms/批 → 16ms/批。",
+    descriptionEn:
+      "One-page note: the only unbounded O(n) per-batch cost in the topology derive (long session / many turns / large messages), removed with an incremental matchingIds array — 137ms/batch → 16ms/batch at 300k events.",
+    file: "decks/perf-note-topology-zh.html",
+    tags: ["性能", "一页说明"],
+    tagsEn: ["perf", "note"],
+  },
 ];
 
 export function getDeck(slug: string): DeckPage | null {

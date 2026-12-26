@@ -1,7 +1,9 @@
+import { Circle, CircleDot, Loader2, SignalHigh, SignalLow, SignalMedium } from "lucide-react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { memo, useState } from "react";
 
 import { ZoomableImage } from "@/components/image-zoom";
+import { parseTodoList, type TodoItem } from "@/lib/todo-list";
 import { cn } from "@/lib/utils";
 import {
   isFoldableRelatedValue,
@@ -59,6 +61,80 @@ function RelatedItemList({ items }: { items: readonly string[] }) {
   );
 }
 
+/** Status glyph + tone: pending is empty, in-progress is partial, done is filled. */
+const TODO_STATUS_ICON = {
+  pending: Circle,
+  in_progress: Loader2,
+  completed: CircleDot,
+} as const;
+
+const TODO_STATUS_LABEL = {
+  pending: "待办",
+  in_progress: "进行中",
+  completed: "已完成",
+} as const;
+
+const TODO_PRIORITY_ICON = {
+  high: SignalHigh,
+  medium: SignalMedium,
+  low: SignalLow,
+  none: null,
+} as const;
+
+const TODO_PRIORITY_LABEL = {
+  high: "高优先级",
+  medium: "中优先级",
+  low: "低优先级",
+  none: "",
+} as const;
+
+/**
+ * A captured `todos` checklist. Status and priority are separate visual
+ * channels — the icon/tone says where the item stands, the badge says how
+ * urgent it is — so neither meaning is lost on the reader.
+ */
+function TodoChecklist({ items }: { items: readonly TodoItem[] }) {
+  return (
+    <ul className="todo-checklist">
+      {items.map((item, index) => {
+        const StatusIcon = TODO_STATUS_ICON[item.status];
+        const PriorityIcon = TODO_PRIORITY_ICON[item.priority];
+        return (
+          <li
+            className={cn(
+              "todo-checklist__item",
+              `is-${item.status}`,
+              `is-${item.priority}`,
+            )}
+            key={`${index}-${item.content}`}
+          >
+            <StatusIcon
+              aria-hidden="true"
+              className={cn(
+                "todo-checklist__status",
+                item.status === "in_progress" && "is-loading",
+              )}
+            />
+            <span className="todo-checklist__content">{item.content}</span>
+            {PriorityIcon ? (
+              <span
+                className="todo-checklist__priority"
+                title={TODO_PRIORITY_LABEL[item.priority]}
+              >
+                <PriorityIcon aria-hidden="true" />
+                {TODO_PRIORITY_LABEL[item.priority]}
+              </span>
+            ) : null}
+            <span className="todo-checklist__state">
+              {TODO_STATUS_LABEL[item.status]}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
  * One related-data value. Long values fold behind their own control so a
  * single captured path or blob cannot force the whole pane to be expanded —
@@ -68,6 +144,10 @@ function RelatedItemList({ items }: { items: readonly string[] }) {
  * that happens to share the same key.
  */
 export function RelatedValue({ value }: { value: string }) {
+  const todos = parseTodoList(value);
+  if (todos) {
+    return <TodoChecklist items={todos} />;
+  }
   const foldable = isFoldableRelatedValue(value);
   const [expanded, setExpanded] = useState(false);
   // A base64 image is resource content, not text: show the image itself and
