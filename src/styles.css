@@ -2939,7 +2939,7 @@ pre,
 .mapping-view .mapping-col--editor {
   background: color-mix(in srgb, var(--panel-raised) 55%, var(--panel));
 }
-.mapping-view .mapping-col--sources {
+.mapping-view .mapping-col--relations {
   background: color-mix(in srgb, var(--panel-hover) 32%, var(--panel));
 }
 
@@ -3597,6 +3597,45 @@ pre,
   margin-left: auto;
   font-size: 0.66rem;
   color: var(--text-caption);
+}
+
+/* Right rail: one card per atom the reader actually routes to. The atom's
+   own neighbourhood (upstream / downstream from the shared edge table) keeps
+   the rule's landing connected to the canvas topology instead of floating. */
+.mapping-relation-card__name {
+  color: var(--text-strong, var(--text));
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium, 600);
+}
+
+.mapping-relation-card__io {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.mapping-relation-card__flow {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-height: 0;
+  color: var(--text-caption);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+.mapping-relation-card__flow svg { flex: none; margin-top: 2px; color: var(--teal); }
+.mapping-relation-card__flow > span { flex: none; color: var(--muted-soft, var(--muted)); }
+.mapping-relation-card__flow em {
+  flex: 1;
+  min-width: 0;
+  font-style: normal;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.mapping-relation-card__flow.is-none {
+  color: var(--muted-soft, var(--muted));
+  font-style: italic;
 }
 
 .mapping-source-meta {
@@ -13552,6 +13591,23 @@ pre,
   letter-spacing: 0.06em;
 }
 
+/* The host's one-line result summary rides the card head itself: between
+   the COMMAND/CALL labels and the language badge, single-line with an
+   ellipsis — the full text is always in the title. The quiet band
+   (`.agent-step__result-description`) remains for steps that have no call
+   block at all, where the description is the only thing between the head
+   and the raw result. */
+.agent-step__call-bar-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-soft, var(--muted));
+  font-family: var(--font-mono, monospace);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* The shell's captured stdout sits in its own terminal block under the
    command: a quiet bar reading `OUTPUT` and a monospace body that keeps the
    raw line breaks and word-wraps long tokens. No border of its own — the
@@ -14760,9 +14816,11 @@ pre,
   overflow: auto;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   gap: 10px;
-  padding: 16px 12px;
+  padding: 24px 16px;
   color: var(--muted-soft, var(--muted));
 }
 
@@ -14773,7 +14831,7 @@ pre,
 
 .mapping-editor-empty p {
   margin: 0;
-  max-width: 30ch;
+  max-width: 26ch;
   font-size: var(--text-caption);
   line-height: 1.6;
   color: var(--muted-soft, var(--muted));

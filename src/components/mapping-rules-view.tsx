@@ -1,14 +1,16 @@
 import {
   AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
   BookOpen,
+  Boxes,
   Check,
-  Cloud,
   Copy,
   FileJson,
-  GitBranch,
   Inbox,
   ListTree,
   Loader2,
+  Network,
   Plus,
   RotateCcw,
   Save,
@@ -364,10 +366,26 @@ const MappingRulesView = memo(function MappingRulesView({
     return () => onEffectiveMapChange(null);
   }, [effectiveMap, onEffectiveMapChange]);
 
-  // The event the editor follows: whatever the left column has explicitly
-  // picked (a clicked row wins; otherwise the builtin tab's pick). There is
-  // NO fallback to the table's first row — with nothing picked the editor
-  // shows the 暂无数据 card, and 新增规则 is the only way data appears.
+  // The right rail's one question: what does each atom I'm actually routing
+  // to (built-in landings ∪ every rule target for this source) connect to?
+  // Upstream/downstream come from the same edges table the graph lane uses.
+  const configuredRelations = useMemo(() => {
+    const atomIds = new Set<string>();
+    for (const row of viewModel.rows) atomIds.add(row.effectiveAtom);
+    for (const rule of payload?.rules || []) {
+      if (rule.source && rule.source !== source) continue;
+      if (rule.then?.atom) atomIds.add(rule.then.atom);
+    }
+    return [...atomIds]
+      .map((atomId) => {
+        const rel = atomRelations(atomId);
+        const feeders = viewModel.rows
+          .filter((row) => row.effectiveAtom === atomId)
+          .map((row) => row.eventName);
+        return { ...rel, feeders };
+      })
+      .sort((a, b) => a.atomId.localeCompare(b.atomId));
+  }, [viewModel.rows, payload, source]);
   const contextEvent =
     (viewModel.rows.some((row) => row.eventName === inspectEvent)
       ? inspectEvent
@@ -1033,36 +1051,54 @@ const MappingRulesView = memo(function MappingRulesView({
 
       </div>
 
-      <div className="mapping-col mapping-col--sources">
+      <div className="mapping-col mapping-col--relations">
         <div className="mapping-col__head">
-          <div className="mapping-col__title"><Cloud size={15} /> {mappingViewCopy.sourcesTitle}</div>
+          <div className="mapping-col__title"><Network size={15} /> {mappingViewCopy.relationsTitle}</div>
         </div>
-        <p className="mapping-sources-hint">{mappingViewCopy.sourcesHint}</p>
+        <p className="mapping-sources-hint">{mappingViewCopy.relationsHint}</p>
         <div className="mapping-source-list">
-          {viewModel.layers.map((card) => (
-            <div key={card.id} className="mapping-source-card">
+          {configuredRelations.map((card) => (
+            <div key={card.atomId} className="mapping-source-card mapping-relation-card">
               <div className="mapping-source-card__head">
-                <LayerBadge layer={card.id as RuleLayer} />
-                <span className={cn("mapping-status", card.status === "已加载" ? "is-loaded" : "is-off")}>
-                  {card.status}
-                </span>
+                <Boxes size={13} aria-hidden="true" />
+                <strong className="mapping-relation-card__name">{card.label}</strong>
+                <code className="mapping-source-count">{card.atomId}</code>
               </div>
-              <p className="mapping-source-card__note">{card.note}</p>
-              <p className="mapping-source-card__assoc">
-                <GitBranch size={11} aria-hidden="true" />
-                {card.assoc}
+              <p className="mapping-source-card__note">
+                {card.feeders.length
+                  ? `${card.feeders.length} 个事件路由到此：${card.feeders.join("、")}`
+                  : "暂无事件路由到此原子"}
               </p>
-              {card.details.length ? (
-                <div className="mapping-source-meta">
-                  {card.details.map((detail) => (
-                    <div key={detail.label}>
-                      <span>{detail.label}</span><code>{detail.value}</code>
-                    </div>
-                  ))}
+              <div className="mapping-relation-card__io">
+                {card.upstream.length ? (
+                  <div className="mapping-relation-card__flow">
+                    <ArrowUpRight size={11} aria-hidden="true" />
+                    <span>上游</span>
+                    <em>{card.upstream.join("、")}</em>
+                  </div>
+                ) : null}
+                {card.downstream.length ? (
+                  <div className="mapping-relation-card__flow">
+                    <ArrowDownRight size={11} aria-hidden="true" />
+                    <span>下游</span>
+                    <em>{card.downstream.join("、")}</em>
+                  </div>
+                ) : null}
+                {card.upstream.length === 0 && card.downstream.length === 0 ? (
+                  <div className="mapping-relation-card__flow is-none">拓扑上无相邻原子（端点）</div>
+                ) : null}
+              </div>
+              {card.layerLabel !== "—" ? (
+                <div className="mapping-source-card__assoc">
+                  <Boxes size={11} aria-hidden="true" />
+                  图层：{card.layerLabel}
                 </div>
               ) : null}
             </div>
           ))}
+          {configuredRelations.length === 0 ? (
+            <div className="mapping-empty mapping-empty--panel">{mappingViewCopy.noLocalRules}</div>
+          ) : null}
         </div>
       </div>
     </div>
@@ -1150,6 +1186,32 @@ const atomOptions = ATOM_IDS.map((id) => {
     label: atom ? `${atom.label} · ${id}` : `${layer?.label ?? id} · ${id}`,
   };
 });
+
+/**
+ * The upstream / downstream neighbourhood of one atom, read from the SAME
+ * topology edges the 关系图 lane renders (the canvas's single `edges` table,
+ * not a second hand-drawn map) so the right rail can never disagree with the
+ * graph on the left. The relation cards only list the atoms a reader has
+ * actually configured (built-in landings ∪ rule targets), never the whole
+ * topology, so the rail stays short and about the reader's own rules.
+ */
+function atomRelations(atomId: string) {
+  const config = getAtomPlatformConfig();
+  const labelOf = (id: string) =>
+    config.atoms.find((item) => item.id === id)?.label ??
+    config.layers.find((item) => item.id === id)?.label ??
+    id;
+  const atom = config.atoms.find((item) => item.id === atomId);
+  const layer = config.layers.find((item) => item.id === (atom?.layer ?? atomId));
+  const upstream: string[] = [];
+  const downstream: string[] = [];
+  for (const edge of config.edges) {
+    const [from, to] = [edge[0], edge[1]];
+    if (to === atomId && !upstream.includes(labelOf(from))) upstream.push(labelOf(from));
+    if (from === atomId && !downstream.includes(labelOf(to))) downstream.push(labelOf(to));
+  }
+  return { atomId, label: atom?.label ?? layer?.label ?? atomId, layerLabel: layer?.label ?? "—", upstream, downstream };
+}
 
 /**
  * The atom's TYPE badge, read from the SAME closed label table the LOG row and

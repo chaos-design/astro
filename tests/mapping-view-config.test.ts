@@ -340,7 +340,11 @@ test("the view renders the view model instead of scattered raw payload fields", 
   // always built with an empty query.
   assert.match(view, /buildMappingViewModel\(\{ payload, source, query: "" \}\)/);
   assert.match(view, /viewModel\.rows\.map/);
-  assert.match(view, /viewModel\.layers\.map/);
+  // The right rail answers "what does my landing connect to": one card per
+  // configured atom (effective landings ∪ rule targets) with its upstream /
+  // downstream neighbourhood read from the shared topology edges.
+  assert.match(view, /configuredRelations\.map/);
+  assert.match(view, /mapping-relation-card/);
   // The 采集段 panel was retired as redundant with the event table; the view
   // model still projects captureRows for the header's rule count, but the
   // view no longer renders a capture list.

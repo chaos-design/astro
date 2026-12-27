@@ -1815,7 +1815,10 @@ test("a tool result shows its stderr in red and its description under the card h
   assert.match(agentTranscript, /function shellErrorOf/);
   assert.match(agentTranscript, /function resultDescriptionOf/);
   assert.match(agentTranscript, /ERRORS/);
+  // Steps without a call block still get the description band.
   assert.match(agentTranscript, /agent-step__result-description/);
+  // A call frame carries the description in its head bar instead.
+  assert.match(agentTranscript, /agent-step__call-bar-desc/);
   // The stderr frame reuses the terminal body in a red variant.
   assert.match(
     styles,

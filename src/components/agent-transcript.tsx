@@ -342,22 +342,24 @@ function CallBlock({
     // The badge and the body read one inference: a command that looks like
     // bash must render as a fenced bash block, not a paragraph under a "BASH"
     // badge.
-    const language = inferred?.toUpperCase() || inputs.toolName || "BASH";
-    return (
-      <div className="agent-step__call agent-step__call--shell">
-        {description ? (
-          <div className="agent-step__result-description">
-            <span className="agent-step__command-label">DESCRIPTION</span>
-            <span className="agent-step__result-description__text">{description}</span>
-          </div>
-        ) : null}
-        <div className="agent-step__call-bar" aria-hidden="true">
-          <span className="agent-step__command-dots">
+  const language = inferred?.toUpperCase() || inputs.toolName || "BASH";
+  return (
+    <div className="agent-step__call agent-step__call--shell">
+        <div className="agent-step__call-bar">
+          <span className="agent-step__command-dots" aria-hidden="true">
             <i />
             <i />
             <i />
           </span>
           <span className="agent-step__command-label">COMMAND</span>
+          {description ? (
+            <span
+              className="agent-step__call-bar-desc"
+              title={description}
+            >
+              {description}
+            </span>
+          ) : null}
           <span className="agent-step__call-lang">{language}</span>
         </div>
         <div className="agent-step__command-line">
@@ -390,19 +392,18 @@ function CallBlock({
   }
   return (
     <div className="agent-step__call agent-step__call--fields">
-      {description ? (
-        <div className="agent-step__result-description">
-          <span className="agent-step__command-label">DESCRIPTION</span>
-          <span className="agent-step__result-description__text">{description}</span>
-        </div>
-      ) : null}
-      <div className="agent-step__call-bar" aria-hidden="true">
-        <span className="agent-step__command-dots">
+      <div className="agent-step__call-bar">
+        <span className="agent-step__command-dots" aria-hidden="true">
           <i />
           <i />
           <i />
         </span>
         <span className="agent-step__call-name">{inputs.toolName}</span>
+        {description ? (
+          <span className="agent-step__call-bar-desc" title={description}>
+            {description}
+          </span>
+        ) : null}
         <span className="agent-step__command-label">CALL</span>
       </div>
       {inputs.fields.length ? (

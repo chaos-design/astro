@@ -147,9 +147,9 @@ export const mappingViewCopy = Object.freeze({
    * no local rule yet: one clear "nothing to show" card with the two ways in. */
   editorEmpty:
     "还没有选中事件。在左栏点一个事件（或点「新增规则」），这里会显示它的节点配置、规则定义和落点。",
-  sourcesTitle: "规则从哪加载（层级）",
-  sourcesHint:
-    "作用：解释左表「当前落点」的每个值是谁定的。规则有三个来源，同名事件按 内置 → 本地文件 → 远程 的顺序覆盖，高层赢。当左表「当前落点」≠「内置落点」时，看这里哪一层「已加载/已生效」，就知道是哪个来源改的。本栏只读，不改数据——要改去中栏表单/JSON 保存。",
+  relationsTitle: "原子关系（上下游）",
+  relationsHint:
+    "配置规则决定事件落在哪个原子；这一栏展示每个被规则使用原子的上下级关系：它从哪些原子接过来（上游）、再流向哪些原子（下游）、有哪些事件路由到它。数据与「关系图」共用同一张画布拓扑，不重复维护。",
   /** One line per layer card saying WHY it is here and how it relates to the
    * table on the left — the reader stops asking "what is this for". */
   layerAssoc: {
@@ -188,8 +188,8 @@ export const mappingViewCopy = Object.freeze({
       body: "左栏切到「关系图」：左侧事件、右侧原子，连线展示事件→原子的路由；紫色线是被本地/远程规则覆盖的落点，灰色是内置默认。",
     },
     {
-      title: "核对规则来源",
-      body: "右栏「规则从哪加载」显示三层（内置/本地/远程）各自的加载状态与条数：同名事件永远以最高层的规则为准，规则只改画布落点，不改运行状态、异常分类或 N LIVE。",
+      title: "看原子上下游",
+      body: "右栏「原子关系」按你实际配置的落点（内置落点 ∪ 规则目标）逐卡展示上游 / 下游原子，数据与「关系图」共用同一张画布拓扑。规则只改画布落点，不改运行状态、异常分类或 N LIVE。",
     },
   ] as const,
 });
