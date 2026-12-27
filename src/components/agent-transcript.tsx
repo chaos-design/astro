@@ -215,34 +215,44 @@ function shellErrorOf(payload: unknown): string | null {
 }
 
 /**
- * The host's own one-line summary of a tool result (`tool_response.description`,
- * e.g. a subagent's title). Rendered in the band directly under the card
- * header — the reader sees *what this result is* before the raw output.
+ * The host's one-line summary of a tool call or result (`description` on
+ * `tool_response` / `tool_result` / top level, or `toolInput.description` on a
+ * call event). `null` and empty strings are ignored. One extractor feeds the
+ * call-bar headline, the bare description band and the related-fields row.
  */
 function resultDescriptionOf(payload: unknown): string | null {
   if (payload === null || typeof payload !== "object") {
     return null;
   }
   const record = payload as Record<string, unknown>;
+  const descriptionIn = (container: unknown) => {
+    if (container === null || typeof container !== "object" || Array.isArray(container)) {
+      return null;
+    }
+    const value = (container as Record<string, unknown>).description;
+    return typeof value === "string" ? value.trim() || null : null;
+  };
   for (const key of [
     ...SHELL_OUTPUT_CONTAINERS,
     "tool_result",
     "toolResult",
   ]) {
-    if (!(key in record)) {
-      continue;
-    }
-    const node = record[key];
-    if (node !== null && typeof node === "object" && !Array.isArray(node)) {
-      const value = (node as Record<string, unknown>).description;
-      const text = typeof value === "string" ? value.trim() : "";
-      if (text) {
-        return text;
-      }
+    const found = descriptionIn(record[key]);
+    if (found) {
+      return found;
     }
   }
   const top = typeof record.description === "string" ? record.description.trim() : "";
-  return top || null;
+  if (top) {
+    return top;
+  }
+  for (const key of ["toolInput", "tool_input"]) {
+    const found = descriptionIn(record[key]);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
 }
 
 /**
@@ -2593,10 +2603,25 @@ function GenericBody({ apiBase, step }: { apiBase: string; step: GenericStep }) 
   // a call frame is present and keep the summary line only for the plain
   // (non-tool) events where it is the whole body.
   const inputs = step.inputs;
+  const description = useMemo(
+    () => resultDescriptionOf(step.payload),
+    [step.payload],
+  );
   return (
     <>
-      {inputs ? <CallBlock apiBase={apiBase} inputs={inputs} /> : null}
-      {inputs ? null : <MarkdownView source={source} />}
+      {inputs ? (
+        <CallBlock
+          apiBase={apiBase}
+          inputs={inputs}
+          description={description}
+        />
+      ) : description ? (
+        <div className="agent-step__result-description">
+          <span className="agent-step__command-label">DESCRIPTION</span>
+          <span className="agent-step__result-description__text">{description}</span>
+        </div>
+      ) : null}
+      {inputs ? null : description ? null : <MarkdownView source={source} />}
       <StepRelated payload={step.payload} resetToken={step.id} />
     </>
   );

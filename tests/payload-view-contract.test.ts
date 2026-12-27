@@ -1829,6 +1829,10 @@ test("a tool result shows its stderr in red and its description under the card h
   // A non-null tool-result description also fills the `description` row of
   // the related-fields inventory, through the one extractor.
   assert.match(agentTranscript, /function StepRelated[\s\S]*?resultDescriptionOf\(payload\)/);
+  // A PreToolUse call event (GenericBody) reads toolInput.description too, so
+  // the call bar shows the host's one-line summary beside COMMAND.
+  assert.match(agentTranscript, /function GenericBody[\s\S]*?resultDescriptionOf\(step\.payload\)/);
+  assert.match(agentTranscript, /"toolInput", "tool_input"/);
   // Offscreen step cards skip layout/paint so a 20k-event chain scrolls fast.
   assert.match(
     styles,
