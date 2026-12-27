@@ -7458,6 +7458,26 @@ pre,
   grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
 }
 
+/* A checklist payload shows its structured field inventory in the content
+   pane alone; the duplicate related pane is hidden and the content takes the
+   full width. */
+.payload-surface__preview-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.payload-surface__preview-grid.is-single .payload-surface__pane--content {
+  border-right: 0;
+}
+
+.payload-surface__related-inline {
+  margin: 10px 12px 12px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--violet) 24%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--violet) 7%, var(--panel));
+  overflow: hidden;
+}
+
 /* The pane's title stays pinned while its body scrolls: the section header
    (「原子内容」 / 「相关数据」) must not drift away with the content. */
 .payload-surface__pane {
@@ -14006,6 +14026,17 @@ pre,
   line-height: 1.6;
 }
 
+/* When a list-shaped result would have rendered violet item blocks, the
+   captured field inventory takes that body surface directly: same framed
+   violet accent, one rendering of the values instead of a duplicate dump. */
+.agent-step__related-inline {
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--violet) 24%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--violet) 7%, var(--panel));
+  overflow: hidden;
+}
+
 .agent-step__related {
   margin-top: 9px;
   border-top: 1px dashed var(--line-bright);
@@ -15686,8 +15717,37 @@ pre,
 
 .todo-checklist__item.is-completed .todo-checklist__content {
   color: var(--muted-soft);
-  text-decoration: line-through;
-  text-decoration-color: var(--muted-soft);
+}
+
+/* The Agent mode's trailing checklist: a framed summary after the execution
+   steps, using the same TodoChecklist renderer as related data. */
+.agent-transcript__todos {
+  margin-top: 12px;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 30%, var(--line));
+  border-left: 2px solid color-mix(in srgb, var(--violet) 70%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--violet) 6%, var(--panel));
+}
+
+.agent-transcript__todos-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline);
+  letter-spacing: 0.06em;
+}
+
+.agent-transcript__todos-title {
+  color: var(--violet);
+  font-weight: var(--weight-semibold, 650);
+}
+
+.agent-transcript__todos-count {
+  margin-left: auto;
+  color: var(--muted-soft);
 }
 
 .todo-checklist__item.is-in_progress .todo-checklist__content {

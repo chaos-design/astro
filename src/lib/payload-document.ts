@@ -19,6 +19,7 @@ import type {
   AgentView,
 } from "./agent-view";
 import { durationHeatClass, formatDurationMs } from "./duration-label";
+import { latestTodoList, type TodoItem } from "./todo-list";
 import {
   resolveInputPayload,
   resolveOutputPayload,
@@ -93,6 +94,8 @@ export interface PayloadDocument {
   /** The LOG's own chain, built once and shared by both surfaces. */
   readonly atoms: readonly PayloadOverlayAtom[];
   readonly agentView: AgentView;
+  /** Latest captured todos checklist, including an all-completed one. */
+  readonly todos: readonly TodoItem[] | null;
   readonly eventById: ReadonlyMap<string, TraceEvent>;
   /**
    * Resolve one row's payload. The scope is explicit so the dialog can inherit
@@ -215,6 +218,7 @@ export function buildPayloadDocument(
     platform,
     atoms,
     agentView,
+    todos: latestTodoList(input.events),
     eventById,
     resolvePayload,
     variantForAtom,

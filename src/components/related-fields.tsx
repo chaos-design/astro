@@ -93,7 +93,7 @@ const TODO_PRIORITY_LABEL = {
  * channels — the icon/tone says where the item stands, the badge says how
  * urgent it is — so neither meaning is lost on the reader.
  */
-function TodoChecklist({ items }: { items: readonly TodoItem[] }) {
+export function TodoChecklist({ items }: { items: readonly TodoItem[] }) {
   return (
     <ul className="todo-checklist">
       {items.map((item, index) => {

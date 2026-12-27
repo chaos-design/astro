@@ -1835,7 +1835,7 @@ test("a tool result shows its stderr in red and its description under the card h
   assert.match(styles, /\.agent-step__result-description \{/);
   // A non-null tool-result description also fills the `description` row of
   // the related-fields inventory, through the one extractor.
-  assert.match(agentTranscript, /function StepRelated[\s\S]*?resultDescriptionOf\(payload\)/);
+  assert.match(agentTranscript, /function stepRelatedFieldsOf[\s\S]*?resultDescriptionOf\(payload\)/);
   // A PreToolUse call event (GenericBody) reads toolInput.description too, so
   // the call bar shows the host's one-line summary beside COMMAND.
   assert.match(agentTranscript, /function GenericBody[\s\S]*?resultDescriptionOf\(step\.payload\)/);
@@ -1845,6 +1845,48 @@ test("a tool result shows its stderr in red and its description under the card h
     styles,
     /\.agent-step \{[\s\S]*?content-visibility: auto[\s\S]*?contain-intrinsic-size: auto 180px/,
   );
+});
+
+test("checklist-shaped payloads show the related-field inventory as the real content", () => {
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url),
+    "utf8",
+  );
+  // AGENT RECORD: replace the violet item-block dump with inline related
+  // fields, and drop the duplicate 相关字段 disclosure for that step.
+  assert.doesNotMatch(agentTranscript, /<PayloadItemBlocks/);
+  assert.match(agentTranscript, /<StepRelated payload=\{step\.payload\} resetToken=\{step\.id\} inline \/>/);
+  assert.match(agentTranscript, /\{arrayItems \? null : \(\s*<StepRelated payload=\{step\.payload\} resetToken=\{step\.id\} \/>/);
+  assert.match(agentTranscript, /function StepRelated[\s\S]*?inline\?: boolean/);
+  assert.match(agentTranscript, /if \(inline\) \{[\s\S]*?agent-step__related-inline/);
+  // Preview: the same field inventory takes the 原子内容 pane and hides the
+  // duplicate 相关数据 pane when the payload is list-shaped.
+  assert.match(surface, /useRelatedAsContent: hasListPayload\(payload\)/);
+  assert.match(surface, /preview\.useRelatedAsContent \? \([\s\S]*?<RelatedFields[\s\S]*?preview\.related/);
+  assert.match(surface, /\{preview\.useRelatedAsContent \? null : \(\s*<section className="payload-surface__pane payload-surface__pane--related">/);
+  assert.match(styles, /\.payload-surface__preview-grid\.is-single \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(styles, /\.agent-step__related-inline \{[\s\S]*?var\(--violet\)/);
+  assert.match(styles, /\.payload-surface__related-inline \{[\s\S]*?var\(--violet\)/);
+});
+
+test("AGENT RECORD appends the current todos after execution and restores selection on reload", () => {
+  const app = readFileSync(
+    new URL("../src/app.tsx", import.meta.url),
+    "utf8",
+  );
+  const doc = readFileSync(
+    new URL("../src/lib/payload-document.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(doc, /todos: latestTodoList\(input\.events\)/);
+  assert.match(surface, /todos=\{document\.todos\}/);
+  assert.match(agentTranscript, /<AgentTodoPanel items=\{todos\} \/>/);
+  assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoChecklist items=\{items\} \/>/);
+  // A reload follows the newest event when Live was armed, and the exact URL
+  // event when a specific event was pinned.
+  assert.match(app, /storageKeys\.liveFollow/);
+  assert.match(app, /eventId: liveFollow \? null : params\.get\("event"\)/);
+  assert.match(app, /selectedAtomId === undefined && !replayMode \? "1" : "0"/);
 });
 
 test("LOAD EARLIER is hidden until the first run-history snapshot lands", () => {

@@ -4953,13 +4953,18 @@ function GuideLegend({
 
 function getInitialLocation() {
   const params = new URLSearchParams(window.location.search);
+  // A Live reader follows the newest event: on reload the `?event=` stamped
+  // by the last live tick must not pin them to that frozen event. A pinned
+  // selection has no Live posture and keeps its exact URL event.
+  const liveFollow =
+    readStorageValue(window.localStorage, storageKeys.liveFollow, "") === "1";
   return {
     // `agent` names the dropdown filter (a configured agent id or "others").
     // `source` is the legacy deep-link parameter, still read so old shared
     // links keep working; new links are written with `agent` only.
     agent: params.get("agent") ?? params.get("source"),
     sessionId: params.get("session"),
-    eventId: params.get("event"),
+    eventId: liveFollow ? null : params.get("event"),
   };
 }
 
@@ -5880,6 +5885,20 @@ export default function App() {
       payloadViewMode,
     );
   }, [payloadViewMode]);
+
+  // Reload posture: an absent selection means Live (follow the newest event),
+  // a pinned atom means locate that exact event again. Gate on initial
+  // resolution so the first paint never overwrites the stored posture.
+  useEffect(() => {
+    if (!eventsLoaded || initialLocation !== null) {
+      return;
+    }
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.liveFollow,
+      selectedAtomId === undefined && !replayMode ? "1" : "0",
+    );
+  }, [eventsLoaded, initialLocation, replayMode, selectedAtomId]);
 
   // First committed app frame: navigation start → here, exposed through
   // window.__astroPerf as the first-screen metric.

@@ -117,3 +117,61 @@ export function parseTodoList(value: unknown): TodoItem[] | null {
   }
   return items;
 }
+
+/** Containers that hold a TodoWrite result or its invocation. */
+const TODO_CONTAINERS = [
+  "toolResponse",
+  "tool_response",
+  "toolResult",
+  "tool_result",
+  "toolInput",
+  "tool_input",
+] as const;
+
+function todoListFromPayload(payload: unknown): TodoItem[] | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+  const record = payload as Record<string, unknown>;
+  for (const key of TODO_CONTAINERS) {
+    const node = record[key];
+    if (node && typeof node === "object" && !Array.isArray(node)) {
+      const list = parseTodoList((node as Record<string, unknown>).todos);
+      if (list) {
+        return list;
+      }
+    }
+  }
+  if (typeof record.toolResultPreview === "string") {
+    try {
+      const parsed = JSON.parse(record.toolResultPreview) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const list = parseTodoList((parsed as Record<string, unknown>).todos);
+        if (list) {
+          return list;
+        }
+      }
+    } catch {
+      // A truncated preview is not a checklist.
+    }
+  }
+  return parseTodoList(record.todos);
+}
+
+/**
+ * The latest captured checklist in a run, in event order. TodoWrite emits a
+ * full replacement list each time; the last valid one is the current state,
+ * including when every item is already completed.
+ */
+export function latestTodoList(
+  events: Iterable<{ readonly payload?: unknown }>,
+): TodoItem[] | null {
+  let latest: TodoItem[] | null = null;
+  for (const event of events) {
+    const list = todoListFromPayload(event.payload);
+    if (list) {
+      latest = list;
+    }
+  }
+  return latest;
+}

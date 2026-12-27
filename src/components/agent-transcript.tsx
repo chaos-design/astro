@@ -32,7 +32,8 @@ import { ZoomableImage } from "@/components/image-zoom";
 import { AnswerRows } from "@/components/answer-rows";
 import { PairLinkMarker } from "@/components/pair-link-marker";
 import { QuestionContent, QuestionPreview, type QuestionAnswerBinding } from "@/components/question-content";
-import { RelatedFields } from "@/components/related-fields";
+import { RelatedFields, TodoChecklist } from "@/components/related-fields";
+import type { TodoItem } from "@/lib/todo-list";
 import {
   AGENT_SCROLL_HIDDEN_STEP_THRESHOLD,
   followAfterAppend,
@@ -79,13 +80,13 @@ import {
   inferCodeLanguage,
   orderRelated,
   splitPayloadPreview,
+  type RelatedField,
 } from "@/lib/payload-preview";
 import { payloadToMarkdown } from "@/lib/payload-markdown";
 import { markdownWithEmbeddedImages } from "@/lib/embedded-image";
 import { classifyCapturedResource } from "@/lib/captured-image";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
 import { findPayloadFilePath } from "@/lib/numbered-code";
-import { PayloadItemBlocks } from "@/components/payload-item-blocks";
 import {
   type ToolCallInputs,
   type ToolInputField,
@@ -1342,8 +1343,10 @@ function AgentTranscriptView({
   apiBase,
   onActiveEventChange,
   onReturnToBottom,
+  todos = null,
 }: {
   view: AgentView;
+  /** Latest captured checklist, appended after the execution steps. */
   selectedEventId: string | null;
   onSelectEvent: (eventId: string) => void;
   questionBinding: QuestionAnswerBinding | null;
@@ -1380,6 +1383,7 @@ function AgentTranscriptView({
    * explicit pick.
    */
   onReturnToBottom?: () => void;
+  todos?: readonly TodoItem[] | null;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stepRefs = useRef(new Map<string, HTMLElement>());
@@ -2155,6 +2159,7 @@ function AgentTranscriptView({
           ) : (
             <p className="payload-surface__empty">这次运行还没有可呈现的事件。</p>
           )}
+          <AgentTodoPanel items={todos} />
         </div>
         {live && !showJump ? (
           <div
@@ -2228,6 +2233,29 @@ function StopSummaryBlock({
         </span>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The run's current todo checklist, appended after the execution steps so the
+ * reader sees where the task stands without opening a related-data disclosure.
+ * It stays visible even when every item is completed (:TODO).
+ */
+function AgentTodoPanel({ items }: { items: readonly TodoItem[] | null }) {
+  if (!items || !items.length) {
+    return null;
+  }
+  const completed = items.filter((item) => item.status === "completed").length;
+  return (
+    <section className="agent-transcript__todos" aria-label="当前任务清单">
+      <div className="agent-transcript__todos-head">
+        <span className="agent-transcript__todos-title">TODOS</span>
+        <span className="agent-transcript__todos-count">
+          {completed}/{items.length} 已完成
+        </span>
+      </div>
+      <TodoChecklist items={items} />
+    </section>
   );
 }
 
@@ -2561,11 +2589,17 @@ function ToolResultBody({
           <AnswerRows questions={step.answerQuestions} rows={step.answers} />
         </div>
       ) : arrayItems ? (
-        <PayloadItemBlocks apiBase={apiBase} items={arrayItems} />
+        // List-shaped payloads used to render as violet item blocks while the
+        // same field values sat in a separate 相关字段 disclosure. Show the
+        // field inventory itself in that body area instead — one source of
+        // truth, no duplicated dump.
+        <StepRelated payload={step.payload} resetToken={step.id} inline />
       ) : source.trim() ? (
         <MarkdownView source={source} />
       ) : null}
-      <StepRelated payload={step.payload} resetToken={step.id} />
+      {arrayItems ? null : (
+        <StepRelated payload={step.payload} resetToken={step.id} />
+      )}
     </>
   );
 }
@@ -2627,52 +2661,64 @@ function GenericBody({ apiBase, step }: { apiBase: string; step: GenericStep }) 
   );
 }
 
+function stepRelatedFieldsOf(payload: unknown): RelatedField[] {
+  const collected = orderRelated(collectPayloadFields(payload));
+  // A tool result may carry its own non-null `description` (e.g. a
+  // subagent's title). Show it in the `description` row of the related
+  // fields inventory — the same content the card head reads, extracted once
+  // by `resultDescriptionOf`. Never overwrite a captured description with
+  // `null` or an empty string.
+  const description = resultDescriptionOf(payload);
+  if (!description) {
+    return collected;
+  }
+  const existing = collected.findIndex(
+    (field) => field.label === "description" && field.level === undefined,
+  );
+  if (existing < 0) {
+    return orderRelated([
+      ...collected,
+      {
+        annotation: true,
+        key: "description",
+        label: "description",
+        value: description,
+      },
+    ]);
+  }
+  if (collected[existing].value === description) {
+    return collected;
+  }
+  const next = [...collected];
+  next[existing] = {
+    ...next[existing],
+    annotation: true,
+    items: undefined,
+    value: description,
+  };
+  return orderRelated(next);
+}
+
 function StepRelated({
   payload,
   resetToken,
+  inline = false,
 }: {
   payload: unknown;
   resetToken: string;
+  /** Replace the body's framed list area instead of hiding in a disclosure. */
+  inline?: boolean;
 }) {
-  const fields = useMemo(() => {
-    const collected = orderRelated(collectPayloadFields(payload));
-    // A tool result may carry its own non-null `description` (e.g. a
-    // subagent's title). Show it in the `description` row of the related
-    // fields inventory — the same content the card head reads, extracted once
-    // by `resultDescriptionOf`. Never overwrite a captured description with
-    // `null` or an empty string.
-    const description = resultDescriptionOf(payload);
-    if (!description) {
-      return collected;
-    }
-    const existing = collected.findIndex(
-      (field) => field.label === "description" && field.level === undefined,
-    );
-    if (existing < 0) {
-      return orderRelated([
-        ...collected,
-        {
-          annotation: true,
-          key: "description",
-          label: "description",
-          value: description,
-        },
-      ]);
-    }
-    if (collected[existing].value === description) {
-      return collected;
-    }
-    const next = [...collected];
-    next[existing] = {
-      ...next[existing],
-      annotation: true,
-      items: undefined,
-      value: description,
-    };
-    return orderRelated(next);
-  }, [payload]);
+  const fields = useMemo(() => stepRelatedFieldsOf(payload), [payload]);
   if (!fields.length) {
     return null;
+  }
+  if (inline) {
+    return (
+      <div className="agent-step__related-inline">
+        <RelatedFields fields={fields} resetToken={resetToken} />
+      </div>
+    );
   }
   return (
     <details className="agent-step__related">

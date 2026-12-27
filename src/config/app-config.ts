@@ -384,7 +384,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.0.11-2026-12-27_18:34:59";
+export const appVersion = "0.0.11-2026-12-27_20:55:04";
 
 /**
  * Timing values shared by live UI effects.
@@ -443,6 +443,8 @@ export const storageKeys = {
   historyOpen: "ASTROX_HISTORY_OPEN",
   historyRange: "ASTROX_HISTORY_RANGE",
   inspectorTab: "ASTROX_INSPECTOR_TAB",
+  /** Whether the reload should follow the newest event instead of a pinned one. */
+  liveFollow: "ASTROX_LIVE_FOLLOW",
   maxSync: "ASTROX_MAX_SYNC",
   platform: "ASTROX_PLATFORM",
   /** Question panel layout: dock-full / float. */

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { parseTodoList } from "../src/lib/todo-list.ts";
+import { latestTodoList, parseTodoList } from "../src/lib/todo-list.ts";
 
 const relatedFields = readFileSync(
   new URL("../src/components/related-fields.tsx", import.meta.url),
@@ -50,18 +50,36 @@ test("related-data renderer uses status and priority as separate channels", () =
   assert.match(relatedFields, /`is-\$\{item\.priority\}`/);
   assert.match(relatedFields, /todo-checklist__status/);
   assert.match(relatedFields, /todo-checklist__priority/);
-  // In-progress carries a loading spinner; completed keeps the strikethrough.
+  // In-progress carries a loading spinner; completed items keep their text
+  // readable without a strikethrough.
   assert.match(relatedFields, /in_progress: Loader2/);
   assert.match(relatedFields, /item\.status === "in_progress" && "is-loading"/);
+  assert.match(relatedFields, /export function TodoChecklist/);
   const styles = readFileSync(
     new URL("../src/styles.css", import.meta.url),
     "utf8",
   );
-  assert.match(
-    styles,
-    /\.todo-checklist__item\.is-completed \.todo-checklist__content \{[\s\S]*?text-decoration: line-through/,
+  const completedCss = styles.match(
+    /\.todo-checklist__item\.is-completed \.todo-checklist__content \{[^}]*\}/,
   );
+  assert.ok(completedCss);
+  assert.doesNotMatch(completedCss[0], /text-decoration/);
   assert.match(styles, /\.todo-checklist__item\.is-in_progress \.todo-checklist__status\.is-loading \{[\s\S]*?animation: todo-status-spin/);
+  assert.match(styles, /\.agent-transcript__todos \{/);
+});
+
+test("latestTodoList follows the last valid TodoWrite result, even all completed", () => {
+  const first = { content: "A", status: "in_progress", priority: "high" };
+  const done = { content: "A", status: "completed", priority: "high" };
+  assert.deepEqual(
+    latestTodoList([
+      { payload: { toolResponse: { todos: [first] } } },
+      { payload: { toolResultPreview: JSON.stringify({ todos: [done] }) } },
+      { payload: { eventName: "UserPromptSubmit" } },
+    ]),
+    [{ content: "A", status: "completed", priority: "high" }],
+  );
+  assert.equal(latestTodoList([{ payload: {} }]), null);
 });
 
 
