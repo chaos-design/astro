@@ -1542,10 +1542,12 @@ test("the agent view marks subagent steps from one shared attribution", () => {
 });
 
 /**
- * Returning to the transcript tail is a gesture that re-arms the rail's Live
- * toggle; scroll pinning itself stays a live DOM read, never a cached flag.
+ * Reaching the tail of one message is a scroll gesture inside that message:
+ * it may re-arm selection for the same still-executing message, but must never
+ * switch to another message (or session). Scroll pinning itself stays a live
+ * DOM read, never a cached flag.
  */
-test("a return to the tail re-arms the rail Live toggle", () => {
+test("a return to the tail never leaves the displayed message", () => {
   assert.match(agentTranscript, /onReturnToBottom\?: \(\) => void/);
   assert.match(
     agentTranscript,
@@ -1555,12 +1557,17 @@ test("a return to the tail re-arms the rail Live toggle", () => {
   assert.match(agentTranscript, /tailReturnRef\.current = absoluteBottom/);
   assert.match(surface, /onReturnToBottom\?: \(\) => void/);
   assert.match(surface, /onReturnToBottom=\{onReturnToBottom\}/);
-  assert.match(surface, /onReturnToBottom\?: \(\) => void/);
   assert.match(app, /onReturnToBottom=\{handlePayloadReturnToBottom\}/);
   assert.match(
     app,
-    /if \(payloadFollowAvailable && !payloadFollowing\) \{\s*\n\s*handlePayloadFollowingChange\(true\)/,
+    /const handlePayloadReturnToBottom = useCallback\(\(\) => \{[\s\S]*?activePromptRun\.key !== activePromptRunKey[\s\S]*?isLiveRunStatus\(activeDisplayState\?\.status\)/,
   );
+  const handler = app.match(
+    /const handlePayloadReturnToBottom = useCallback\(\(\) => \{([\s\S]*?)\n  \}, \[/,
+  )?.[1] ?? "";
+  assert.doesNotMatch(handler, /handlePayloadFollowingChange/);
+  assert.doesNotMatch(handler, /setActivePromptRunKey/);
+  assert.doesNotMatch(handler, /selectSession/);
 });
 
 /**

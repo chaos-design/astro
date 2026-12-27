@@ -8022,15 +8022,32 @@ export default function App() {
     ],
   );
 
-  // Scrolling back to the tail is a fresh gesture, distinct from the explicit
-  // pick that disarmed the toggle. Re-arm only when the session can still be
-  // followed and the toggle is currently off, so a reader who deliberately
-  // armed/disarmed it keeps their choice.
+  // Scrolling to the tail of one message is a gesture *inside that message*.
+  // The old cross-message re-arm called handlePayloadFollowingChange(true),
+  // which hops onto the newest running message (or even another session) the
+  // moment a reader reaches the bottom of a finished one. Follow is now scoped
+  // to the message on screen: never change activePromptRunKey or activeSession
+  // from a scroll, and only re-arm selection when this very message is still
+  // executing. Switching messages stays an explicit user action.
   const handlePayloadReturnToBottom = useCallback(() => {
-    if (payloadFollowAvailable && !payloadFollowing) {
-      handlePayloadFollowingChange(true);
+    if (!payloadFollowAvailable || payloadFollowing) {
+      return;
     }
-  }, [payloadFollowAvailable, payloadFollowing, handlePayloadFollowingChange]);
+    if (!activePromptRun || activePromptRun.key !== activePromptRunKey) {
+      return;
+    }
+    if (!isLiveRunStatus(activeDisplayState?.status)) {
+      return;
+    }
+    setSelectedAtomId(undefined);
+    setSelectedEventId(activePromptRun.events.at(-1)?.id || "");
+  }, [
+    activeDisplayState?.status,
+    activePromptRun,
+    activePromptRunKey,
+    payloadFollowAvailable,
+    payloadFollowing,
+  ]);
 
   const handleReplaySeek = useCallback((index: number) => {
     // Seeking truncates the displayed event prefix and rebuilds the flow;
