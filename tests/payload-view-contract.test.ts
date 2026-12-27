@@ -1826,4 +1826,23 @@ test("a tool result shows its stderr in red and its description under the card h
   );
   assert.match(styles, /\.agent-step__terminal-stderr \{[\s\S]*?color: var\(--red\);/);
   assert.match(styles, /\.agent-step__result-description \{/);
+  // A non-null tool-result description also fills the `description` row of
+  // the related-fields inventory, through the one extractor.
+  assert.match(agentTranscript, /function StepRelated[\s\S]*?resultDescriptionOf\(payload\)/);
+  // Offscreen step cards skip layout/paint so a 20k-event chain scrolls fast.
+  assert.match(
+    styles,
+    /\.agent-step \{[\s\S]*?content-visibility: auto[\s\S]*?contain-intrinsic-size: auto 180px/,
+  );
+});
+
+test("LOAD EARLIER is hidden until the first run-history snapshot lands", () => {
+  const app = readFileSync(
+    new URL("../src/app.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    app,
+    /canLoadMore && !liveFiltering && !initialLoading && sessions\.length > 0/,
+  );
 });

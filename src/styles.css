@@ -13071,9 +13071,12 @@ pre,
   --log-tone: var(--violet);
   /* Long runs stack hundreds of cards; `contain` keeps each card's layout and
      style work inside itself so scrolling a chain does not re-lay-out its
-     siblings. Paint containment is deliberately absent — the step's status
-     card opens outside the card's bounds. */
+     siblings. `content-visibility` additionally skips layout/paint entirely
+     for offscreen cards and remembers each card's real height once rendered,
+     so a 20k-event chain scrolls without paying for every step card. */
   contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
   flex: 0 0 auto;
   border: 1px solid var(--line);
   border-left: 3px solid var(--log-tone);
@@ -14667,6 +14670,12 @@ pre,
 }
 
 /* Event notes in both rule tables. */
+.mapping-cell-event__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .mapping-cell-event strong {
   display: block;
   font-weight: 600;

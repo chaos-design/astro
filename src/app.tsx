@@ -2836,7 +2836,7 @@ const RunHistory = memo(function RunHistory({
         {/* Loading earlier messages only makes sense against the windowed
             list: the armed Live filter already reads the agent's whole history,
             so a wider window could not add a row. */}
-        {canLoadMore && !liveFiltering ? (
+        {canLoadMore && !liveFiltering && !initialLoading && sessions.length > 0 ? (
           <>
             <div
               aria-hidden="true"

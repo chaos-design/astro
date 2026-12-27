@@ -159,6 +159,17 @@ function RuleTypeTags({ rule }: { rule: MappingRule }) {
   );
 }
 
+/** The TRACE-style chip beside an event name in both rule tables, using the
+ *  same atom type label as the LOG / trajectory badge. */
+function EventAtomTag({ atomId }: { atomId: string }) {
+  const tag = atomTypeTag(atomId);
+  return tag ? (
+    <span className="mapping-step__type" title="与 LOG / 轨迹徽标同源的原子类型标签">
+      {tag}
+    </span>
+  ) : null;
+}
+
 const layerLabel: Record<string, string> = {
   builtin: "内置",
   local: "本地文件",
@@ -723,7 +734,10 @@ const MappingRulesView = memo(function MappingRulesView({
                       onClick={() => inspectRow(row.eventName)}
                     >
                       <td className="mapping-cell-event">
-                        <strong>{row.eventName}</strong>
+                        <div className="mapping-cell-event__head">
+                          <strong>{row.eventName}</strong>
+                          <EventAtomTag atomId={row.effectiveAtom} />
+                        </div>
                         <small>{row.note}</small>
                       </td>
                       <td className="mapping-cell-muted">{row.builtinAtom}</td>
@@ -772,7 +786,10 @@ const MappingRulesView = memo(function MappingRulesView({
                         }}
                       >
                         <td className="mapping-cell-event">
-                          <strong>{row.eventName}</strong>
+                          <div className="mapping-cell-event__head">
+                            <strong>{row.eventName}</strong>
+                            <EventAtomTag atomId={row.builtinAtom} />
+                          </div>
                           <small>{row.note}</small>
                         </td>
                         <td className="mapping-cell-atom">{row.builtinAtom}</td>

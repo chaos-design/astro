@@ -323,6 +323,9 @@ test("built-in events expose their node config; rule form uses 1-2-3 progression
   assert.match(view, /<MappingNodePreview atomId=\{atom\} compact showEvent=\{false\} \/>/);
   assert.match(preview, /getAtomPlatformConfig\(\)[\s\S]*config\.atoms\.find/);
   assert.match(preview, /atom\.input[\s\S]*atom\.output/);
+  // Both rule tables put the TRACE-style atom type chip beside the event name.
+  assert.match(view, /function EventAtomTag/);
+  assert.equal((view.match(/<EventAtomTag atomId=\{row\.(effectiveAtom|builtinAtom)\} \/>/g) || []).length, 2);
 });
 
 test("the view renders the view model instead of scattered raw payload fields", () => {

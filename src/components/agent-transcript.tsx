@@ -224,19 +224,24 @@ function resultDescriptionOf(payload: unknown): string | null {
     return null;
   }
   const record = payload as Record<string, unknown>;
-  for (const key of SHELL_OUTPUT_CONTAINERS) {
+  for (const key of [
+    ...SHELL_OUTPUT_CONTAINERS,
+    "tool_result",
+    "toolResult",
+  ]) {
     if (!(key in record)) {
       continue;
     }
     const node = record[key];
     if (node !== null && typeof node === "object" && !Array.isArray(node)) {
-      const text = String((node as Record<string, unknown>).description ?? "").trim();
+      const value = (node as Record<string, unknown>).description;
+      const text = typeof value === "string" ? value.trim() : "";
       if (text) {
         return text;
       }
     }
   }
-  const top = String(record.description ?? "").trim();
+  const top = typeof record.description === "string" ? record.description.trim() : "";
   return top || null;
 }
 
@@ -2604,10 +2609,43 @@ function StepRelated({
   payload: unknown;
   resetToken: string;
 }) {
-  const fields = useMemo(
-    () => orderRelated(collectPayloadFields(payload)),
-    [payload],
-  );
+  const fields = useMemo(() => {
+    const collected = orderRelated(collectPayloadFields(payload));
+    // A tool result may carry its own non-null `description` (e.g. a
+    // subagent's title). Show it in the `description` row of the related
+    // fields inventory — the same content the card head reads, extracted once
+    // by `resultDescriptionOf`. Never overwrite a captured description with
+    // `null` or an empty string.
+    const description = resultDescriptionOf(payload);
+    if (!description) {
+      return collected;
+    }
+    const existing = collected.findIndex(
+      (field) => field.label === "description" && field.level === undefined,
+    );
+    if (existing < 0) {
+      return orderRelated([
+        ...collected,
+        {
+          annotation: true,
+          key: "description",
+          label: "description",
+          value: description,
+        },
+      ]);
+    }
+    if (collected[existing].value === description) {
+      return collected;
+    }
+    const next = [...collected];
+    next[existing] = {
+      ...next[existing],
+      annotation: true,
+      items: undefined,
+      value: description,
+    };
+    return orderRelated(next);
+  }, [payload]);
   if (!fields.length) {
     return null;
   }
