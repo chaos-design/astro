@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { memo, useState } from "react";
 
 import { ZoomableImage } from "@/components/image-zoom";
-import { parseTodoList, type TodoItem } from "@/lib/todo-list";
+import type { TodoItem } from "@/lib/todo-list";
 import { cn } from "@/lib/utils";
 import {
   isFoldableRelatedValue,
@@ -116,17 +116,21 @@ export function TodoChecklist({ items }: { items: readonly TodoItem[] }) {
               )}
             />
             <span className="todo-checklist__content">{item.content}</span>
-            {PriorityIcon ? (
-              <span
-                className="todo-checklist__priority"
-                title={TODO_PRIORITY_LABEL[item.priority]}
-              >
-                <PriorityIcon aria-hidden="true" />
-                {TODO_PRIORITY_LABEL[item.priority]}
+            <span className="todo-checklist__badges">
+              {PriorityIcon ? (
+                <span
+                  className="todo-checklist__priority"
+                  title={TODO_PRIORITY_LABEL[item.priority]}
+                >
+                  <PriorityIcon aria-hidden="true" />
+                  {TODO_PRIORITY_LABEL[item.priority]}
+                </span>
+              ) : (
+                <span className="todo-checklist__priority is-empty" aria-hidden="true" />
+              )}
+              <span className="todo-checklist__state">
+                {TODO_STATUS_LABEL[item.status]}
               </span>
-            ) : null}
-            <span className="todo-checklist__state">
-              {TODO_STATUS_LABEL[item.status]}
             </span>
           </li>
         );
@@ -144,10 +148,9 @@ export function TodoChecklist({ items }: { items: readonly TodoItem[] }) {
  * that happens to share the same key.
  */
 export function RelatedValue({ value }: { value: string }) {
-  const todos = parseTodoList(value);
-  if (todos) {
-    return <TodoChecklist items={todos} />;
-  }
+  // Related fields are data: a captured `todos` JSON string stays a raw,
+  // foldable field here. The checklist is the step's own default display,
+  // not a second rendering inside the field inventory.
   const foldable = isFoldableRelatedValue(value);
   const [expanded, setExpanded] = useState(false);
   // A base64 image is resource content, not text: show the image itself and

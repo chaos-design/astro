@@ -44,8 +44,10 @@ test("rejects plain strings and unstructured records", () => {
   assert.equal(parseTodoList([]), null);
 });
 
-test("related-data renderer uses status and priority as separate channels", () => {
-  assert.match(relatedFields, /parseTodoList\(value\)/);
+test("TodoChecklist uses status and priority as separate channels while related fields stay raw data", () => {
+  // Related fields are the raw captured data; only the checklist renderer
+  // turns a todos value into status/priority rows.
+  assert.doesNotMatch(relatedFields, /parseTodoList\(value\)/);
   assert.match(relatedFields, /`is-\$\{item\.status\}`/);
   assert.match(relatedFields, /`is-\$\{item\.priority\}`/);
   assert.match(relatedFields, /todo-checklist__status/);
@@ -65,7 +67,27 @@ test("related-data renderer uses status and priority as separate channels", () =
   assert.ok(completedCss);
   assert.doesNotMatch(completedCss[0], /text-decoration/);
   assert.match(styles, /\.todo-checklist__item\.is-in_progress \.todo-checklist__status\.is-loading \{[\s\S]*?animation: todo-status-spin/);
-  assert.match(styles, /\.agent-transcript__todos \{/);
+  assert.match(styles, /\.todo-checklist__badges \{/);
+  assert.match(styles, /\.agent-transcript__todos-popover \{/);
+  assert.match(styles, /\.agent-step__todo-checklist \{/);
+});
+
+test("todos float as a pill + popover, close on outside pointer only, and hide when all done", () => {
+  const transcript = readFileSync(
+    new URL("../src/components/agent-transcript.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(transcript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-pill/);
+  assert.match(transcript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-popover/);
+  assert.match(transcript, /document\.addEventListener\("pointerdown", onPointerDown\)/);
+  assert.doesNotMatch(transcript, /document\.addEventListener\("scroll"/);
+  assert.match(transcript, /if \(!items\?\.length \|\| allDone\)/);
+  assert.match(transcript, /extractTodoList\(step\.payload\)/);
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(styles, /\.agent-transcript__todos-popover \{[\s\S]*?max-width:[\s\S]*?max-height:[\s\S]*?overflow-x: hidden;\s*overflow-y: auto/);
 });
 
 test("latestTodoList follows the last valid TodoWrite result, even all completed", () => {

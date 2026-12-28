@@ -448,8 +448,13 @@ export function isUserQuestionWaitingRun(
  * them. This is deliberately much longer than the STALE display threshold (a
  * long build or test run is silent for minutes) and much shorter than the 24h
  * display timeout.
+ *
+ * Hosts wake stalled subagents after "no progress for 15 min"; with a 10 min
+ * window such a run was already displayed as `terminated` and dropped out of
+ * the executing message list before the wake-up landed, so the window must
+ * cover that 15 min silence with margin.
  */
-export const RUN_HISTORY_LIVE_WINDOW_MS = 10 * 60_000;
+export const RUN_HISTORY_LIVE_WINDOW_MS = 20 * 60_000;
 
 /**
  * A run blocked on the user keeps its place far longer than a running one: an

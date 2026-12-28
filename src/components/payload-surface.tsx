@@ -240,8 +240,6 @@ export type PreparedPreview = {
   related: ReturnType<typeof orderRelated>;
   question: ReturnType<typeof parseUserQuestionContent>;
   showQuestion: boolean;
-  /** A list-shaped payload reads as its structured field inventory, not a JSON dump. */
-  useRelatedAsContent: boolean;
 };
 
 /**
@@ -293,12 +291,11 @@ export function preparePreview(
     source,
     contentHtml: rendered.html,
     hasContent: rendered.valid,
-    // Every captured field, not just metadata: the related-data pane is a
+    // Every captured field, not just metadata: the related-fields pane is a
     // complete inventory of the payload (content keys, empty values, nested
     // paths included). The content pane still renders the real content above.
     related: orderRelated(collectPayloadFields(payload)),
     question,
-    useRelatedAsContent: hasListPayload(payload),
     showQuestion: Boolean(
       question &&
         (question.prompts.length ||
@@ -1242,12 +1239,7 @@ export function PayloadSurface({
               todos={document.todos}
             />
           ) : viewMode === "preview" ? (
-            <div
-              className={cn(
-                "payload-surface__preview-grid",
-                preview.useRelatedAsContent && "is-single",
-              )}
-            >
+            <div className="payload-surface__preview-grid">
               {preview.showQuestion ? (
                 <section className="payload-surface__pane payload-surface__pane--content">
                   <h4 className="payload-surface__pane-title">原子内容</h4>
@@ -1308,17 +1300,7 @@ export function PayloadSurface({
                       onScroll={handleContentScroll}
                       ref={contentBodyRef}
                     >
-                      {preview.useRelatedAsContent ? (
-                        // Checklist-shaped payloads read as their structured
-                        // field inventory, in the content pane itself — no
-                        // raw markdown dump duplicated beside a related pane.
-                        <div className="payload-surface__related-inline">
-                          <RelatedFields
-                            fields={preview.related}
-                            resetToken={selectedEventId}
-                          />
-                        </div>
-                      ) : preview.hasContent ? (
+                      {preview.hasContent ? (
                         <div
                           className="markdown-preview"
                           dangerouslySetInnerHTML={previewHtml}
@@ -1332,20 +1314,18 @@ export function PayloadSurface({
                   </div>
                 </section>
               )}
-              {preview.useRelatedAsContent ? null : (
-                <section className="payload-surface__pane payload-surface__pane--related">
-                  <div className="payload-surface__pane-head">
-                    <h4 className="payload-surface__pane-title">相关数据</h4>
-                  </div>
-                  <div
-                    className="payload-surface__body payload-surface__related-body"
-                    onScroll={handleRelatedScroll}
-                    ref={relatedBodyRef}
-                  >
-                    <RelatedFields fields={preview.related} resetToken={selectedEventId} />
-                  </div>
-                </section>
-              )}
+              <section className="payload-surface__pane payload-surface__pane--related">
+                <div className="payload-surface__pane-head">
+                  <h4 className="payload-surface__pane-title">相关字段</h4>
+                </div>
+                <div
+                  className="payload-surface__body payload-surface__related-body"
+                  onScroll={handleRelatedScroll}
+                  ref={relatedBodyRef}
+                >
+                  <RelatedFields fields={preview.related} resetToken={selectedEventId} />
+                </div>
+              </section>
             </div>
           ) : (
             <div className="payload-surface__body payload-surface__body--code">

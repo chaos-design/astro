@@ -11,6 +11,7 @@ import {
   getRunHistoryDuration,
   getRunHistoryTerminalInfo,
   getRunStatusTone,
+  isFreshLiveRun,
   isLiveRunStatus,
   isSparseRunHistoryList,
   isUserQuestionWaitingRun,
@@ -256,6 +257,34 @@ test("a run silent past the live window no longer displays as executing", () => 
   assert.deepEqual(
     getRunDisplayState(run, lastEventAt + RUN_HISTORY_LIVE_WINDOW_MS + 1, Infinity),
     { duration: 5_000, status: "terminated" },
+  );
+});
+
+test("a 15-minute no-progress wait stays executing until the wake-up lands", () => {
+  const start = 1_000;
+  const lastEventAt = start + 5_000;
+  const run = {
+    duration: 5_000,
+    start,
+    end: lastEventAt,
+    status: "active",
+  } as const;
+  const fifteenMinutes = 15 * 60_000;
+  assert.ok(RUN_HISTORY_LIVE_WINDOW_MS > fifteenMinutes);
+  assert.equal(
+    getRunDisplayState(run, lastEventAt + fifteenMinutes, Infinity).status,
+    "active",
+  );
+  // A wake-up event refreshes `end`, so the executing message stays findable
+  // in the message list and the live index agrees with the row.
+  const awakened = { ...run, end: lastEventAt + fifteenMinutes };
+  assert.equal(
+    getRunDisplayState(awakened, awakened.end + 1_000, Infinity).status,
+    "active",
+  );
+  assert.equal(
+    isFreshLiveRun("active", awakened.end, awakened.end + 1_000),
+    true,
   );
 });
 

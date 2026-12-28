@@ -823,7 +823,7 @@ test("the canvas toolbar names the view once, in one table", () => {
 });
 
 /**
- * The two preview panes keep their titles pinned: 「原子内容」 / 「相关数据」
+ * The two preview panes keep their titles pinned: 「原子内容」 / 「相关字段」
  * stay put while their bodies scroll under them. The related pane has no
  * section-wide fold — each value folds on its own instead.
  */
@@ -838,11 +838,11 @@ test("the pane titles stay pinned while their bodies scroll", () => {
   );
   assert.match(
     surface,
-    /payload-surface__pane-head">\s*\n\s*<h4 className="payload-surface__pane-title">相关数据<\/h4>/,
+    /payload-surface__pane-head">\s*\n\s*<h4 className="payload-surface__pane-title">相关字段<\/h4>/,
   );
   assert.match(
     surface,
-    /payload-surface__pane-title">相关数据<\/h4>[\s\S]*?<div\s*\n?\s*className="payload-surface__body payload-surface__related-body"/,
+    /payload-surface__pane-title">相关字段<\/h4>[\s\S]*?<div\s*\n?\s*className="payload-surface__body payload-surface__related-body"/,
   );
 });
 
@@ -1425,7 +1425,7 @@ test("the progress strip keeps edge buttons, hides when idle, and grows smoothly
   // The tip opens below the strip: above it sit the header's stat chips and
   // the canvas toolbar, whose opaque rows clipped the tip's title line.
   assert.match(stylesForOverlay, /\.agent-transcript__progress-tip \{[\s\S]*?top: calc\(100% \+ 6px\)/);
-  assert.doesNotMatch(stylesForOverlay, /\.agent-transcript__progress-tip \{[\s\S]*?bottom: calc\(100%/);
+  assert.doesNotMatch(stylesForOverlay, /\.agent-transcript__progress-tip \{[^}]*bottom: calc\(100%/);
   // A one-line field value must not inherit the markdown paragraph's bottom
   // margin as a blank band under a scalar like `Bash`.
   assert.match(stylesForOverlay, /\.payload-item__field dd \.markdown-preview > :last-child \{[\s\S]*?margin-bottom: 0/);
@@ -1847,26 +1847,28 @@ test("a tool result shows its stderr in red and its description under the card h
   );
 });
 
-test("checklist-shaped payloads show the related-field inventory as the real content", () => {
+test("checklist-shaped payloads show the checklist by default and keep raw related fields", () => {
   const styles = readFileSync(
     new URL("../src/styles.css", import.meta.url),
     "utf8",
   );
-  // AGENT RECORD: replace the violet item-block dump with inline related
-  // fields, and drop the duplicate 相关字段 disclosure for that step.
+  // AGENT RECORD: list-shaped results show the structured field inventory in
+  // place of the violet item-block dump, with the 相关字段 disclosure gated.
   assert.doesNotMatch(agentTranscript, /<PayloadItemBlocks/);
   assert.match(agentTranscript, /<StepRelated payload=\{step\.payload\} resetToken=\{step\.id\} inline \/>/);
   assert.match(agentTranscript, /\{arrayItems \? null : \(\s*<StepRelated payload=\{step\.payload\} resetToken=\{step\.id\} \/>/);
   assert.match(agentTranscript, /function StepRelated[\s\S]*?inline\?: boolean/);
   assert.match(agentTranscript, /if \(inline\) \{[\s\S]*?agent-step__related-inline/);
-  // Preview: the same field inventory takes the 原子内容 pane and hides the
-  // duplicate 相关数据 pane when the payload is list-shaped.
-  assert.match(surface, /useRelatedAsContent: hasListPayload\(payload\)/);
-  assert.match(surface, /preview\.useRelatedAsContent \? \([\s\S]*?<RelatedFields[\s\S]*?preview\.related/);
-  assert.match(surface, /\{preview\.useRelatedAsContent \? null : \(\s*<section className="payload-surface__pane payload-surface__pane--related">/);
-  assert.match(styles, /\.payload-surface__preview-grid\.is-single \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/);
+  // A TodoWrite step opens with the checklist and keeps complete raw data in
+  // the 相关字段 disclosure below.
+  assert.match(agentTranscript, /<div className="agent-step__todo-checklist">\s*<TodoChecklist items=\{todoItems\} \/>/);
+  assert.match(agentTranscript, /<summary>相关字段 · \{fields\.length\}<\/summary>/);
+  // Preview always keeps both panes; the related pane is named 相关字段.
+  assert.doesNotMatch(surface, /useRelatedAsContent/);
+  assert.match(surface, /<div className="payload-surface__preview-grid">/);
+  assert.match(surface, /<h4 className="payload-surface__pane-title">相关字段<\/h4>/);
   assert.match(styles, /\.agent-step__related-inline \{[\s\S]*?var\(--violet\)/);
-  assert.match(styles, /\.payload-surface__related-inline \{[\s\S]*?var\(--violet\)/);
+  assert.match(styles, /\.agent-step__todo-checklist \{[\s\S]*?var\(--violet\)/);
 });
 
 test("AGENT RECORD appends the current todos after execution and restores selection on reload", () => {
@@ -1881,6 +1883,7 @@ test("AGENT RECORD appends the current todos after execution and restores select
   assert.match(doc, /todos: latestTodoList\(input\.events\)/);
   assert.match(surface, /todos=\{document\.todos\}/);
   assert.match(agentTranscript, /<AgentTodoPanel items=\{todos\} \/>/);
+  assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-pill/);
   assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoChecklist items=\{items\} \/>/);
   // A reload follows the newest event when Live was armed, and the exact URL
   // event when a specific event was pinned.

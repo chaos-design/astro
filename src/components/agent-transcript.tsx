@@ -9,6 +9,7 @@ import {
   HelpCircle,
   Layers,
   Lightbulb,
+  ListTodo,
   LoaderCircle,
   MessageSquare,
   Repeat,
@@ -33,7 +34,7 @@ import { AnswerRows } from "@/components/answer-rows";
 import { PairLinkMarker } from "@/components/pair-link-marker";
 import { QuestionContent, QuestionPreview, type QuestionAnswerBinding } from "@/components/question-content";
 import { RelatedFields, TodoChecklist } from "@/components/related-fields";
-import type { TodoItem } from "@/lib/todo-list";
+import { extractTodoList, type TodoItem } from "@/lib/todo-list";
 import {
   AGENT_SCROLL_HIDDEN_STEP_THRESHOLD,
   followAfterAppend,
@@ -2159,18 +2160,25 @@ function AgentTranscriptView({
           ) : (
             <p className="payload-surface__empty">这次运行还没有可呈现的事件。</p>
           )}
+        </div>
+        <div
+          className={cn(
+            "agent-transcript__status-bar",
+            showJump && "is-raised",
+          )}
+        >
+          {live && !showJump ? (
+            <div
+              aria-live="polite"
+              className="agent-transcript__pending"
+              role="status"
+            >
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
+              <span>正在等待新消息…</span>
+            </div>
+          ) : null}
           <AgentTodoPanel items={todos} />
         </div>
-        {live && !showJump ? (
-          <div
-            aria-live="polite"
-            className="agent-transcript__pending"
-            role="status"
-          >
-            <LoaderCircle aria-hidden="true" className="animate-spin" />
-            <span>正在等待新消息…</span>
-          </div>
-        ) : null}
         {showJump ? (
           <button
             className={cn("agent-transcript__jump", !live && "is-settled")}
@@ -2237,25 +2245,72 @@ function StopSummaryBlock({
 }
 
 /**
- * The run's current todo checklist, appended after the execution steps so the
- * reader sees where the task stands without opening a related-data disclosure.
- * It stays visible even when every item is completed (:TODO).
+ * The run's current todo checklist as a compact pill beside the live "waiting"
+ * pill, with a floating panel holding the full checklist. Clicking outside
+ * closes it; scrolling the page never does. Once every item is completed the
+ * pill disappears — the finished checklist stays on the TodoWrite step itself.
  */
 function AgentTodoPanel({ items }: { items: readonly TodoItem[] | null }) {
-  if (!items || !items.length) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const completed = items?.filter((item) => item.status === "completed").length ?? 0;
+  const allDone = Boolean(items?.length) && completed === items!.length;
+
+  useEffect(() => {
+    if (allDone) {
+      setOpen(false);
+    }
+  }, [allDone]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!anchorRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  if (!items?.length || allDone) {
     return null;
   }
-  const completed = items.filter((item) => item.status === "completed").length;
   return (
-    <section className="agent-transcript__todos" aria-label="当前任务清单">
-      <div className="agent-transcript__todos-head">
-        <span className="agent-transcript__todos-title">TODOS</span>
-        <span className="agent-transcript__todos-count">
-          {completed}/{items.length} 已完成
-        </span>
-      </div>
-      <TodoChecklist items={items} />
-    </section>
+    <div className="agent-transcript__todos-anchor" ref={anchorRef}>
+      <button
+        aria-expanded={open}
+        className="agent-transcript__todos-pill"
+        onClick={() => setOpen((current) => !current)}
+        title="查看当前待办清单"
+        type="button"
+      >
+        <ListTodo aria-hidden="true" />
+        <span>处理中 {completed}/{items.length}</span>
+      </button>
+      {open ? (
+        <section className="agent-transcript__todos-popover" aria-label="当前任务清单">
+          <div className="agent-transcript__todos-head">
+            <span className="agent-transcript__todos-title">TODOS</span>
+            <span className="agent-transcript__todos-count">
+              {completed}/{items.length} 已完成
+            </span>
+          </div>
+          <TodoChecklist items={items} />
+        </section>
+      ) : null}
+    </div>
   );
 }
 
@@ -2526,6 +2581,12 @@ function ToolResultBody({
     () => resultDescriptionOf(step.payload),
     [step.payload],
   );
+  // A TodoWrite result's default display is the checklist itself; the raw
+  // `todos` / `oldTodos` strings stay intact in the 相关字段 disclosure below.
+  const todoItems = useMemo(
+    () => extractTodoList(step.payload),
+    [step.payload],
+  );
   const listPayload = hasListPayload(step.payload);
   // A top-level array payload renders as item blocks — one bordered record
   // per entry, code fenced inside — not as a markdown wall. The blocks read
@@ -2564,6 +2625,16 @@ function ToolResultBody({
       step.payload,
     ],
   );
+  if (todoItems) {
+    return (
+      <>
+        <div className="agent-step__todo-checklist">
+          <TodoChecklist items={todoItems} />
+        </div>
+        <StepRelated payload={step.payload} resetToken={step.id} />
+      </>
+    );
+  }
   // The one structured extractor drives the call block: a captured shell
   // command is a terminal line, every other tool is a list of named inputs —
   // never a flattened `field=value` string.
@@ -2641,6 +2712,20 @@ function GenericBody({ apiBase, step }: { apiBase: string; step: GenericStep }) 
     () => resultDescriptionOf(step.payload),
     [step.payload],
   );
+  const todoItems = useMemo(
+    () => extractTodoList(step.payload),
+    [step.payload],
+  );
+  if (todoItems) {
+    return (
+      <>
+        <div className="agent-step__todo-checklist">
+          <TodoChecklist items={todoItems} />
+        </div>
+        <StepRelated payload={step.payload} resetToken={step.id} />
+      </>
+    );
+  }
   return (
     <>
       {inputs ? (

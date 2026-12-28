@@ -7458,28 +7458,8 @@ pre,
   grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
 }
 
-/* A checklist payload shows its structured field inventory in the content
-   pane alone; the duplicate related pane is hidden and the content takes the
-   full width. */
-.payload-surface__preview-grid.is-single {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.payload-surface__preview-grid.is-single .payload-surface__pane--content {
-  border-right: 0;
-}
-
-.payload-surface__related-inline {
-  margin: 10px 12px 12px;
-  padding: 6px;
-  border: 1px solid color-mix(in srgb, var(--violet) 24%, var(--line));
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--violet) 7%, var(--panel));
-  overflow: hidden;
-}
-
 /* The pane's title stays pinned while its body scrolls: the section header
-   (「原子内容」 / 「相关数据」) must not drift away with the content. */
+   (「原子内容」 / 「相关字段」) must not drift away with the content. */
 .payload-surface__pane {
   display: flex;
   min-height: 0;
@@ -13057,14 +13037,30 @@ pre,
   color: var(--muted);
 }
 
-/* The live "waiting for new messages" read is pinned to the surface like the
-   jump pill, not dropped into the scroll flow: a clipped bottom row (a tall
-   last step) would otherwise slice the pill in half at the panel edge. */
-.agent-transcript__pending {
+/* The live "waiting for new messages" pill and the todos pill share one
+   centered bar pinned to the surface, never dropped into the scroll flow.
+   The todos pill sits to the right of the waiting pill. */
+.agent-transcript__status-bar {
   position: absolute;
   bottom: 16px;
   left: 50%;
-  z-index: 2;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.agent-transcript__status-bar.is-raised {
+  bottom: 54px;
+}
+
+.agent-transcript__status-bar > * {
+  pointer-events: auto;
+}
+
+.agent-transcript__pending {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -13077,7 +13073,6 @@ pre,
   font-family: var(--font-mono, monospace);
   font-size: 0.6875rem;
   letter-spacing: 0.03em;
-  transform: translateX(-50%);
   backdrop-filter: blur(6px);
 }
 
@@ -15674,21 +15669,23 @@ pre,
 
 .todo-checklist__item {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto auto;
-  align-items: center;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: start;
   gap: 7px;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 5px 7px;
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--panel-raised);
   font-size: var(--text-caption);
   line-height: 1.35;
+  text-align: left;
 }
 
 .todo-checklist__status {
   width: 13px;
   height: 13px;
+  margin-top: 2px;
   flex: none;
 }
 
@@ -15711,33 +15708,105 @@ pre,
 
 .todo-checklist__content {
   min-width: 0;
+  text-align: left;
   overflow-wrap: anywhere;
+  word-break: break-word;
   color: var(--text);
+}
+
+/* Right-side status and priority badges sit in one non-shrinking column:
+   content wraps downward by width, so the list only ever scrolls vertically. */
+.todo-checklist__badges {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: none;
+  min-width: 0;
 }
 
 .todo-checklist__item.is-completed .todo-checklist__content {
   color: var(--muted-soft);
 }
 
-/* The Agent mode's trailing checklist: a framed summary after the execution
-   steps, using the same TodoChecklist renderer as related data. */
-.agent-transcript__todos {
-  margin-top: 12px;
-  padding: 9px 10px;
-  border: 1px solid color-mix(in srgb, var(--violet) 30%, var(--line));
-  border-left: 2px solid color-mix(in srgb, var(--violet) 70%, var(--line));
+/* The Agent mode's default TodoWrite display: the checklist itself, with
+   raw captured fields still available in the 相关字段 disclosure below. */
+.agent-step__todo-checklist {
+  margin: 10px 12px 12px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 24%, var(--line));
   border-radius: 7px;
   background: color-mix(in srgb, var(--violet) 6%, var(--panel));
+}
+
+/* The todos pill + floating checklist beside the live waiting pill. */
+.agent-transcript__todos-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.agent-transcript__todos-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border: 1px solid color-mix(in srgb, var(--violet) 45%, var(--line-bright));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 90%, var(--violet) 12%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+  color: var(--text-strong);
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.6875rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+}
+
+.agent-transcript__todos-pill svg {
+  width: 12px;
+  height: 12px;
+  color: var(--violet);
+}
+
+.agent-transcript__todos-pill:hover {
+  background: color-mix(in srgb, var(--panel) 82%, var(--violet) 22%);
+}
+
+.agent-transcript__todos-popover {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: max-content;
+  max-width: min(680px, calc(100vw - 40px));
+  max-height: min(420px, 55vh);
+  padding: 10px 11px;
+  border: 1px solid color-mix(in srgb, var(--violet) 36%, var(--line-bright));
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 45%);
+  overflow-x: hidden;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.agent-transcript__todos-popover .todo-checklist {
+  min-width: 420px;
+  max-width: 100%;
 }
 
 .agent-transcript__todos-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 7px;
   font-family: var(--font-mono, monospace);
   font-size: var(--text-overline);
   letter-spacing: 0.06em;
+  flex: none;
 }
 
 .agent-transcript__todos-title {
@@ -15767,6 +15836,15 @@ pre,
   font-size: var(--text-overline);
   letter-spacing: 0.02em;
   white-space: nowrap;
+}
+
+.todo-checklist__priority {
+  min-width: 62px;
+  justify-content: center;
+}
+
+.todo-checklist__priority.is-empty {
+  visibility: hidden;
 }
 
 .todo-checklist__priority svg {
@@ -15799,10 +15877,10 @@ pre,
 }
 
 @media (max-width: 640px) {
-  .todo-checklist__item {
-    grid-template-columns: 14px minmax(0, 1fr) auto;
-  }
-  .todo-checklist__state {
+  .todo-checklist__priority {
     display: none;
+  }
+  .agent-transcript__todos-popover .todo-checklist {
+    min-width: 0;
   }
 }

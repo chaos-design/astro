@@ -1,8 +1,8 @@
 /**
  * A captured `todos` value is often a JSON *string* (a tool result stored as
- * text), so the related-data pane sees one opaque row instead of a checklist.
- * This module owns the one parser that turns such text into display rows; the
- * renderer in `related-fields.tsx` only draws what it returns.
+ * text). This module owns the one strict parser that turns such text into
+ * display rows; the renderer in `related-fields.tsx` only draws what it
+ * returns, while related fields keep the raw captured data.
  *
  * Parsing is deliberately strict: a value is a todo list only when it is an
  * array of records carrying a recognizable status or priority. Plain string
@@ -128,7 +128,8 @@ const TODO_CONTAINERS = [
   "tool_input",
 ] as const;
 
-function todoListFromPayload(payload: unknown): TodoItem[] | null {
+/** Extract the checklist a TodoWrite result (or invocation) carries. */
+export function extractTodoList(payload: unknown): TodoItem[] | null {
   if (!payload || typeof payload !== "object") {
     return null;
   }
@@ -168,7 +169,7 @@ export function latestTodoList(
 ): TodoItem[] | null {
   let latest: TodoItem[] | null = null;
   for (const event of events) {
-    const list = todoListFromPayload(event.payload);
+    const list = extractTodoList(event.payload);
     if (list) {
       latest = list;
     }
