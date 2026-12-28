@@ -339,24 +339,8 @@ export type RelatedField = {
   key: string;
   label: string;
   value: string;
-  /**
-   * The items that made up a scalar-array value (`["a", "b"]`). Present only
-   * for such fields; the renderer lists them one per line instead of a single
-   * comma-joined string, so a list-shaped value reads as a list. `value`
-   * keeps the joined form for copy / non-list surfaces.
-   */
-  items?: readonly string[];
   /** `annotation` fields are shown first and carry a distinct tone. */
   annotation: boolean;
-  /**
-   * Nesting depth of the array element this row belongs to: `0` for members
-   * of a top-level array (`questions[0]`), `1` for members of one nested
-   * inside it (`questions[0].options[1]`). Undefined for rows outside any
-   * array element — the pane indents them by one step more than their header.
-   */
-  level?: number;
-  /** The row introduces one array element; its members render beneath it. */
-  groupHeader?: boolean;
 };
 
 /**
@@ -582,34 +566,50 @@ export function findFirstListPayload(
 }
 
 /**
- * A compact record array whose members carry a content label and an explicit
- * status / priority — the shape a `todos` tool writes. Keeping this test here
- * (beside the field collector) lets the related pane preserve the list as one
- * checklist field instead of flattening it into indexed scalar rows.
+ * One flat, readable line for an array element or nested record in the
+ * related-field inventory. Records render their scalar leaves as `key: value`
+ * pairs; no status glyph, button or checklist — related fields are raw data,
+ * displayed with the same one-row-per-field layout as `toolCallId`.
  */
-function isTodoArray(value: unknown[]): boolean {
-  if (!value.length) {
-    return false;
+export function formatRelatedValue(item: unknown): string {
+  if (item === null) {
+    return "null";
   }
-  return value.every(
-    (item) =>
-      item !== null &&
-      typeof item === "object" &&
-      !Array.isArray(item) &&
-      typeof (item as Record<string, unknown>).content === "string" &&
-      ("status" in item || "priority" in item),
-  );
+  if (item === undefined) {
+    return "undefined";
+  }
+  if (typeof item === "string") {
+    return item.trim() || '""';
+  }
+  if (typeof item === "number" || typeof item === "boolean") {
+    return String(item);
+  }
+  if (Array.isArray(item)) {
+    return item.map(formatRelatedValue).join(" · ") || "[]";
+  }
+  if (typeof item === "object") {
+    const pairs = Object.entries(item as Record<string, unknown>)
+      .filter(([, value]) => value !== null && value !== undefined)
+      .map(([key, value]) => {
+        const text =
+          value !== null && typeof value === "object"
+            ? JSON.stringify(value)
+            : String(value);
+        return `${key}: ${text}`;
+      });
+    return pairs.join(" · ") || "{}";
+  }
+  return String(item);
 }
 
 /**
  * Every scalar leaf of a captured payload, with a dotted path so a nested
  * `tool_response.tool_use_id` stays distinguishable from a top-level one.
  *
- * Arrays of objects keep their shape: each element opens with a
- * `groupHeader` row named after its indexed path (`questions[0]`,
- * `questions[0].options[1]`) and its scalar members follow with that row's
- * `level`, so the pane can indent them beneath their element instead of
- * printing three identical bare keys (`label`, `label`, `label`).
+ * Arrays flatten to one key/value row per element (`todos[0]`, `todos[1]`, …),
+ * whether their elements are scalars or records — one plain row per element,
+ * never a checklist, group header or accordion. The same rule applies to
+ * `oldTodos` and `todos`, so two todo fields of the same event render alike.
  *
  * Unlike `splitPayloadPreview`'s curated `related` list (which keeps only
  * metadata and drops content fields and empty values), this is the complete
@@ -623,7 +623,6 @@ export function collectPayloadFields(
   prefix = "",
   depth = 0,
   seen = new WeakSet<object>(),
-  level?: number,
 ): RelatedField[] {
   if (depth > 8 || value === null || typeof value !== "object" || seen.has(value)) {
     return [];
@@ -637,36 +636,15 @@ export function collectPayloadFields(
         label: prefix || "[]",
         value: "[]",
         annotation: false,
-        ...(level === undefined ? {} : { level }),
       });
       return mergeRelated(fields);
     }
-    // An array of scalars reads as one joined value; an array of objects is
-    // walked by index so no nested field is lost.
-    const hasObjects = value.some(
-      (item) => item !== null && typeof item === "object",
-    );
-    if (!hasObjects) {
-      const items = value.map((item) => scalarFieldValue(item));
-      fields.push({
-        key: prefix,
-        label: prefix,
-        value: items.filter(Boolean).join(", "),
-        items,
-        annotation: false,
-        ...(level === undefined ? {} : { level }),
-      });
-      return mergeRelated(fields);
-    }
-    // A single record is its main content, not an indexed wrapper: a
-    // `[0]` header followed by `type` / `text` rows made a one-entry result
-    // read as scaffolding around one string. When the record is mostly one
-    // text field (a tool response shape), that value *is* the row; otherwise
-    // the record's own fields follow without the index header.
+    // A single record whose one main text field is the whole entry reads as
+    // that value directly (a tool response `{ type: "text", text }`), not as
+    // indexed scaffolding around one string.
     if (value.length === 1) {
       const only = value[0];
       if (only && typeof only === "object" && !Array.isArray(only)) {
-        const childLevel = level === undefined ? 0 : level + 1;
         const record = only as Record<string, unknown>;
         const mainKey = ["text", "message", "content", "summary"].find(
           (key) => typeof record[key] === "string" && (record[key] as string).trim(),
@@ -677,34 +655,23 @@ export function collectPayloadFields(
             label: prefix,
             value: record[mainKey] as string,
             annotation: false,
-            ...(level === undefined ? {} : { level }),
           });
           return mergeRelated(fields);
         }
-        return mergeRelated([
-          ...fields,
-          ...collectPayloadFields(only, prefix, depth + 1, seen, childLevel),
-        ]);
       }
     }
-    const childLevel = level === undefined ? 0 : level + 1;
     value.forEach((item, index) => {
       const childPrefix = `${prefix}[${index}]`;
-      // One header row per element gives the pane its array shape: the reader
-      // sees which index every bare `label` / `description` beneath belongs
-      // to instead of three identical keys. The header carries no value; the
-      // members follow in walk order, indented one step deeper.
+      const child =
+        item !== null && typeof item === "object"
+          ? formatRelatedValue(item)
+          : scalarFieldValue(item);
       fields.push({
         key: childPrefix,
-        label: childPrefix.slice(childPrefix.lastIndexOf(".") + 1),
-        value: "",
+        label: childPrefix,
+        value: child,
         annotation: false,
-        level: childLevel,
-        groupHeader: true,
       });
-      fields.push(
-        ...collectPayloadFields(item, childPrefix, depth + 1, seen, childLevel),
-      );
     });
     return mergeRelated(fields);
   }
@@ -717,26 +684,16 @@ export function collectPayloadFields(
       continue;
     }
     const path = prefix ? `${prefix}.${key}` : key;
-    if (Array.isArray(item) && isTodoArray(item)) {
-      // A todos list is one checklist, not a bag of indexed scalar rows. Keep
-      // it as a single JSON-valued field so RelatedValue can project it into
-      // the status / priority checklist instead of printing a raw dump.
-      fields.push({
-        key: path,
-        label: key,
-        value: JSON.stringify(item),
-        annotation: false,
-        ...(level === undefined ? {} : { level }),
-      });
+    if (Array.isArray(item)) {
+      fields.push(...collectPayloadFields(item, path, depth + 1, seen));
     } else if (item !== null && typeof item === "object") {
-      fields.push(...collectPayloadFields(item, path, depth + 1, seen, level));
+      fields.push(...collectPayloadFields(item, path, depth + 1, seen));
     } else {
       fields.push({
         key: path,
         label: key,
         value: scalarFieldValue(item),
         annotation: isAnnotation(key),
-        ...(level === undefined ? {} : { level }),
       });
     }
   }
@@ -786,7 +743,7 @@ function mergeRelated(fields: RelatedField[]): RelatedField[] {
   const byLabelValue = new Map<string, RelatedField>();
   const out: RelatedField[] = [];
   for (const field of byKey.values()) {
-    if (field.groupHeader || field.level !== undefined || !inEchoContainer(field.key)) {
+    if (!inEchoContainer(field.key) || /\[\d+\]/.test(field.key)) {
       out.push(field);
       continue;
     }
@@ -1202,19 +1159,11 @@ export function fallbackPayloadMarkdown(payload: unknown): string {
   return contentToMarkdown(json);
 }
 
-/**
- * Related fields sorted so annotations lead, then timestamps / paths / ids.
- * Only rows outside any array element float: hoisting a note that lives
- * inside `questions[0]` would tear it out of its element, so grouped rows
- * keep the walk order their header rows established.
- */
+/** Related fields sorted so annotations lead, then timestamps / paths / ids. */
 export function orderRelated(fields: readonly RelatedField[]): RelatedField[] {
   return [...fields].sort((a, b) => {
-    const aTop = a.annotation && a.level === undefined ? 0 : 1;
-    const bTop = b.annotation && b.level === undefined ? 0 : 1;
-    if (aTop !== bTop) {
-      return aTop - bTop;
-    }
-    return 0;
+    const aTop = a.annotation ? 0 : 1;
+    const bTop = b.annotation ? 0 : 1;
+    return aTop - bTop;
   });
 }

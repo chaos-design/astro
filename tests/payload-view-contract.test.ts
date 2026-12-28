@@ -102,19 +102,20 @@ test("the preview splits the atom's content from its related data", () => {
   assert.match(stylesForOverlay, /\.payload-surface__field\.is-annotation/);
 });
 
-test("related data renders array elements as indexed group rows", () => {
-  // The field walk emits one header row per element (`questions[0]`,
-  // `options[1]`); the pane prints it as a section marker and indents the
-  // members beneath, so repeated bare keys stay attributable.
+test("related data renders arrays as flat indexed key/value rows", () => {
+  // Arrays (including todos / oldTodos) flatten to one plain row per element
+  // in the same layout as any scalar field, foldable as one unit.
   const previewLib = readFileSync(
     new URL("../src/lib/payload-preview.ts", import.meta.url),
     "utf8",
   );
-  assert.match(previewLib, /groupHeader: true/);
-  assert.match(relatedFields, /field\.groupHeader/);
-  assert.match(relatedFields, /payload-surface__field--group/);
-  assert.match(relatedFields, /marginInlineStart/);
-  assert.match(stylesForOverlay, /\.payload-surface__field--group \{/);
+  assert.match(previewLib, /export function formatRelatedValue/);
+  assert.match(previewLib, /childPrefix = `\$\{prefix\}\[\$\{index\}\]`/);
+  assert.match(relatedFields, /function expandRelatedFields/);
+  assert.match(relatedFields, /function groupRelatedFields/);
+  assert.match(relatedFields, /function RelatedArrayRows/);
+  assert.doesNotMatch(relatedFields, /parseTodoList\(value\)/);
+  assert.match(stylesForOverlay, /\.payload-surface__array-rows \{/);
 });
 
 test("the markdown reading surface carries its own code language and token map", () => {
@@ -240,10 +241,9 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   // must never scroll the view mid-list or disarm follow — the append pin
   // owns the bottom, and only an explicit pick locates an older step.
   assert.match(agentTranscript, /if \(!explicit && !isLastStep\)/);
-  // The bottom loading row is only the "reader is at the newest step" read;
-  // once the newest step leaves the viewport the centered pill owns the
-  // loading state instead, so the two never show at once.
-  assert.match(agentTranscript, /live && !showJump/);
+  // The status bar keeps a fixed pill order (message status, todos, jump),
+  // and its message status reflects both live and historical messages.
+  assert.match(agentTranscript, /live \? "正在等待新消息…" : "消息已结束"/);
   assert.match(agentTranscript, /快速滚动到底部/);
   assert.match(agentTranscript, /ChevronsDown/);
   assert.match(stylesForOverlay, /\.agent-transcript__jump\.is-settled \{/);
@@ -1882,9 +1882,11 @@ test("AGENT RECORD appends the current todos after execution and restores select
   );
   assert.match(doc, /todos: latestTodoList\(input\.events\)/);
   assert.match(surface, /todos=\{document\.todos\}/);
-  assert.match(agentTranscript, /<AgentTodoPanel items=\{todos\} \/>/);
+  assert.match(agentTranscript, /<AgentTodoPanel items=\{todos\} executing=\{live\} \/>/);
   assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-pill/);
   assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoChecklist items=\{items\} \/>/);
+  assert.match(agentTranscript, /`处理中 \$\{completed\}\/\$\{total\}`/);
+  assert.match(agentTranscript, /`已完成 \$\{completed\}\/\$\{total\}`/);
   // A reload follows the newest event when Live was armed, and the exact URL
   // event when a specific event was pinned.
   assert.match(app, /storageKeys\.liveFollow/);

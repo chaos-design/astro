@@ -217,17 +217,16 @@ test("orders annotations before the other related fields", () => {
   assert.equal(ordered[0].key, "comment");
 });
 
-test("a single-element array of records shows the records' own fields", () => {
-  // One entry needs no `[0]` header — there is no index ambiguity — and its
-  // fields walk directly under the array key.
+test("a single-element array of records shows one flat key/value row", () => {
+  // Arrays flatten to plain `key | value` lines; one entry needs no `[0]`
+  // scaffolding and its scalar leaves read directly under the array key.
   const fields = collectPayloadFields({
     questions: [{ header: "方式", note: "逐块渲染" }],
   });
-  const byKey = new Map(fields.map((field) => [field.key, field.value]));
-  assert.equal(byKey.get("questions.header"), "方式");
-  const note = fields.find((field) => field.key === "questions.note");
-  assert.equal(note?.annotation, true, "the note stays an annotation");
-  assert.ok(!fields.some((field) => field.groupHeader), "no index header for one element");
+  assert.deepEqual(
+    fields.map((field) => [field.key, field.value]),
+    [["questions[0]", "header: 方式 · note: 逐块渲染"]],
+  );
 });
 
 test("a single-entry array whose record is mostly one text field shows that value", () => {
@@ -270,49 +269,24 @@ test("the field inventory shows every field, including content, empty and nested
   assert.equal(byKey.get("tool_response.content"), "result");
 });
 
-test("an array of objects opens each element with an indexed group row", () => {
-  // The related-data pane reads element members beneath their header, so a
-  // repeated bare key (`label`, `description`) still knows its element.
+test("arrays flatten to one plain key/value row per element", () => {
+  // Every array element is one row in the same field layout as `toolCallId`,
+  // with its indexed path on the left and its formatted value on the right.
   const fields = collectPayloadFields({
-    questions: [
-      {
-        header: "内容区分方式",
-        multiple: false,
-        options: [
-          { label: "A", description: "第一项" },
-          { label: "B", description: "第二项" },
-        ],
-      },
+    todos: [
+      { content: "Draw three SVGs", status: "completed", priority: "high" },
+      { content: "Compress chapter 2", status: "pending", priority: "high" },
     ],
+    oldTodos: [],
   });
-  // One element, so no `questions[0]` header: the element's own array of
-  // options still opens with its indexed rows.
-  const headers = fields.filter((field) => field.groupHeader);
   assert.deepEqual(
-    headers.map((field) => field.key),
-    ["questions.options[0]", "questions.options[1]"],
-    "one header row per element, walk order",
+    fields.map((field) => [field.key, field.value]),
+    [
+      ["todos[0]", "content: Draw three SVGs · status: completed · priority: high"],
+      ["todos[1]", "content: Compress chapter 2 · status: pending · priority: high"],
+      ["oldTodos", "[]"],
+    ],
   );
-  assert.deepEqual(
-    headers.map((field) => field.label),
-    ["options[0]", "options[1]"],
-    "the header label is the relative indexed path",
-  );
-  assert.deepEqual(
-    headers.map((field) => field.level),
-    [1, 1],
-    "arrays inside the single element nest one step",
-  );
-  const member = fields.find((field) => field.key === "questions.options[1].description");
-  assert.equal(member?.value, "第二项");
-  assert.equal(member?.label, "description", "members keep their bare key");
-  assert.equal(member?.level, 1);
-  assert.equal(member?.groupHeader, undefined);
-  // The record's scalar members keep their path under the array key (the
-  // `false` value stays visible per the inventory rule).
-  const multiple = fields.find((field) => field.key === "questions.multiple");
-  assert.equal(multiple?.value, "false");
-  assert.equal(multiple?.level, 0, "scalar members carry their element's level");
 });
 
 test("the field inventory handles cycles without recursing forever", () => {
@@ -322,13 +296,17 @@ test("the field inventory handles cycles without recursing forever", () => {
   assert.deepEqual(fields, [{ key: "id", label: "id", value: "root", annotation: false }]);
 });
 
-test("a scalar array carries its items so the pane can render a list", () => {
+test("a scalar array renders one indexed row per element", () => {
   const fields = collectPayloadFields({
     todos: ["first", "second"],
   });
-  const row = fields.find((field) => field.key === "todos");
-  assert.deepEqual(row?.items, ["first", "second"], "the items are kept for one-per-line");
-  assert.equal(row?.value, "first, second", "the joined value still copies verbatim");
+  assert.deepEqual(
+    fields.map((field) => [field.key, field.value]),
+    [
+      ["todos[0]", "first"],
+      ["todos[1]", "second"],
+    ],
+  );
 });
 
 test("envelope identity is dropped while a tool's own version field is kept", () => {

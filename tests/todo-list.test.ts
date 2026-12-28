@@ -44,11 +44,10 @@ test("rejects plain strings and unstructured records", () => {
   assert.equal(parseTodoList([]), null);
 });
 
-test("TodoChecklist uses status and priority as separate channels and related fields render todo arrays as checklists", () => {
-  // A captured todos array is flattened into the same checklist rows in the
-  // floating panel, the Preview content pane, and the related-fields pane.
-  assert.match(relatedFields, /const todos = parseTodoList\(value\)/);
-  assert.match(relatedFields, /<RelatedTodoChecklist items=\{todos\} \/>/);
+test("TodoChecklist uses status and priority as separate channels", () => {
+  // The checklist is the default TodoWrite display in the Agent step, the
+  // Preview content pane, and the floating panel — related fields stay raw.
+  assert.match(relatedFields, /export function TodoChecklist/);
   assert.match(relatedFields, /`is-\$\{item\.status\}`/);
   assert.match(relatedFields, /`is-\$\{item\.priority\}`/);
   assert.match(relatedFields, /todo-checklist__status/);
@@ -69,6 +68,7 @@ test("TodoChecklist uses status and priority as separate channels and related fi
   assert.doesNotMatch(completedCss[0], /text-decoration/);
   assert.match(styles, /\.todo-checklist__item\.is-in_progress \.todo-checklist__status\.is-loading \{[\s\S]*?animation: todo-status-spin/);
   assert.match(styles, /\.todo-checklist__badges \{/);
+  assert.match(styles, /\.todo-checklist__item \{[\s\S]*?align-items: baseline;/);
   assert.match(styles, /\.agent-transcript__todos-popover \{/);
   assert.match(styles, /\.agent-transcript__todos-head \{[\s\S]*?position: sticky;\s*top: 0;/);
   assert.match(styles, /\.agent-step__todo-checklist \{/);
@@ -107,19 +107,17 @@ test("related-field arrays are flattened by default and foldable", () => {
     "utf8",
   );
   assert.match(relatedFields, /function parseRelatedArray\(/);
-  assert.match(relatedFields, /function RelatedItemList[\s\S]*?useState\(true\)/);
-  assert.match(relatedFields, /function RelatedTodoChecklist[\s\S]*?useState\(true\)/);
-  assert.match(relatedFields, /function RelatedArrayGroup[\s\S]*?useState\(true\)/);
+  assert.match(relatedFields, /function expandRelatedFields/);
+  assert.match(relatedFields, /function RelatedArrayRows[\s\S]*?useState\(true\)/);
   assert.match(relatedFields, /<FoldButton/);
-  assert.match(styles, /\.payload-surface__array-items \{/);
-  assert.match(styles, /\.payload-surface__array-group-toggle \{/);
+  assert.match(styles, /\.payload-surface__array-rows \{/);
   assert.match(surface, /findTodoListDeep\(originalPayload\)/);
   assert.match(surface, /stripTodoArray\(originalPayload\)/);
   assert.match(surface, /<TodoChecklist items=\{preview\.todoItems\} \/>/);
   assert.match(styles, /\.payload-surface__todo-checklist \{/);
 });
 
-test("todos float as a pill + popover, close on outside pointer only, and hide when all done", () => {
+test("todos float as a pill + popover, close on outside pointer only, and update with execution state", () => {
   const transcript = readFileSync(
     new URL("../src/components/agent-transcript.tsx", import.meta.url),
     "utf8",
@@ -128,7 +126,7 @@ test("todos float as a pill + popover, close on outside pointer only, and hide w
   assert.match(transcript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-popover/);
   assert.match(transcript, /document\.addEventListener\("pointerdown", onPointerDown\)/);
   assert.doesNotMatch(transcript, /document\.addEventListener\("scroll"/);
-  assert.match(transcript, /if \(!items\?\.length \|\| allDone\)/);
+  assert.doesNotMatch(transcript, /if \(!items\?\.length \|\| allDone\)/);
   assert.match(transcript, /extractTodoList\(step\.payload\)/);
   const styles = readFileSync(
     new URL("../src/styles.css", import.meta.url),
@@ -152,14 +150,11 @@ test("latestTodoList follows the last valid TodoWrite result, even all completed
 });
 
 
-test("related-field collector keeps a todos array as one JSON field", () => {
+test("related-field collector flattens todos and oldTodos with the same rule", () => {
   const preview = readFileSync(
     new URL("../src/lib/payload-preview.ts", import.meta.url),
     "utf8",
   );
-  assert.match(preview, /function isTodoArray\(/);
-  assert.match(
-    preview,
-    /Array\.isArray\(item\) && isTodoArray\(item\)[\s\S]*?value: JSON\.stringify\(item\)/,
-  );
+  assert.doesNotMatch(preview, /function isTodoArray\(/);
+  assert.match(preview, /export function formatRelatedValue/);
 });

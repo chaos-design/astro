@@ -3,6 +3,8 @@ import {
   AlertCircle,
   ArrowDown,
   Bot,
+  Check,
+  CheckCircle2,
   ChevronsDown,
   ChevronRight,
   CircleStop,
@@ -2162,17 +2164,21 @@ function AgentTranscriptView({
           )}
         </div>
         <div className="agent-transcript__status-bar">
-          {live && !showJump ? (
-            <div
-              aria-live="polite"
-              className="agent-transcript__pending"
-              role="status"
-            >
+          {/* Fixed order: message status first, todos second, jump last. Both
+              status pills stay visible on settled / historical messages too. */}
+          <div
+            aria-live="polite"
+            className={cn("agent-transcript__pending", !live && "is-settled")}
+            role="status"
+          >
+            {live ? (
               <LoaderCircle aria-hidden="true" className="animate-spin" />
-              <span>正在等待新消息…</span>
-            </div>
-          ) : null}
-          <AgentTodoPanel items={todos} />
+            ) : (
+              <Check aria-hidden="true" />
+            )}
+            <span>{live ? "正在等待新消息…" : "消息已结束"}</span>
+          </div>
+          <AgentTodoPanel items={todos} executing={live} />
           {showJump ? (
             <button
               className={cn("agent-transcript__jump", !live && "is-settled")}
@@ -2240,22 +2246,24 @@ function StopSummaryBlock({
 }
 
 /**
- * The run's current todo checklist as a compact pill beside the live "waiting"
+ * The run's current todo checklist as a compact pill beside the message-status
  * pill, with a floating panel holding the full checklist. Clicking outside
- * closes it; scrolling the page never does. Once every item is completed the
- * pill disappears — the finished checklist stays on the TodoWrite step itself.
+ * closes it; scrolling the page never does. The button text follows the todo
+ * execution state (待办 / 处理中 / 已完成) and stays on historical messages too.
  */
-function AgentTodoPanel({ items }: { items: readonly TodoItem[] | null }) {
+function AgentTodoPanel({
+  items,
+  executing,
+}: {
+  items: readonly TodoItem[] | null;
+  executing: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
+  const total = items?.length ?? 0;
   const completed = items?.filter((item) => item.status === "completed").length ?? 0;
-  const allDone = Boolean(items?.length) && completed === items!.length;
-
-  useEffect(() => {
-    if (allDone) {
-      setOpen(false);
-    }
-  }, [allDone]);
+  const inProgress = items?.filter((item) => item.status === "in_progress").length ?? 0;
+  const allDone = total > 0 && completed === total;
 
   useEffect(() => {
     if (!open) {
@@ -2279,27 +2287,38 @@ function AgentTodoPanel({ items }: { items: readonly TodoItem[] | null }) {
     };
   }, [open]);
 
-  if (!items?.length || allDone) {
+  if (!total || !items) {
     return null;
   }
+  const label = allDone
+    ? `已完成 ${completed}/${total}`
+    : inProgress > 0
+      ? `处理中 ${completed}/${total}`
+      : `待办 ${total - completed}/${total}`;
   return (
     <div className="agent-transcript__todos-anchor" ref={anchorRef}>
       <button
         aria-expanded={open}
-        className="agent-transcript__todos-pill"
+        className={cn("agent-transcript__todos-pill", allDone && "is-done")}
         onClick={() => setOpen((current) => !current)}
-        title="查看当前待办清单"
+        title={executing ? "查看当前待办清单" : "查看本条消息的待办清单"}
         type="button"
       >
-        <ListTodo aria-hidden="true" />
-        <span>处理中 {completed}/{items.length}</span>
+        {allDone ? (
+          <CheckCircle2 aria-hidden="true" />
+        ) : inProgress > 0 ? (
+          <LoaderCircle aria-hidden="true" className="animate-spin" />
+        ) : (
+          <ListTodo aria-hidden="true" />
+        )}
+        <span>{label}</span>
       </button>
       {open ? (
         <section className="agent-transcript__todos-popover" aria-label="当前任务清单">
           <div className="agent-transcript__todos-head">
             <span className="agent-transcript__todos-title">TODOS</span>
             <span className="agent-transcript__todos-count">
-              {completed}/{items.length} 已完成
+              {completed}/{total} 已完成
             </span>
           </div>
           <TodoChecklist items={items} />
@@ -2753,7 +2772,7 @@ function stepRelatedFieldsOf(payload: unknown): RelatedField[] {
     return collected;
   }
   const existing = collected.findIndex(
-    (field) => field.label === "description" && field.level === undefined,
+    (field) => field.label === "description",
   );
   if (existing < 0) {
     return orderRelated([
@@ -2773,7 +2792,6 @@ function stepRelatedFieldsOf(payload: unknown): RelatedField[] {
   next[existing] = {
     ...next[existing],
     annotation: true,
-    items: undefined,
     value: description,
   };
   return orderRelated(next);
