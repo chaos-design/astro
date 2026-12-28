@@ -267,7 +267,7 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   // Explicit atom picks animate; live follow / streamed appends stay instant.
   assert.match(agentTranscript, /behavior: "smooth"/);
   assert.match(agentTranscript, /scrollToTop\(container, container\.scrollHeight, explicit\)/);
-  assert.match(stylesForOverlay, /\.agent-transcript__jump \{[\s\S]*?position: absolute/);
+  assert.match(stylesForOverlay, /\.agent-transcript__status-bar \{[\s\S]*?display: flex;/);
   assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\) \{/);
   assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):focus-visible/);
 });
@@ -917,7 +917,7 @@ test("a follow advance keeps the reader's scroll; picking a row re-anchors", () 
  * as a highlighted diff.
  */
 test("the related pane lists every captured field, not just metadata", () => {
-  assert.match(surface, /collectPayloadFields\(payload\)/);
+  assert.match(surface, /collectPayloadFields\(originalPayload\)/);
   const previewLib = readFileSync(
     new URL("../src/lib/payload-preview.ts", import.meta.url),
     "utf8",

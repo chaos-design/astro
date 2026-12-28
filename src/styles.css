@@ -7838,10 +7838,18 @@ pre,
   color: var(--text);
 }
 
-/* A scalar array (`["a", "b", "c"]`) is a list-shaped value: render it one
-   item per line rather than a comma-joined string, so the data reads as the
-   list it is. */
-.payload-surface__field-list ul {
+/* Arrays are flattened to one row per element by default, with a fold control;
+   the rows read as a list instead of one opaque JSON blob. */
+.payload-surface__array {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.payload-surface__array-items {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -7850,7 +7858,7 @@ pre,
   list-style: none;
 }
 
-.payload-surface__field-list li {
+.payload-surface__array-items li {
   display: flex;
   align-items: baseline;
   gap: 5px;
@@ -7859,7 +7867,7 @@ pre,
   overflow-wrap: anywhere;
 }
 
-.payload-surface__field-list li::before {
+.payload-surface__array-items li::before {
   content: "–";
   flex: 0 0 auto;
   color: var(--violet);
@@ -7869,7 +7877,7 @@ pre,
 /* An expanded list grows to fit its rows but scrolls past a capped height
    instead of pushing the pane off the page: the fold reveals the rest of a
    long captured blob, not a wall that swallows the whole reading surface. */
-.payload-surface__field-list ul.is-scrollable {
+.payload-surface__array-items.is-scrollable {
   max-height: 220px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -7877,13 +7885,77 @@ pre,
   padding-right: 6px;
 }
 
-.payload-surface__field-list ul.is-scrollable::-webkit-scrollbar {
+.payload-surface__array-items.is-scrollable::-webkit-scrollbar {
   width: 6px;
 }
 
-.payload-surface__field-list ul.is-scrollable::-webkit-scrollbar-thumb {
+.payload-surface__array-items.is-scrollable::-webkit-scrollbar-thumb {
   border-radius: 99px;
   background: var(--line-bright);
+}
+
+/* Indexed object arrays (`questions[0]` …) fold as one unit while their
+   flattened member rows stay readable by default. */
+.payload-surface__array-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.payload-surface__array-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--violet) 28%, var(--line));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--violet) 8%, var(--panel-raised));
+  color: var(--text-strong);
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline);
+  letter-spacing: 0.04em;
+  text-align: left;
+}
+
+.payload-surface__array-group-toggle svg {
+  width: 10px;
+  height: 10px;
+  margin-left: auto;
+  color: var(--violet);
+}
+
+.payload-surface__array-group-count {
+  color: var(--muted-soft);
+}
+
+.payload-surface__array-group-body {
+  padding-top: 3px;
+}
+
+/* Preview renders a TodoWrite payload's checklist in the same row style as
+   the floating todos panel and its related-fields counterpart. */
+.payload-surface__todo-checklist {
+  padding: 10px 12px 14px;
+}
+
+.payload-surface__todo-checklist .todo-checklist {
+  min-width: 0;
+}
+
+.payload-surface__array .todo-checklist {
+  min-width: 0;
+  width: 100%;
+}
+
+.payload-surface__array .todo-checklist__item {
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+}
+
+.payload-surface__array .todo-checklist__priority {
+  display: none;
 }
 
 
@@ -12992,28 +13064,49 @@ pre,
   overscroll-behavior: contain;
 }
 
-/* A loading pill pinned to the reading surface, not to the scrolled content:
- * scrolling back through the chain must not drag the control out of reach. */
-.agent-transcript__jump {
+/* All bottom pills — waiting, todos, jump-to-latest — share one centered
+   horizontal bar pinned to the reading surface, never dropped into the scroll
+   flow. Every pill has the same height, padding and type scale. */
+.agent-transcript__status-bar {
   position: absolute;
   bottom: 16px;
   left: 50%;
-  z-index: 2;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.agent-transcript__status-bar > * {
+  pointer-events: auto;
+}
+
+.agent-transcript__jump,
+.agent-transcript__pending,
+.agent-transcript__todos-pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  height: 30px;
   padding: 7px 13px;
-  border: 1px solid var(--selection-border);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 90%, var(--selection-border) 10%);
   box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
-  color: var(--text-strong);
-  cursor: pointer;
   font-family: var(--font-mono, monospace);
   font-size: 0.6875rem;
   letter-spacing: 0.03em;
-  transform: translateX(-50%);
+  white-space: nowrap;
   backdrop-filter: blur(6px);
+}
+
+.agent-transcript__jump {
+  border: 1px solid var(--selection-border);
+  background: color-mix(in srgb, var(--panel) 90%, var(--selection-border) 10%);
+  color: var(--text-strong);
+  cursor: pointer;
 }
 
 .agent-transcript__jump svg {
@@ -13037,43 +13130,10 @@ pre,
   color: var(--muted);
 }
 
-/* The live "waiting for new messages" pill and the todos pill share one
-   centered bar pinned to the surface, never dropped into the scroll flow.
-   The todos pill sits to the right of the waiting pill. */
-.agent-transcript__status-bar {
-  position: absolute;
-  bottom: 16px;
-  left: 50%;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-
-.agent-transcript__status-bar.is-raised {
-  bottom: 54px;
-}
-
-.agent-transcript__status-bar > * {
-  pointer-events: auto;
-}
-
 .agent-transcript__pending {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 13px;
   border: 1px solid color-mix(in srgb, var(--teal) 40%, var(--line-bright));
-  border-radius: 999px;
   background: color-mix(in srgb, var(--panel) 90%, var(--teal) 8%);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
   color: var(--muted);
-  font-family: var(--font-mono, monospace);
-  font-size: 0.6875rem;
-  letter-spacing: 0.03em;
-  backdrop-filter: blur(6px);
 }
 
 .agent-transcript__pending svg {
@@ -14085,7 +14145,7 @@ pre,
     padding: 10px 11px 48px;
   }
 
-  .agent-transcript__jump {
+  .agent-transcript__status-bar {
     bottom: 12px;
   }
 }
@@ -15746,21 +15806,10 @@ pre,
 }
 
 .agent-transcript__todos-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 13px;
   border: 1px solid color-mix(in srgb, var(--violet) 45%, var(--line-bright));
-  border-radius: 999px;
   background: color-mix(in srgb, var(--panel) 90%, var(--violet) 12%);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
   color: var(--text-strong);
   cursor: pointer;
-  font-family: var(--font-mono, monospace);
-  font-size: 0.6875rem;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  backdrop-filter: blur(6px);
 }
 
 .agent-transcript__todos-pill svg {
@@ -15780,11 +15829,10 @@ pre,
   z-index: 4;
   display: flex;
   flex-direction: column;
-  gap: 7px;
   width: max-content;
   max-width: min(680px, calc(100vw - 40px));
   max-height: min(420px, 55vh);
-  padding: 10px 11px;
+  padding: 0 11px 10px;
   border: 1px solid color-mix(in srgb, var(--violet) 36%, var(--line-bright));
   border-radius: 8px;
   background: var(--panel);
@@ -15797,12 +15845,22 @@ pre,
 .agent-transcript__todos-popover .todo-checklist {
   min-width: 420px;
   max-width: 100%;
+  margin-top: 7px;
 }
 
+/* Pinned while the checklist scrolls: the count stays visible at the top of
+   the popover instead of scrolling out of view with the first rows. */
 .agent-transcript__todos-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 0 -11px;
+  padding: 10px 11px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
   font-family: var(--font-mono, monospace);
   font-size: var(--text-overline);
   letter-spacing: 0.06em;

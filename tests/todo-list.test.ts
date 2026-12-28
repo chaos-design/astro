@@ -44,10 +44,11 @@ test("rejects plain strings and unstructured records", () => {
   assert.equal(parseTodoList([]), null);
 });
 
-test("TodoChecklist uses status and priority as separate channels while related fields stay raw data", () => {
-  // Related fields are the raw captured data; only the checklist renderer
-  // turns a todos value into status/priority rows.
-  assert.doesNotMatch(relatedFields, /parseTodoList\(value\)/);
+test("TodoChecklist uses status and priority as separate channels and related fields render todo arrays as checklists", () => {
+  // A captured todos array is flattened into the same checklist rows in the
+  // floating panel, the Preview content pane, and the related-fields pane.
+  assert.match(relatedFields, /const todos = parseTodoList\(value\)/);
+  assert.match(relatedFields, /<RelatedTodoChecklist items=\{todos\} \/>/);
   assert.match(relatedFields, /`is-\$\{item\.status\}`/);
   assert.match(relatedFields, /`is-\$\{item\.priority\}`/);
   assert.match(relatedFields, /todo-checklist__status/);
@@ -69,7 +70,53 @@ test("TodoChecklist uses status and priority as separate channels while related 
   assert.match(styles, /\.todo-checklist__item\.is-in_progress \.todo-checklist__status\.is-loading \{[\s\S]*?animation: todo-status-spin/);
   assert.match(styles, /\.todo-checklist__badges \{/);
   assert.match(styles, /\.agent-transcript__todos-popover \{/);
+  assert.match(styles, /\.agent-transcript__todos-head \{[\s\S]*?position: sticky;\s*top: 0;/);
   assert.match(styles, /\.agent-step__todo-checklist \{/);
+});
+
+test("bottom pills share one horizontal row with identical sizing", () => {
+  const transcript = readFileSync(
+    new URL("../src/components/agent-transcript.tsx", import.meta.url),
+    "utf8",
+  );
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    transcript,
+    /<div className="agent-transcript__status-bar">[\s\S]*?agent-transcript__jump/,
+  );
+  assert.match(
+    styles,
+    /\.agent-transcript__status-bar \{[\s\S]*?display: flex;[\s\S]*?align-items: center;[\s\S]*?justify-content: center;/,
+  );
+  assert.match(
+    styles,
+    /\.agent-transcript__jump,\s*\.agent-transcript__pending,\s*\.agent-transcript__todos-pill \{[\s\S]*?height: 30px;[\s\S]*?padding: 7px 13px;/,
+  );
+});
+
+test("related-field arrays are flattened by default and foldable", () => {
+  const surface = readFileSync(
+    new URL("../src/components/payload-surface.tsx", import.meta.url),
+    "utf8",
+  );
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(relatedFields, /function parseRelatedArray\(/);
+  assert.match(relatedFields, /function RelatedItemList[\s\S]*?useState\(true\)/);
+  assert.match(relatedFields, /function RelatedTodoChecklist[\s\S]*?useState\(true\)/);
+  assert.match(relatedFields, /function RelatedArrayGroup[\s\S]*?useState\(true\)/);
+  assert.match(relatedFields, /<FoldButton/);
+  assert.match(styles, /\.payload-surface__array-items \{/);
+  assert.match(styles, /\.payload-surface__array-group-toggle \{/);
+  assert.match(surface, /findTodoListDeep\(originalPayload\)/);
+  assert.match(surface, /stripTodoArray\(originalPayload\)/);
+  assert.match(surface, /<TodoChecklist items=\{preview\.todoItems\} \/>/);
+  assert.match(styles, /\.payload-surface__todo-checklist \{/);
 });
 
 test("todos float as a pill + popover, close on outside pointer only, and hide when all done", () => {

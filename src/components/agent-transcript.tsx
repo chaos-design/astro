@@ -2161,12 +2161,7 @@ function AgentTranscriptView({
             <p className="payload-surface__empty">这次运行还没有可呈现的事件。</p>
           )}
         </div>
-        <div
-          className={cn(
-            "agent-transcript__status-bar",
-            showJump && "is-raised",
-          )}
-        >
+        <div className="agent-transcript__status-bar">
           {live && !showJump ? (
             <div
               aria-live="polite"
@@ -2178,31 +2173,31 @@ function AgentTranscriptView({
             </div>
           ) : null}
           <AgentTodoPanel items={todos} />
+          {showJump ? (
+            <button
+              className={cn("agent-transcript__jump", !live && "is-settled")}
+              onClick={jumpToLatest}
+              type="button"
+            >
+              {live ? (
+                <>
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
+                  <span>
+                    {pendingCount > 0
+                      ? `回到最新 · ${pendingCount} 条新消息`
+                      : "回到最新消息"}
+                  </span>
+                  <ArrowDown aria-hidden="true" />
+                </>
+              ) : (
+                <>
+                  <ChevronsDown aria-hidden="true" />
+                  <span>快速滚动到底部</span>
+                </>
+              )}
+            </button>
+          ) : null}
         </div>
-        {showJump ? (
-          <button
-            className={cn("agent-transcript__jump", !live && "is-settled")}
-            onClick={jumpToLatest}
-            type="button"
-          >
-            {live ? (
-              <>
-                <LoaderCircle aria-hidden="true" className="animate-spin" />
-                <span>
-                  {pendingCount > 0
-                    ? `回到最新 · ${pendingCount} 条新消息`
-                    : "回到最新消息"}
-                </span>
-                <ArrowDown aria-hidden="true" />
-              </>
-            ) : (
-              <>
-                <ChevronsDown aria-hidden="true" />
-                <span>快速滚动到底部</span>
-              </>
-            )}
-          </button>
-        ) : null}
       </div>
     </div>
   );

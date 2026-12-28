@@ -35,7 +35,8 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { QuestionPreview } from "@/components/question-content";
-import { RelatedFields } from "@/components/related-fields";
+import { RelatedFields, TodoChecklist } from "@/components/related-fields";
+import { findTodoListDeep, stripTodoArray, type TodoItem } from "@/lib/todo-list";
 import type { PayloadViewMode } from "@/config/app-config";
 import type {
   PayloadDocument,
@@ -238,6 +239,8 @@ export type PreparedPreview = {
   contentHtml: string;
   hasContent: boolean;
   related: ReturnType<typeof orderRelated>;
+  /** Checklist extracted for the structured todo rows in the content pane. */
+  todoItems: TodoItem[] | null;
   question: ReturnType<typeof parseUserQuestionContent>;
   showQuestion: boolean;
 };
@@ -261,7 +264,12 @@ export function preparePreview(
   // the raw capture). Only its `payload` is content: without this unwrap the
   // pane printed the event's `source` (the agent name) as the body and listed
   // `cwd` / `toolName` / `sequence` as related data.
-  const payload = payloadBodyOf(raw);
+  const originalPayload = payloadBodyOf(raw);
+  const todoItems = findTodoListDeep(originalPayload);
+  // Checklist arrays render as TodoChecklist rows, not `[x] ...` Markdown
+  // lines; strip them only from the Markdown source so the related-fields
+  // pane still reads the untouched original payload.
+  const payload = todoItems ? stripTodoArray(originalPayload) : originalPayload;
   const split = splitPayloadPreview(payload);
   // A Read result's numbered body is rendered with a line-number gutter; the
   // captured file path selects its highlight language when one is available.
@@ -286,7 +294,7 @@ export function preparePreview(
   // the same shape the client asked. Free-form message / plan text keeps the
   // Markdown path unless the row is already question-keyed — a prompt or
   // command payload must not be swallowed by the Question heading.
-  const question = parseUserQuestionContent(payload as TracePayload);
+  const question = parseUserQuestionContent(originalPayload as TracePayload);
   return {
     source,
     contentHtml: rendered.html,
@@ -294,7 +302,8 @@ export function preparePreview(
     // Every captured field, not just metadata: the related-fields pane is a
     // complete inventory of the payload (content keys, empty values, nested
     // paths included). The content pane still renders the real content above.
-    related: orderRelated(collectPayloadFields(payload)),
+    related: orderRelated(collectPayloadFields(originalPayload)),
+    todoItems,
     question,
     showQuestion: Boolean(
       question &&
@@ -1305,11 +1314,16 @@ export function PayloadSurface({
                           className="markdown-preview"
                           dangerouslySetInnerHTML={previewHtml}
                         />
-                      ) : (
+                      ) : !preview.todoItems ? (
                         <p className="payload-surface__empty">
                           没有可预览的文本。切到 Code 查看原始载荷。
                         </p>
-                      )}
+                      ) : null}
+                      {preview.todoItems ? (
+                        <div className="payload-surface__todo-checklist">
+                          <TodoChecklist items={preview.todoItems} />
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </section>

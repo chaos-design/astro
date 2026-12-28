@@ -128,19 +128,33 @@ const TODO_CONTAINERS = [
   "tool_input",
 ] as const;
 
-/** Extract the checklist a TodoWrite result (or invocation) carries. */
-export function extractTodoList(payload: unknown): TodoItem[] | null {
-  if (!payload || typeof payload !== "object") {
+/** Keys that carry a captured checklist in client payloads. */
+const TODO_LIST_KEYS = ["todos", "todoList", "taskList", "items"] as const;
+
+/** Find the first checklist anywhere in a payload, however deeply wrapped. */
+export function findTodoListDeep(
+  value: unknown,
+  depth = 0,
+  seen = new WeakSet<object>(),
+): TodoItem[] | null {
+  if (depth > 5 || !value || typeof value !== "object" || seen.has(value)) {
     return null;
   }
-  const record = payload as Record<string, unknown>;
-  for (const key of TODO_CONTAINERS) {
-    const node = record[key];
-    if (node && typeof node === "object" && !Array.isArray(node)) {
-      const list = parseTodoList((node as Record<string, unknown>).todos);
-      if (list) {
-        return list;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findTodoListDeep(item, depth + 1, seen);
+      if (found) {
+        return found;
       }
+    }
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of TODO_LIST_KEYS) {
+    const list = parseTodoList(record[key]);
+    if (list) {
+      return list;
     }
   }
   if (typeof record.toolResultPreview === "string") {
@@ -156,7 +170,64 @@ export function extractTodoList(payload: unknown): TodoItem[] | null {
       // A truncated preview is not a checklist.
     }
   }
-  return parseTodoList(record.todos);
+  for (const item of Object.values(record)) {
+    if (item && typeof item === "object") {
+      const found = findTodoListDeep(item, depth + 1, seen);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+/** Extract the checklist a TodoWrite result (or invocation) carries. */
+export function extractTodoList(payload: unknown): TodoItem[] | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+  const record = payload as Record<string, unknown>;
+  for (const key of TODO_CONTAINERS) {
+    const node = record[key];
+    if (node && typeof node === "object" && !Array.isArray(node)) {
+      const list = parseTodoList((node as Record<string, unknown>).todos);
+      if (list) {
+        return list;
+      }
+    }
+  }
+  return findTodoListDeep(payload);
+}
+
+/**
+ * Remove captured checklist arrays from a payload before it becomes Markdown:
+ * the preview renders them as `TodoChecklist` rows instead of `[x] ...` prose,
+ * while the related-fields pane keeps reading the untouched original.
+ */
+export function stripTodoArray(
+  value: unknown,
+  depth = 0,
+  seen = new WeakSet<object>(),
+): unknown {
+  if (depth > 5 || !value || typeof value !== "object" || seen.has(value)) {
+    return value;
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => stripTodoArray(item, depth + 1, seen));
+  }
+  const record = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(record)) {
+    if (
+      (key === "todos" || key === "todoList" || key === "taskList") &&
+      parseTodoList(item)
+    ) {
+      continue;
+    }
+    out[key] = stripTodoArray(item, depth + 1, seen);
+  }
+  return out;
 }
 
 /**
