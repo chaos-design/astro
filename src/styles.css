@@ -12985,16 +12985,17 @@ pre,
   min-height: 0;
   flex-direction: column;
   gap: 10px;
-  /* The bottom padding reserves room for the pinned jump / waiting pill, so
-     the last step never scrolls under it. */
-  padding: 14px 16px 56px;
+  /* The bottom padding reserves room for the two stacked pills (jump on top,
+     todos underneath), so the last step never scrolls under them. */
+  padding: 14px 16px 96px;
   overflow: auto;
   overscroll-behavior: contain;
 }
 
-/* All bottom pills — waiting, todos, jump-to-latest — share one centered
-   horizontal bar pinned to the reading surface, never dropped into the scroll
-   flow. Every pill has the same height, padding and type scale. */
+/* Both bottom controls — jump-to-latest on top, todos underneath — stack
+   vertically in one centred column pinned to the reading surface, never
+   dropped into the scroll flow. Every pill has the same height, padding and
+   type scale. */
 .agent-transcript__status-bar {
   position: absolute;
   bottom: 16px;
@@ -14068,7 +14069,7 @@ pre,
   }
 
   .agent-transcript__scroll {
-    padding: 10px 11px 48px;
+    padding: 10px 11px 88px;
   }
 
   .agent-transcript__status-bar {
