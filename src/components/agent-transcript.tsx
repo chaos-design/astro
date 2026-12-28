@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowDown,
   Bot,
-  Check,
   CheckCircle2,
   ChevronsDown,
   ChevronRight,
@@ -2164,45 +2163,39 @@ function AgentTranscriptView({
           )}
         </div>
         <div className="agent-transcript__status-bar">
-          {/* Fixed order: message status first, todos second, jump last. Both
-              status pills stay visible on settled / historical messages too. */}
-          <div
-            aria-live="polite"
-            className={cn("agent-transcript__pending", !live && "is-settled")}
-            role="status"
-          >
-            {live ? (
-              <LoaderCircle aria-hidden="true" className="animate-spin" />
-            ) : (
-              <Check aria-hidden="true" />
-            )}
-            <span>{live ? "正在等待新消息…" : "消息已结束"}</span>
+          {/* Fixed vertical stack: the jump / quick-scroll control on top,
+              the todos pill underneath. Exactly two controls — nothing
+              else — and both stay pinned to the surface while the step
+              list scrolls. */}
+          <div className="agent-transcript__status-bar-row">
+            {showJump ? (
+              <button
+                className={cn("agent-transcript__jump", !live && "is-settled")}
+                onClick={jumpToLatest}
+                type="button"
+              >
+                {live ? (
+                  <>
+                    <LoaderCircle aria-hidden="true" className="animate-spin" />
+                    <span>
+                      {pendingCount > 0
+                        ? `回到最新 · ${pendingCount} 条新消息`
+                        : "回到最新消息"}
+                    </span>
+                    <ArrowDown aria-hidden="true" />
+                  </>
+                ) : (
+                  <>
+                    <ChevronsDown aria-hidden="true" />
+                    <span>快速滚动到底部</span>
+                  </>
+                )}
+              </button>
+            ) : null}
           </div>
-          <AgentTodoPanel items={todos} executing={live} />
-          {showJump ? (
-            <button
-              className={cn("agent-transcript__jump", !live && "is-settled")}
-              onClick={jumpToLatest}
-              type="button"
-            >
-              {live ? (
-                <>
-                  <LoaderCircle aria-hidden="true" className="animate-spin" />
-                  <span>
-                    {pendingCount > 0
-                      ? `回到最新 · ${pendingCount} 条新消息`
-                      : "回到最新消息"}
-                  </span>
-                  <ArrowDown aria-hidden="true" />
-                </>
-              ) : (
-                <>
-                  <ChevronsDown aria-hidden="true" />
-                  <span>快速滚动到底部</span>
-                </>
-              )}
-            </button>
-          ) : null}
+          <div className="agent-transcript__status-bar-row">
+            <AgentTodoPanel items={todos} executing={live} />
+          </div>
         </div>
       </div>
     </div>

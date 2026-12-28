@@ -68,13 +68,14 @@ test("TodoChecklist uses status and priority as separate channels", () => {
   assert.doesNotMatch(completedCss[0], /text-decoration/);
   assert.match(styles, /\.todo-checklist__item\.is-in_progress \.todo-checklist__status\.is-loading \{[\s\S]*?animation: todo-status-spin/);
   assert.match(styles, /\.todo-checklist__badges \{/);
-  assert.match(styles, /\.todo-checklist__item \{[\s\S]*?align-items: baseline;/);
+  assert.match(styles, /\.todo-checklist__item \{[\s\S]*?align-items: start;/);
+  assert.match(styles, /\.todo-checklist__status \{[\s\S]*?margin-top: calc\(\(1\.35em - 13px\) \/ 2\);/);
   assert.match(styles, /\.agent-transcript__todos-popover \{/);
   assert.match(styles, /\.agent-transcript__todos-head \{[\s\S]*?position: sticky;\s*top: 0;/);
   assert.match(styles, /\.agent-step__todo-checklist \{/);
 });
 
-test("bottom pills share one horizontal row with identical sizing", () => {
+test("bottom controls stack vertically with identical pill sizing", () => {
   const transcript = readFileSync(
     new URL("../src/components/agent-transcript.tsx", import.meta.url),
     "utf8",
@@ -83,17 +84,22 @@ test("bottom pills share one horizontal row with identical sizing", () => {
     new URL("../src/styles.css", import.meta.url),
     "utf8",
   );
+  assert.match(transcript, /agent-transcript__status-bar-row/);
   assert.match(
-    transcript,
-    /<div className="agent-transcript__status-bar">[\s\S]*?agent-transcript__jump/,
+    styles,
+    /\.agent-transcript__status-bar \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?align-items: center;/,
   );
   assert.match(
     styles,
-    /\.agent-transcript__status-bar \{[\s\S]*?display: flex;[\s\S]*?align-items: center;[\s\S]*?justify-content: center;/,
+    /\.agent-transcript__status-bar-row \{[\s\S]*?height: 30px;[\s\S]*?justify-content: center;/,
   );
   assert.match(
     styles,
-    /\.agent-transcript__jump,\s*\.agent-transcript__pending,\s*\.agent-transcript__todos-pill \{[\s\S]*?height: 30px;[\s\S]*?padding: 7px 13px;/,
+    /\.agent-transcript__jump,\s*\.agent-transcript__todos-pill \{[\s\S]*?height: 30px;[\s\S]*?padding: 7px 13px;/,
+  );
+  assert.match(
+    styles,
+    /\.agent-transcript__todos-popover \{[\s\S]*?left: 50%;[\s\S]*?max-width: min\(680px, calc\(100vw - 32px\)\);[\s\S]*?transform: translateX\(-50%\);/,
   );
 });
 

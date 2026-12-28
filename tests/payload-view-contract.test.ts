@@ -241,9 +241,10 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   // must never scroll the view mid-list or disarm follow — the append pin
   // owns the bottom, and only an explicit pick locates an older step.
   assert.match(agentTranscript, /if \(!explicit && !isLastStep\)/);
-  // The status bar keeps a fixed pill order (message status, todos, jump),
-  // and its message status reflects both live and historical messages.
-  assert.match(agentTranscript, /live \? "正在等待新消息…" : "消息已结束"/);
+  // The status bar carries only two controls (jump + todos) stacked
+  // vertically; the old message-status pill is gone.
+  assert.doesNotMatch(agentTranscript, /agent-transcript__pending/);
+  assert.doesNotMatch(agentTranscript, /消息已结束/);
   assert.match(agentTranscript, /快速滚动到底部/);
   assert.match(agentTranscript, /ChevronsDown/);
   assert.match(stylesForOverlay, /\.agent-transcript__jump\.is-settled \{/);
@@ -253,7 +254,7 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   // clicking it jumps instantly to the end instead of animating through a
   // stream of re-rendering steps.
   assert.match(agentTranscript, /agent-transcript__jump/);
-  assert.match(agentTranscript, /agent-transcript__pending/);
+  assert.match(agentTranscript, /agent-transcript__status-bar-row/);
   assert.match(agentTranscript, /agent-transcript__surface/);
   assert.match(agentTranscript, /scrollToTop\(container, container\.scrollHeight\)/);
   // Opening the overlay / switching chains pins to the newest step before

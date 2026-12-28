@@ -12998,23 +12998,33 @@ pre,
 .agent-transcript__status-bar {
   position: absolute;
   bottom: 16px;
-  left: 50%;
+  left: 12px;
+  right: 12px;
   z-index: 3;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 8px;
-  max-width: calc(100% - 24px);
-  transform: translateX(-50%);
   pointer-events: none;
 }
 
-.agent-transcript__status-bar > * {
+/* One control per row — the jump / quick-scroll pill on top, the todos pill
+   underneath. Every row is full-width and centers its pill, so toggling which
+   control is visible can never shift a sibling's x position, and nothing here
+   follows the scroll content (no jitter while the step list moves). */
+.agent-transcript__status-bar-row {
+  display: flex;
+  height: 30px;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+
+.agent-transcript__status-bar-row > * {
   pointer-events: auto;
 }
 
 .agent-transcript__jump,
-.agent-transcript__pending,
 .agent-transcript__todos-pill {
   display: inline-flex;
   align-items: center;
@@ -13056,18 +13066,6 @@ pre,
 
 .agent-transcript__jump.is-settled svg {
   color: var(--muted);
-}
-
-.agent-transcript__pending {
-  border: 1px solid color-mix(in srgb, var(--teal) 40%, var(--line-bright));
-  background: color-mix(in srgb, var(--panel) 90%, var(--teal) 8%);
-  color: var(--muted);
-}
-
-.agent-transcript__pending svg {
-  width: 12px;
-  height: 12px;
-  color: var(--teal);
 }
 
 .agent-step {
@@ -15658,10 +15656,11 @@ pre,
 .todo-checklist__item {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr) auto;
-  /* Baseline keeps a one-line row visually centred on a single text line,
-     and pins the status glyph + right badges to the first line of a wrapped
-     row so every following line aligns with the content above it. */
-  align-items: baseline;
+  /* Row top: every cell starts at the first text line. The icon and the
+     right-side badges are optically centred on that line (see their
+     margin-top) so a one-line row reads centred and a wrapped row pins both
+     flanks to its first line. */
+  align-items: start;
   gap: 7px;
   min-width: 0;
   padding: 5px 7px;
@@ -15676,6 +15675,8 @@ pre,
 .todo-checklist__status {
   width: 13px;
   height: 13px;
+  /* Centre the 13px glyph on the 1.35em first line. */
+  margin-top: calc((1.35em - 13px) / 2);
   flex: none;
 }
 
@@ -15713,6 +15714,9 @@ pre,
   gap: 4px;
   flex: none;
   min-width: 0;
+  /* Optically centre the pill column on the first text line, matching the
+     status icon's margin-top. */
+  margin-top: calc((1.35em - 16px) / 2);
 }
 
 .todo-checklist__item.is-completed .todo-checklist__content {
@@ -15755,12 +15759,15 @@ pre,
 .agent-transcript__todos-popover {
   position: absolute;
   bottom: calc(100% + 9px);
-  left: 0;
+  left: 50%;
   z-index: 4;
   display: flex;
   flex-direction: column;
   width: max-content;
-  max-width: min(680px, calc(100vw - 40px));
+  /* Capped so it never overflows the viewport horizontally even when the
+     pill is centred: the panel grows around its centre, not off one edge. */
+  max-width: min(680px, calc(100vw - 32px));
+  transform: translateX(-50%);
   max-height: min(420px, 55vh);
   padding: 0 11px 10px;
   border: 1px solid color-mix(in srgb, var(--violet) 36%, var(--line-bright));
