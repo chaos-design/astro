@@ -77,6 +77,14 @@ test("health reads the release from the zcode plugin cache manifest", async (t) 
   cpSync(new URL("../plugin", import.meta.url), join(cache, "plugin"), {
     recursive: true,
   });
+  // The portable cache ships the mapping-rule engine inside plugin/ (the
+  // build mirrors shared/mapping-rules.cjs into each client's plugin/), so
+  // the simulated cache must stage it too, or its server/ crashes on the
+  // engine import before the service ever starts.
+  copyFileSync(
+    new URL("../shared/mapping-rules.cjs", import.meta.url),
+    join(cache, "plugin", "mapping-rules.cjs"),
+  );
   // The runtime vendors dotenv/yaml at install time; the repository checkout
   // resolves them from node_modules, so stage the same vendor layout here.
   for (const dependency of ["dotenv", "yaml"]) {
