@@ -249,10 +249,10 @@ Harness 只在 `turn/start`、`step/*`、工具调用、消息和 `turn/end` 上
 前端会话键为：
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
-只使用 `sessionId` 会让不同平台或工作区的同名会话互相污染，因此消费端必须使用完整键。
+只使用 `sessionId` 会让不同平台的同名会话互相污染，因此消费端必须带上来源。`workspaceId` 只是工作区聚合维度：同一会话执行中切换 `cwd` 会产生不同的 `workspaceId`，但不能把同一 `source + sessionId` 拆成多条会话。
 
 ### 6.2 工具配对
 

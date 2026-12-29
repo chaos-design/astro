@@ -271,10 +271,10 @@ and no reader has to infer it from a neighbour.
 Consumers must use the complete session key:
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
-Native session IDs alone are not globally unique across platforms or workspaces.
+Native session IDs alone are not globally unique across platforms, so consumers include the source. `workspaceId` is only a workspace aggregation dimension: one session that changes `cwd` mid-run can report different `workspaceId` values, but the same `source + sessionId` must stay one session.
 
 ### 6.2 Tool pairing
 

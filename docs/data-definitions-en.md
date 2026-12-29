@@ -67,7 +67,7 @@ The current `schemaVersion` is `2`. Field semantics and generation rules:
 | Key | Composition | Purpose |
 | --- | --- | --- |
 | Event ID | UUID or deterministic hash | Deduplication and single-event lookup. |
-| Session key | `source::workspaceId::sessionId` | Frontend session isolation; `sessionId` alone would leak across platforms. |
+| Session key | `source::sessionId` | Frontend session isolation and grouping; `sessionId` alone leaks across platforms, and a changing `workspaceId` (cwd switch) must not split one session. |
 | Workspace key | `workspaceId` | Workspace-level aggregation. |
 | Tool pairing key | `toolUseId` | Folds `PreToolUse` with `PostToolUse` / `PostToolUseFailure` into one trajectory step. |
 | Locator | `trace://source/session/event` | Human-readable cross-system reference. |

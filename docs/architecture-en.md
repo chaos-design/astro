@@ -213,7 +213,7 @@ the original session file.
 The session key is:
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
 This prevents collisions when different agent platforms use the same native session ID.
@@ -544,11 +544,11 @@ Additional rules:
 source events; neither rewrites the original events, and status and duration are
 derived at read time.
 
-`TraceSession` (aggregated by `source::workspaceId::sessionId`):
+`TraceSession` (aggregated by `source::sessionId`):
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `key` | `string` | composite key `source::workspaceId::sessionId`, avoiding cross-platform collisions |
+| `key` | `string` | composite key `source::sessionId`, avoiding cross-platform collisions |
 | `id` | `string` | native session ID |
 | `source` | `string` | platform source id |
 | `workspaceId` | `string` | workspace identifier |

@@ -200,7 +200,7 @@ Flow 作答；没有参数的 `PermissionRequest` 与 `permission_prompt` 通知
 会话键不是单独的 `sessionId`，而是：
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
 这样可以避免不同智能体平台使用相同原生会话 ID 时发生冲突。
@@ -463,11 +463,11 @@ Prompt 运行；RUN HISTORY 在行上渲染 `RESUMED` 徽标、并在悬浮卡�
 
 `TraceSession` 与 `TracePromptRun` 是前端对来源事件做无损投影后得到的诊断单元，二者都不改写来源事件，状态与时长均为读取时派生。
 
-`TraceSession`（按 `source::workspaceId::sessionId` 聚合）：
+`TraceSession`（按 `source::sessionId` 聚合）：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `key` | `string` | 组合键 `source::workspaceId::sessionId`，避免跨平台冲突 |
+| `key` | `string` | 组合键 `source::sessionId`，避免跨平台冲突 |
 | `id` | `string` | 原生会话 ID |
 | `source` | `string` | 平台来源标识 |
 | `workspaceId` | `string` | 工作区标识 |

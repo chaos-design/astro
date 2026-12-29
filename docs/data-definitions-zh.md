@@ -63,7 +63,7 @@
 | 键 | 组成 | 用途 |
 | --- | --- | --- |
 | 事件 ID | UUID 或确定性哈希 | 去重与单事件定位。 |
-| 会话键 | `source::workspaceId::sessionId` | 前端会话隔离；仅用 `sessionId` 会跨平台污染。 |
+| 会话键 | `source::sessionId` | 前端会话隔离与分组；仅用 `sessionId` 会跨平台污染，`workspaceId` 随 `cwd` 变化不得拆分会话。 |
 | 工作区键 | `workspaceId` | 工作区维度聚合。 |
 | 工具配对键 | `toolUseId` | 把 `PreToolUse` 与 `PostToolUse` / `PostToolUseFailure` 折叠为一个轨迹步骤。 |
 | 定位符 | `trace://source/session/event` | 人可读的跨系统引用。 |

@@ -712,7 +712,7 @@ sequenceDiagram
 未知原生事件名会保留并作为未知事件展示。系统使用以下复合键隔离不同来源的会话：
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
 当前共 17 类规范事件。事件日志把 `Notification` 显示为 `user.question`
@@ -1006,7 +1006,7 @@ curl -N http://127.0.0.1:5678/api/stream
 
 ### 运行历史
 
-会话使用 `source::workspaceId::sessionId` 分组。父行显示状态、从第一条提示词提取的
+会话使用 `source::sessionId` 分组。父行显示状态、从第一条提示词提取的
 标题、开始时间、来源、持续时间、Prompt 数量和缩写会话 ID。包含多条 Prompt 的会话
 可展开为 `INITIAL` 与带编号的 `FOLLOW-UP` 子行；每个子行独立显示标题、状态、开始
 时间、持续时间、事件数和 Prompt 事件 ID。

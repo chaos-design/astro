@@ -796,7 +796,7 @@ Unknown native names are retained and displayed as unknown events. Source
 session IDs are isolated with the compound key:
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
 There are 17 canonical event types. The event log displays `Notification` as
@@ -1103,7 +1103,7 @@ curl -N http://127.0.0.1:5678/api/stream
 
 ### Run history
 
-Sessions are grouped by `source::workspaceId::sessionId`. Each parent row shows
+Sessions are grouped by `source::sessionId`. Each parent row shows
 status, a title derived from the first prompt, start time, source, duration,
 prompt count, and an abbreviated session ID. A session with multiple prompts
 expands into `INITIAL` and numbered `FOLLOW-UP` rows. Each child row shows its
