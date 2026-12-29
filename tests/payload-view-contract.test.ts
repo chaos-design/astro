@@ -102,9 +102,10 @@ test("the preview splits the atom's content from its related data", () => {
   assert.match(stylesForOverlay, /\.payload-surface__field\.is-annotation/);
 });
 
-test("related data renders arrays as flat indexed key/value rows", () => {
-  // Arrays (including todos / oldTodos) flatten to one plain row per element
-  // in the same layout as any scalar field, foldable as one unit.
+test("related data renders each array as one field row with indexed lines", () => {
+  // Arrays (including todos / oldTodos) merge into ONE field row: the field
+  // name on the left (no container prefix, no `[n]` suffix) and one `[n]`
+  // prefixed line per element on the right, foldable as one unit.
   const previewLib = readFileSync(
     new URL("../src/lib/payload-preview.ts", import.meta.url),
     "utf8",
@@ -114,8 +115,13 @@ test("related data renders arrays as flat indexed key/value rows", () => {
   assert.match(relatedFields, /function expandRelatedFields/);
   assert.match(relatedFields, /function groupRelatedFields/);
   assert.match(relatedFields, /function RelatedArrayRows/);
+  assert.match(relatedFields, /function arrayIndex\(/);
+  assert.match(relatedFields, /payload-surface__field--array/);
+  assert.match(relatedFields, /payload-surface__array-index/);
+  assert.match(relatedFields, /arrayIndex\(field\.key\)/);
   assert.doesNotMatch(relatedFields, /parseTodoList\(value\)/);
   assert.match(stylesForOverlay, /\.payload-surface__array-rows \{/);
+  assert.match(stylesForOverlay, /\.payload-surface__array-index \{/);
 });
 
 test("the markdown reading surface carries its own code language and token map", () => {

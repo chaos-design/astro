@@ -282,7 +282,18 @@ function RelatedFieldRow({
   );
 }
 
-/** Consecutive flat rows belonging to one array, foldable as one unit. */
+/** The array element's index from its `[n]` path suffix. */
+function arrayIndex(key: string): string {
+  const match = /\[(\d+)\]$/.exec(key);
+  return match ? match[1] : "0";
+}
+
+/**
+ * Consecutive flat rows belonging to one array, rendered as ONE field row:
+ * the field name once on the left (`todos`, no container prefix and no
+ * `[n]` suffix), every element as an indexed line on the right (`[0] …`,
+ * `[1] …`), foldable as one unit.
+ */
 function RelatedArrayRows({
   rows,
   resetToken,
@@ -294,29 +305,38 @@ function RelatedArrayRows({
   const [expanded, setExpanded] = useState(true);
   const shown =
     expanded || !collapsible ? rows : rows.slice(0, LIST_COLLAPSE_AT);
+  const root = arrayRoot(rows[0]?.key ?? "") ?? rows[0]?.key ?? "";
+  const label = root.slice(root.lastIndexOf(".") + 1);
   return (
-    <div className="payload-surface__array">
-      <div
-        className={cn(
-          "payload-surface__array-rows",
-          expanded && rows.length > LIST_COLLAPSE_AT && "is-scrollable",
-        )}
-      >
-        {shown.map((field) => (
-          <RelatedFieldRow
-            field={field}
-            key={`${resetToken}\u0000${field.key}`}
-            resetToken={resetToken}
+    <div className="payload-surface__field payload-surface__field--array">
+      <dt title={root}>{label}</dt>
+      <dd>
+        <div
+          className={cn(
+            "payload-surface__array-rows",
+            expanded && rows.length > LIST_COLLAPSE_AT && "is-scrollable",
+          )}
+        >
+          {shown.map((field) => (
+            <div
+              className="payload-surface__array-line"
+              key={`${resetToken}\u0000${field.key}`}
+            >
+              <span className="payload-surface__array-index">
+                [{arrayIndex(field.key)}]
+              </span>
+              <RelatedValue value={field.value} />
+            </div>
+          ))}
+        </div>
+        {collapsible ? (
+          <FoldButton
+            expanded={expanded}
+            total={rows.length}
+            onToggle={() => setExpanded((current) => !current)}
           />
-        ))}
-      </div>
-      {collapsible ? (
-        <FoldButton
-          expanded={expanded}
-          total={rows.length}
-          onToggle={() => setExpanded((current) => !current)}
-        />
-      ) : null}
+        ) : null}
+      </dd>
     </div>
   );
 }

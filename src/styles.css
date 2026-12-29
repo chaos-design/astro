@@ -7838,22 +7838,31 @@ pre,
   color: var(--text);
 }
 
-/* Arrays are flattened to one plain key/value row per element, with a fold
-   control; every row reads like `toolCallId | call_…`, never a checklist or
-   nested data structure. */
-.payload-surface__array {
+/* Arrays are one field row: the field name once on the left, one indexed
+   line per element on the right (`[0] …`, `[1] …`), foldable as one unit. */
+.payload-surface__array-rows {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   max-width: 100%;
 }
 
-.payload-surface__array-rows {
+.payload-surface__array-line {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 6px;
   min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.payload-surface__array-index {
+  flex: none;
+  color: var(--violet);
+  font-family: var(--font-mono);
+  font-size: var(--text-overline);
 }
 
 /* An expanded list grows to fit its rows but scrolls past a capped height
