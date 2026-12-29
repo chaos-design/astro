@@ -252,6 +252,9 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   // "正在等待新消息…" spinner stays when the reader is at the tail.
   assert.match(agentTranscript, /agent-transcript__pending/);
   assert.match(agentTranscript, /live && !showJump/);
+  // The jump control stays gated by showJump like main: hidden at the tail
+  // and in settled views, shown only when the newest step is off screen.
+  assert.match(agentTranscript, /:\s*showJump \?\s*\(/);
   assert.doesNotMatch(agentTranscript, /消息已结束/);
   assert.match(agentTranscript, /快速滚动到底部/);
   assert.match(agentTranscript, /ChevronsDown/);

@@ -2177,7 +2177,7 @@ function AgentTranscriptView({
                 <LoaderCircle aria-hidden="true" className="animate-spin" />
                 <span>正在等待新消息…</span>
               </div>
-            ) : (
+            ) : showJump ? (
               <button
                 className={cn("agent-transcript__jump", !live && "is-settled")}
                 onClick={jumpToLatest}
@@ -2200,7 +2200,7 @@ function AgentTranscriptView({
                   </>
                 )}
               </button>
-            )}
+            ) : null}
           </div>
           <div className="agent-transcript__status-bar-row">
             <AgentTodoPanel items={todos} executing={live} />
