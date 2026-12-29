@@ -7912,6 +7912,14 @@ pre,
   overflow-wrap: anywhere;
 }
 
+/* A record array element prints as a JSON block: preserve the property
+   line breaks and indentation instead of collapsing them into one line. */
+.payload-surface__field-text.is-multiline {
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  line-height: 1.55;
+}
+
 .payload-surface__field-more {
   display: inline-flex;
   flex: none;

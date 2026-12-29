@@ -228,13 +228,18 @@ export function RelatedValue({ value }: { value: string }) {
     );
   }
   if (!isFoldableRelatedValue(value)) {
-    return <>{value}</>;
+    return value.includes("\n") ? (
+      <span className="payload-surface__field-text is-multiline">{value}</span>
+    ) : (
+      <>{value}</>
+    );
   }
   return (
     <>
       <span
         className={cn(
           "payload-surface__field-text",
+          value.includes("\n") && "is-multiline",
           !expanded && "is-folded",
         )}
       >
@@ -301,7 +306,10 @@ function RelatedArrayRows({
   rows: readonly RelatedField[];
   resetToken: string;
 }) {
-  const collapsible = rows.length > 1;
+  // Only a list longer than the collapsed preview has something to fold;
+  // showing a 收起 control when `slice(0, LIST_COLLAPSE_AT)` hides nothing
+  // made a 5-item array claim it could expand or collapse.
+  const collapsible = rows.length > LIST_COLLAPSE_AT;
   const [expanded, setExpanded] = useState(true);
   const shown =
     expanded || !collapsible ? rows : rows.slice(0, LIST_COLLAPSE_AT);

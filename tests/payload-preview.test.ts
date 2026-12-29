@@ -225,7 +225,17 @@ test("a single-element array of records shows one flat key/value row", () => {
   });
   assert.deepEqual(
     fields.map((field) => [field.key, field.value]),
-    [["questions[0]", "header: 方式 · note: 逐块渲染"]],
+    [
+      [
+        "questions[0]",
+        [
+          "{",
+          '  "header": "方式",',
+          '  "note": "逐块渲染"',
+          "}",
+        ].join("\n"),
+      ],
+    ],
   );
 });
 
@@ -269,6 +279,44 @@ test("the field inventory shows every field, including content, empty and nested
   assert.equal(byKey.get("tool_response.content"), "result");
 });
 
+test("a record array element prints as an indented JSON block with compact nested values", () => {
+  const fields = collectPayloadFields({
+    modelPrompt: [
+      {
+        version: 7,
+        tools: [{ name: "Bash", description: "..." }],
+        requestMeta: { requestId: "...", model: "..." },
+      },
+      { version: 7, tools: [], requestMeta: {} },
+    ],
+  });
+  assert.deepEqual(
+    fields.map((field) => [field.key, field.value]),
+    [
+      [
+        "modelPrompt[0]",
+        [
+          "{",
+          '  "version": 7,',
+          '  "tools": [{ "name": "Bash", "description": "..." }],',
+          '  "requestMeta": { "requestId": "...", "model": "..." }',
+          "}",
+        ].join("\n"),
+      ],
+      [
+        "modelPrompt[1]",
+        [
+          "{",
+          '  "version": 7,',
+          '  "tools": [],',
+          '  "requestMeta": {}',
+          "}",
+        ].join("\n"),
+      ],
+    ],
+  );
+});
+
 test("arrays flatten to one plain key/value row per element", () => {
   // Every array element is one row in the same field layout as `toolCallId`,
   // with its indexed path on the left and its formatted value on the right.
@@ -282,8 +330,26 @@ test("arrays flatten to one plain key/value row per element", () => {
   assert.deepEqual(
     fields.map((field) => [field.key, field.value]),
     [
-      ["todos[0]", "content: Draw three SVGs · status: completed · priority: high"],
-      ["todos[1]", "content: Compress chapter 2 · status: pending · priority: high"],
+      [
+        "todos[0]",
+        [
+          "{",
+          '  "content": "Draw three SVGs",',
+          '  "status": "completed",',
+          '  "priority": "high"',
+          "}",
+        ].join("\n"),
+      ],
+      [
+        "todos[1]",
+        [
+          "{",
+          '  "content": "Compress chapter 2",',
+          '  "status": "pending",',
+          '  "priority": "high"',
+          "}",
+        ].join("\n"),
+      ],
       ["oldTodos", "[]"],
     ],
   );

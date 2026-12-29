@@ -138,11 +138,10 @@ const CLOSES_MODEL_EVENTS = new Set(["Stop", "SessionEnd", "Interrupt"]);
  */
 function contextKey(
   source: string,
-  workspaceId: string,
   sessionId: string,
   parentId: string | null | undefined,
 ): string {
-  return `${source}\u0001${workspaceId}\u0001${sessionId}\u0001${parentId ?? ""}`;
+  return `${source}\u0001${sessionId}\u0001${parentId ?? ""}`;
 }
 
 export type AtomicTraceProjection = {
@@ -188,7 +187,6 @@ function foldTraceEvents(
     const traceEvent = traceEvents[traceIndex];
     const context = contextKey(
       traceEvent.source,
-      traceEvent.workspaceId,
       traceEvent.sessionId,
       traceEvent.parentId,
     );

@@ -231,8 +231,15 @@ export function createTraceLocator(event: TraceEvent) {
   )}/${encodeURIComponent(event.id)}`;
 }
 
+/**
+ * Session identity is source + native session id, matching the server's
+ * session-state index. `workspaceId` is derived from the event's current
+ * `cwd` (a hook run after `cd subdir` reports another workspace), so folding
+ * it into the session key split ONE session into several RUN HISTORY rows.
+ * Workspace stays an aggregation dimension on each event, not session identity.
+ */
 export function getSessionKey(event: TraceEvent) {
-  return [event.source, event.workspaceId, event.sessionId].join("::");
+  return [event.source, event.sessionId].join("::");
 }
 
 /**

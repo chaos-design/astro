@@ -566,10 +566,86 @@ export function findFirstListPayload(
 }
 
 /**
- * One flat, readable line for an array element or nested record in the
- * related-field inventory. Records render their scalar leaves as `key: value`
- * pairs; no status glyph, button or checklist — related fields are raw data,
- * displayed with the same one-row-per-field layout as `toolCallId`.
+ * Compact JSON-ish rendering for a nested value inside a related-field
+ * record. An array element's own record is broken onto indented lines (one
+ * property per line, see {@link formatRelatedValue}), while nested objects /
+ * arrays stay compact on their property line so one element never turns into
+ * an unbounded tree. Strings keep their JSON quotes so the braces read as the
+ * captured JSON they are.
+ */
+function compactJsonValue(
+  value: unknown,
+  seen = new WeakSet<object>(),
+): string {
+  if (value === null) {
+    return "null";
+  }
+  if (value === undefined) {
+    return "undefined";
+  }
+  if (typeof value === "string") {
+    return JSON.stringify(value);
+  }
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    return String(value);
+  }
+  if (typeof value === "object") {
+    if (seen.has(value)) {
+      return "[Circular]";
+    }
+    seen.add(value);
+    let text: string;
+    if (Array.isArray(value)) {
+      text = `[${value.map((item) => compactJsonValue(item, seen)).join(", ")}]`;
+    } else {
+      const entries = Object.entries(value as Record<string, unknown>).filter(
+        ([, nested]) => nested !== undefined,
+      );
+      text = entries.length
+        ? `{ ${entries
+            .map(
+              ([key, nested]) =>
+                `${JSON.stringify(key)}: ${compactJsonValue(nested, seen)}`,
+            )
+            .join(", ")} }`
+        : "{}";
+    }
+    seen.delete(value);
+    return text;
+  }
+  return JSON.stringify(value) ?? String(value);
+}
+
+/** An array element that is a record: braces + one property per line. */
+function formatRelatedRecord(record: Record<string, unknown>): string {
+  const entries = Object.entries(record).filter(
+    ([, value]) => value !== undefined,
+  );
+  if (!entries.length) {
+    return "{}";
+  }
+  return [
+    "{",
+    ...entries.map(
+      ([key, value], index) =>
+        `  ${JSON.stringify(key)}: ${compactJsonValue(value)}${
+          index < entries.length - 1 ? "," : ""
+        }`,
+    ),
+    "}",
+  ].join("\n");
+}
+
+/**
+ * Readable value for an array element or nested record in the related-field
+ * inventory. A record opens with `{` on the index line and puts each property
+ * on its own indented line with compact nested JSON — the shape of the
+ * captured value rather than one `key: value · key: value` line. Scalar
+ * elements stay bare text (`[0] first`); no status glyph or checklist here.
  */
 export function formatRelatedValue(item: unknown): string {
   if (item === null) {
@@ -585,19 +661,10 @@ export function formatRelatedValue(item: unknown): string {
     return String(item);
   }
   if (Array.isArray(item)) {
-    return item.map(formatRelatedValue).join(" · ") || "[]";
+    return compactJsonValue(item);
   }
   if (typeof item === "object") {
-    const pairs = Object.entries(item as Record<string, unknown>)
-      .filter(([, value]) => value !== null && value !== undefined)
-      .map(([key, value]) => {
-        const text =
-          value !== null && typeof value === "object"
-            ? JSON.stringify(value)
-            : String(value);
-        return `${key}: ${text}`;
-      });
-    return pairs.join(" · ") || "{}";
+    return formatRelatedRecord(item as Record<string, unknown>);
   }
   return String(item);
 }
