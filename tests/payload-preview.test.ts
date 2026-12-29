@@ -399,6 +399,48 @@ test("envelope identity is dropped while a tool's own version field is kept", ()
   assert.ok(keys.includes("tool_response.version"), "a deeper version field is genuine data");
 });
 
+test("an identical checklist echoed across containers renders once", () => {
+  // A TodoWrite result echoes the input list: `tool_input.todos` and the
+  // result's copy are the same state, and an unchanged `oldTodos` repeats
+  // it a third time. One state reads once — the first container keeps its
+  // rows, the later copies are dropped. A list that changed is a different
+  // state and survives.
+  const fresh = [
+    { content: "A", status: "completed", priority: "high" },
+    { content: "B", status: "pending", priority: "medium" },
+  ];
+  const fields = collectPayloadFields({
+    toolInput: { todos: fresh },
+    toolResponse: { oldTodos: fresh, todos: fresh, summary: { total: 2 } },
+  });
+  const keys = fields.map((field) => field.key);
+  assert.deepEqual(
+    keys.filter((key) => key.startsWith("toolInput.todos")),
+    ["toolInput.todos[0]", "toolInput.todos[1]"],
+    "the first reading of the state keeps its rows",
+  );
+  assert.ok(
+    !keys.some((key) => key.startsWith("toolResponse.todos")) &&
+      !keys.some((key) => key.startsWith("toolResponse.oldTodos")),
+    "the echoed result copies stay hidden",
+  );
+  assert.ok(keys.includes("toolResponse.summary.total"), "non-checklist fields survive");
+
+  // A real state change is a different checklist: input and result both read.
+  const old = [{ content: "A", status: "in_progress", priority: "high" }];
+  const fields2 = collectPayloadFields({
+    toolInput: { todos: old },
+    toolResponse: { todos: fresh },
+  });
+  const roots = new Set(
+    fields2.map((field) => field.key).filter((key) => /todos/.test(key)),
+  );
+  assert.ok(
+    [...roots].some((key) => key.startsWith("toolInput")) &&
+      [...roots].some((key) => key.startsWith("toolResponse")),
+  );
+});
+
 test("an envelope-only payload has no preview body", () => {
   // A Stop / SessionStart event carries timestamps, the client identity and a
   // trace locator — no prose. It used to preview that locator as the body, so

@@ -7840,9 +7840,12 @@ pre,
 
 /* Arrays are one field row: the field name once on the left, one indexed
    line per element on the right (`[0] …`, `[1] …`), foldable as one unit. */
+/* The array row's `dd` hugs its content to the left (one-line scalars), so
+   the indexed list stretches it back to the full value column. */
 .payload-surface__array-rows {
   display: flex;
   flex-direction: column;
+  align-self: stretch;
   gap: 2px;
   min-width: 0;
   max-width: 100%;
@@ -7868,17 +7871,24 @@ pre,
   padding-top: 8px;
 }
 
+/* The field row's `dd` is a flex column that hugs its content to the left;
+   a code block must span the whole value column instead. */
+/* Fills the row's remaining width so a code block spans the whole value
+   column instead of hugging its longest line. */
 .payload-surface__value-block {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
+  align-self: stretch;
   gap: 4px;
   min-width: 0;
   max-width: 100%;
 }
 
 .payload-surface__array-code {
+  width: 100%;
+  box-sizing: border-box;
   max-width: 100%;
   margin: 0;
   padding: 8px 10px;

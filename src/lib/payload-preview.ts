@@ -640,6 +640,72 @@ function formatRelatedRecord(record: Record<string, unknown>): string {
   ].join("\n");
 }
 
+/** One checklist element, without its optional `id` stamp: two lists
+ * compare on content / status / priority only, so a rewritten list that
+ * gained ids still reads as the same state. */
+function checklistFingerprint(item: unknown): string {
+  if (item === null || typeof item !== "object") {
+    return JSON.stringify(item);
+  }
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(item as Record<string, unknown>)) {
+    if (key !== "id") {
+      parts.push(`${key}=${JSON.stringify(value)}`);
+    }
+  }
+  return parts.join(";");
+}
+
+/**
+ * A captured checklist in the shape the clients spell it: `todos`,
+ * `todoList`, `taskList` or `items`. The related-field collector owns this
+ * recognition so the stale sibling drop and any future reader share one
+ * definition; the Agent panel's `todo-list.ts` keeps its deeper extraction.
+ */
+function parseChecklist(
+  record: Record<string, unknown>,
+): unknown[] | null {
+  for (const key of ["todos", "todoList", "taskList", "items"]) {
+    const value = record[key];
+    if (Array.isArray(value)) {
+      return value as unknown[];
+    }
+  }
+  return null;
+}
+
+function sameChecklist(left: unknown[], right: unknown[]): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  return left.every(
+    (item, index) =>
+      checklistFingerprint(item) === checklistFingerprint(right[index]),
+  );
+}
+
+/** Whether an array is a captured checklist (records with a recognisable
+ * status or priority), not an arbitrary list of records. */
+function isChecklist(list: unknown[]): boolean {
+  return list.length > 0 && list.every((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return false;
+    }
+    const record = item as Record<string, unknown>;
+    const status = record.status ?? record.state;
+    const priority = record.priority;
+    return (
+      (typeof status === "string" && status.trim() !== "") ||
+      (typeof priority === "string" && priority.trim() !== "")
+    );
+  });
+}
+
+/** One signature per checklist: the item fingerprints in order. */
+function checklistSignature(list: unknown[]): string {
+  return list.map(checklistFingerprint).join("\n");
+}
+
 /**
  * Readable value for an array element or nested record in the related-field
  * inventory. A record opens with `{` on the index line and puts each property
@@ -690,6 +756,14 @@ export function collectPayloadFields(
   prefix = "",
   depth = 0,
   seen = new WeakSet<object>(),
+  /**
+   * Checklists already read anywhere in this payload: a TodoWrite result
+   * echoes its `tool_input.todos` back and repeats `oldTodos` beside the
+   * fresh list. The first reading of a state keeps its rows; identical
+   * later copies — wherever they sit — are dropped. One set for the whole
+   * traversal because the duplicates cross top-level containers.
+   */
+  seenChecklists = new Set<string>(),
 ): RelatedField[] {
   if (depth > 8 || value === null || typeof value !== "object" || seen.has(value)) {
     return [];
@@ -750,11 +824,21 @@ export function collectPayloadFields(
     if (isPayloadEnvelopeKey(key) || (depth === 0 && isPayloadIdentityKey(key))) {
       continue;
     }
+    // One checklist state reads once, no matter how many containers the
+    // client copied it into: the first array keeps its rows, an identical
+    // later one (the echoed input, an unchanged `oldTodos`) is dropped.
+    if (Array.isArray(item) && isChecklist(item)) {
+      const fingerprint = checklistSignature(item);
+      if (seenChecklists.has(fingerprint)) {
+        continue;
+      }
+      seenChecklists.add(fingerprint);
+    }
     const path = prefix ? `${prefix}.${key}` : key;
     if (Array.isArray(item)) {
-      fields.push(...collectPayloadFields(item, path, depth + 1, seen));
+      fields.push(...collectPayloadFields(item, path, depth + 1, seen, seenChecklists));
     } else if (item !== null && typeof item === "object") {
-      fields.push(...collectPayloadFields(item, path, depth + 1, seen));
+      fields.push(...collectPayloadFields(item, path, depth + 1, seen, seenChecklists));
     } else {
       fields.push({
         key: path,
