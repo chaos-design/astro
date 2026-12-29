@@ -7858,6 +7858,71 @@ pre,
   overflow-wrap: anywhere;
 }
 
+/* Record array elements are code blocks: align the index with the opening
+   brace (inside the block's top padding) and let the block take the row. */
+.payload-surface__array-line.has-code-block {
+  align-items: flex-start;
+}
+
+.payload-surface__array-line.has-code-block > .payload-surface__array-index {
+  padding-top: 8px;
+}
+
+.payload-surface__value-block {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.payload-surface__array-code {
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 92%, var(--bg));
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.payload-surface__array-code code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.payload-surface__array-code .hljs-attr,
+.payload-surface__array-code .hljs-property {
+  color: var(--code-accent);
+}
+
+.payload-surface__array-code .hljs-string {
+  color: var(--teal);
+}
+
+.payload-surface__array-code .hljs-number,
+.payload-surface__array-code .hljs-literal {
+  color: var(--amber);
+}
+
+.payload-surface__array-code .hljs-punctuation {
+  color: var(--muted-soft);
+}
+
 .payload-surface__array-index {
   flex: none;
   color: var(--violet);

@@ -11,6 +11,7 @@ import {
 import { memo, useState } from "react";
 
 import { ZoomableImage } from "@/components/image-zoom";
+import { highlightJson } from "@/lib/json-highlight";
 import type { TodoItem } from "@/lib/todo-list";
 import { cn } from "@/lib/utils";
 import {
@@ -227,8 +228,45 @@ export function RelatedValue({ value }: { value: string }) {
       </span>
     );
   }
+  const multiline = value.includes("\n");
+  // A record array element is JSON data: render it as the same bordered,
+  // syntax-coloured code block the Markdown preview uses for fenced JSON,
+  // instead of plain monospace text. Other multi-line values keep the
+  // wrapped plain-text treatment.
+  const jsonBlock =
+    multiline && value.startsWith("{") && value.endsWith("}");
+  if (jsonBlock) {
+    const foldable = isFoldableRelatedValue(value);
+    const shown =
+      foldable && !expanded
+        ? `${value.slice(0, RELATED_VALUE_MAX_CHARS)}…`
+        : value;
+    return (
+      <div className="payload-surface__value-block">
+        <pre className="payload-surface__array-code">
+          <code dangerouslySetInnerHTML={{ __html: highlightJson(shown) }} />
+        </pre>
+        {foldable ? (
+          <button
+            aria-expanded={expanded}
+            className="payload-surface__field-more"
+            onClick={() => setExpanded((current) => !current)}
+            title={expanded ? "收起该值" : "展开该值全文"}
+            type="button"
+          >
+            {expanded ? "收起" : "展开"}
+            {expanded ? (
+              <ChevronUp aria-hidden="true" />
+            ) : (
+              <ChevronDown aria-hidden="true" />
+            )}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
   if (!isFoldableRelatedValue(value)) {
-    return value.includes("\n") ? (
+    return multiline ? (
       <span className="payload-surface__field-text is-multiline">{value}</span>
     ) : (
       <>{value}</>
@@ -327,7 +365,10 @@ function RelatedArrayRows({
         >
           {shown.map((field) => (
             <div
-              className="payload-surface__array-line"
+              className={cn(
+                "payload-surface__array-line",
+                field.value.startsWith("{\n") && "has-code-block",
+              )}
               key={`${resetToken}\u0000${field.key}`}
             >
               <span className="payload-surface__array-index">

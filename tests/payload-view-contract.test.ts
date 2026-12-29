@@ -120,8 +120,10 @@ test("related data renders each array as one field row with indexed lines", () =
   assert.match(relatedFields, /payload-surface__array-index/);
   assert.match(relatedFields, /arrayIndex\(field\.key\)/);
   assert.match(relatedFields, /rows\.length > LIST_COLLAPSE_AT/);
-  assert.match(relatedFields, /is-multiline/);
-  assert.match(stylesForOverlay, /\.payload-surface__field-text\.is-multiline/);
+  assert.match(relatedFields, /payload-surface__array-code/);
+  assert.match(relatedFields, /highlightJson/);
+  assert.match(stylesForOverlay, /\.payload-surface__array-code \{/);
+  assert.match(stylesForOverlay, /\.payload-surface__array-code \.hljs-string/);
   assert.doesNotMatch(relatedFields, /parseTodoList\(value\)/);
   assert.match(stylesForOverlay, /\.payload-surface__array-rows \{/);
   assert.match(stylesForOverlay, /\.payload-surface__array-index \{/);
