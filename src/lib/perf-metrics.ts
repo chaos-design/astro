@@ -14,7 +14,7 @@ import { formatPerfDuration } from "./duration-label.ts";
  * The visible HUD is strictly opt-in: it is armed by the Settings → 性能
  * preference (a browser-local `ASTROX_PERF_HUD` flag), never by a URL
  * parameter. It floats at the bottom edge of the page: a collapsed pill
- * carries two headline numbers, and expanding it grows **upward** from the
+ * carries the page FPS, and expanding it grows **upward** from the
  * pill — the tone legend and three tone-coded summary tiles stay resident at
  * the top (scrolling the panel never moves them out of view) and every metric
  * section is rendered expanded below them; only the detail rows scroll.
@@ -1034,8 +1034,8 @@ const usageCopy = [
 /**
  * Mounts the opt-in HUD: a floating, collapsible panel the reader can
  * **drag anywhere** (pill and panel header both carry the drag; the place is
- * remembered across visits). Collapsed it is one pill with two headline
- * numbers; expanded it grows **upward** from the pill: the tone legend and
+ * remembered across visits). Collapsed it is one pill with the page FPS;
+ * expanded it grows **upward** from the pill: the tone legend and
  * three tone-coded summary tiles stay resident at the top and every metric
  * section renders expanded below them — scrolling the panel only scrolls the
  * detail rows, so the headline numbers never leave the screen. Pure DOM on

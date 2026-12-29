@@ -349,7 +349,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 
 - `isLiveRunStatus` is the single definition of a live run status (`active` /
   `waiting`); the live *index* additionally requires recent activity
-  (`isFreshLiveRun`: 10 minutes for `active`, 60 for `waiting`). A crashed
+  (`isFreshLiveRun`: 20 minutes for `active`, 60 for `waiting`). A crashed
   recorder leaves its last session `active` forever, so counting status alone
   filled `N LIVE` with hours-dead sessions and pushed the one message that was
   actually executing out of the picture. The row still reports the recorder
@@ -890,8 +890,8 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   header re-places it (persisted under `astro:perf-hud-pos` as `{ left,
   bottom }`, clamped back into the viewport on restore and resize). A press
   that never leaves the 4px threshold stays a click, so dropping the HUD never
-  toggles it. Collapsed it is one pill with two headline numbers (scroll fps,
-  list render average); expanded it shows a tone legend and three tone-coded
+  toggles it. Collapsed it is one pill with the page FPS (the frame interval
+  stays off the pill); expanded it shows a tone legend and three tone-coded
   tiles (scroll fps / list render / long tasks, ok-warn-bad by threshold)
   **pinned at the top**, with every metric group rendered expanded below them
   (no disclosure control) — only the label→value rows and usage notes scroll,

@@ -1820,8 +1820,8 @@ title bar also carries a `—` collapse button on the right. The panel always
 expands **upward** from the pill — however low the pill sits, the open panel
 grows up into view instead of pushing off the bottom of the screen.
 
-Collapsed it is one pill with two headline numbers (average scroll fps and the
-average list-render time). Expanded, the top of the panel stays a one-line
+Collapsed it is one pill with the page FPS (the frame interval stays off the
+pill). Expanded, the top of the panel stays a one-line
 colour legend (green = ok, amber = watch, red = bad) above three
 **tone-coded tiles** — scroll fps, list render, long tasks — where
 green/amber/red mean healthy, worth watching, and degraded (fps ≥50 / ≥30;
