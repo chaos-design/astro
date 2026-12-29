@@ -10,7 +10,7 @@ git add \
   opencode-plugin/package.json \
   deepseek-plugin/package.json \
   pi-plugin/package.json \
-  chatgpt-plugin/.chatgpt-plugin/plugin.json \
+  chatgpt-plugin/.codex-plugin/plugin.json \
   claude-plugin/.claude-plugin/plugin.json \
   workbuddy-plugin/.codebuddy-plugin/plugin.json \
   zcode-plugin/.zcode-plugin/plugin.json \

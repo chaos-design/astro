@@ -220,7 +220,7 @@ RUN HISTORY 与拓扑实时更新。
 
 | 插件目录 | Manifest | Hook 配置 |
 | --- | --- | --- |
-| `chatgpt-plugin/` | `.chatgpt-plugin/plugin.json` | `hooks/hooks.json` |
+| `chatgpt-plugin/` | `.codex-plugin/plugin.json` | `hooks/hooks.json` |
 | `claude-plugin/` | `.claude-plugin/plugin.json` | `hooks/hooks.json` |
 | `workbuddy-plugin/` | `.codebuddy-plugin/plugin.json` | `hooks/hooks.json` |
 
@@ -233,8 +233,8 @@ pnpm build:native-plugins
 通过当前仓库的 marketplace 安装 ChatGPT 插件：
 
 ```bash
-chatgpt plugin marketplace add /absolute/path/to/astro
-chatgpt plugin add astro@astro-local
+codex plugin marketplace add /absolute/path/to/astro
+codex plugin add astro@astro-local
 ```
 
 新建 ChatGPT 会话后打开 `/hooks`，检查并信任 ASTRO Hook。ChatGPT 会跳过尚未确认的
@@ -359,11 +359,11 @@ Hook；除非设置 `--no-migrate`，否则还会迁移旧数据。安装后会�
 pnpm install-plugins -- --clients=chatgpt
 ```
 
-该命令会更新 `$CHATGPT_HOME/hooks.json`，默认位置是 `~/.chatgpt/hooks.json`。使用自定义
+该命令会更新 `$CODEX_HOME/hooks.json`，默认位置是 `~/.codex/hooks.json`。使用自定义
 ChatGPT Home 时执行：
 
 ```bash
-pnpm install-plugins -- --clients=chatgpt --chatgpt-home=/path/to/.chatgpt
+pnpm install-plugins -- --clients=chatgpt --codex-home=/path/to/.codex
 ```
 
 安装后重启 ChatGPT，进入需要观测的项目并新建会话：
@@ -464,7 +464,7 @@ tail -n 1 ~/.astrox/workbuddy/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
 | --- | --- | --- |
 | Trae | `<workspace>/.trae/hooks.json` | 会话开始、提示词、工具开始/结果、停止、通知 |
 | Claude Code | `~/.claude/settings.json` 或 `<workspace>/.claude/settings.local.json` | 会话、提示词、工具、失败、权限、通知、子智能体、压缩、停止 |
-| ChatGPT | `$CHATGPT_HOME/hooks.json` | 会话、提示词、工具、权限、上下文压缩、子智能体、中断、停止 |
+| ChatGPT | `$CODEX_HOME/hooks.json` | 会话、提示词、工具、权限、上下文压缩、子智能体、中断、停止 |
 | DeepSeek Harness | `$DSH_HOME/profiles/<profile>/package.json` | 会话、提示词、模型回复、工具、推理、结束与中断 |
 | WorkBuddy | `$CODEBUDDY_HOME/settings.json` 或 `<workspace>/.codebuddy/settings.json` | 会话、提示词、工具、权限、通知、任务、Elicitation、压缩、失败与停止 |
 
@@ -896,7 +896,7 @@ node bin/astro.mjs serve
 node bin/astro.mjs install [--target DIR] [--clients trae,claude,chatgpt,deepseek,workbuddy] [--no-migrate]
 node bin/astro.mjs doctor [--scope user|project] [--deepseek-profile web]
 node bin/astro.mjs migrate [FILE_OR_DIR]
-node bin/astro.mjs import-chatgpt [FILE ...] [--chatgpt-home DIR]
+node bin/astro.mjs import-chatgpt [FILE ...] [--codex-home DIR]
 node bin/astro.mjs ingest [FILE] [--source NAME]
 ```
 
@@ -917,7 +917,7 @@ printf '%s\n' \
 
 ### ChatGPT 历史记录
 
-从 `$CHATGPT_HOME` 导入所有已持久化的活跃会话和归档会话：
+从 `$CODEX_HOME` 导入所有已持久化的活跃会话和归档会话：
 
 ```bash
 pnpm import-chatgpt
@@ -927,7 +927,7 @@ pnpm import-chatgpt
 
 ```bash
 node bin/astro.mjs import-chatgpt /path/to/rollout.jsonl
-node bin/astro.mjs import-chatgpt --chatgpt-home=/path/to/.chatgpt
+node bin/astro.mjs import-chatgpt --codex-home=/path/to/.codex
 ```
 
 事件 ID 由文件路径、行号、时间戳、事件类型和调用 ID 生成。重复导入未修改的文件

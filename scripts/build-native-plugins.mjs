@@ -22,7 +22,10 @@ const packageMetadata = JSON.parse(
 const pluginDefinitions = [
   {
     directory: "chatgpt-plugin",
-    manifest: join(".chatgpt-plugin", "plugin.json"),
+    // The CLI probes this directory name verbatim (.codex-plugin), so it
+    // must stay aligned with the shipped binary even though the client is
+    // now branded ChatGPT.
+    manifest: join(".codex-plugin", "plugin.json"),
   },
   {
     directory: "claude-plugin",

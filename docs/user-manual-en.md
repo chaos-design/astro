@@ -114,8 +114,8 @@ pnpm build:native-plugins
 Then install the ChatGPT plugin through the repository marketplace:
 
 ```bash
-chatgpt plugin marketplace add /absolute/path/to/astro
-chatgpt plugin add astro@astro-local
+codex plugin marketplace add /absolute/path/to/astro
+codex plugin add astro@astro-local
 ```
 
 Claude Code can load its native package directly:
@@ -136,7 +136,7 @@ for Trae and environments where native plugin installation is unavailable.
 
 #### 4.2.1 ChatGPT
 
-Install the current-user hook in `$CHATGPT_HOME/hooks.json`:
+Install the current-user hook in `$CODEX_HOME/hooks.json`:
 
 ```bash
 pnpm install-plugins -- --clients=chatgpt
@@ -145,10 +145,10 @@ pnpm install-plugins -- --clients=chatgpt
 For a non-default ChatGPT home:
 
 ```bash
-pnpm install-plugins -- --clients=chatgpt --chatgpt-home=/path/to/.chatgpt
+pnpm install-plugins -- --clients=chatgpt --codex-home=/path/to/.codex
 ```
 
-Restart ChatGPT, run `chatgpt` from the project to observe, and create a new
+Restart ChatGPT, run `codex` from the project to observe, and create a new
 session. Live events are appended to `~/.astrox/chatgpt/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl`. Import
 existing active and archived rollout files with:
 
@@ -1452,7 +1452,7 @@ node bin/astro.mjs import-chatgpt /path/to/rollout.jsonl
 Use another ChatGPT home:
 
 ```bash
-node bin/astro.mjs import-chatgpt --chatgpt-home=/path/to/.chatgpt
+node bin/astro.mjs import-chatgpt --codex-home=/path/to/.codex
 ```
 
 Deterministic IDs make unchanged imports idempotent.
@@ -1467,7 +1467,7 @@ astro-trace install [--target DIR] [--clients trae,claude,chatgpt,deepseek,workb
 astro-trace update [--no-deepseek] [--astro-home DIR]
 astro-trace doctor [--target DIR] [--scope user|project] [--deepseek-profile NAME]
 astro-trace migrate [FILE_OR_DIR] [--astro-home DIR]
-astro-trace import-chatgpt [FILE ...] [--chatgpt-home DIR]
+astro-trace import-chatgpt [FILE ...] [--codex-home DIR]
 astro-trace ingest [FILE] [--source NAME]
 ```
 

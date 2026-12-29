@@ -226,7 +226,7 @@ This prevents collisions when different agent platforms use the same native sess
 
 - Trae: `<workspace>/.trae/hooks.json`
 - Claude Code: `<workspace>/.claude/settings.local.json`
-- ChatGPT: `$CHATGPT_HOME/hooks.json`, normally `~/.chatgpt/hooks.json`
+- ChatGPT: `$CODEX_HOME/hooks.json`, normally `~/.codex/hooks.json`
 - WorkBuddy: `<workspace>/.codebuddy/settings.json` or
   `$CODEBUDDY_HOME/settings.json`
 

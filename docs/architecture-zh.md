@@ -213,7 +213,7 @@ source::sessionId
 
 - Trae：写入目标项目的 `.trae/hooks.json`。
 - Claude Code：写入目标项目的 `.claude/settings.local.json`。
-- ChatGPT：写入 `$CHATGPT_HOME/hooks.json`，默认 `~/.chatgpt/hooks.json`。
+- ChatGPT：写入 `$CODEX_HOME/hooks.json`，默认 `~/.codex/hooks.json`。
 - WorkBuddy：写入目标项目的 `.codebuddy/settings.json`，或用户级
   `$CODEBUDDY_HOME/settings.json`。
 

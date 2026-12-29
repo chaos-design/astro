@@ -19,6 +19,10 @@ function readJson(file) {
 
 export function hasInstalledHook(configFile, source) {
   const config = readJson(configFile);
+  // The ChatGPT source kept the pre-rename "codex" wire spelling in hook
+  // commands already trusted on installs from before the rename; both
+  // spellings normalize to the same source at record time.
+  const spellings = source === "chatgpt" ? ["chatgpt", "codex"] : [source];
   return Object.values(config?.hooks || {}).some(
     (groups) =>
       Array.isArray(groups) &&
@@ -30,7 +34,9 @@ export function hasInstalledHook(configFile, source) {
               typeof hook?.command === "string" &&
               (hook.command.includes("trace-recorder.cjs") ||
                 hook.command.includes("hook-recorder.cjs")) &&
-              hook.command.includes(`--source=${source}`),
+              spellings.some((spelling) =>
+                hook.command.includes(`--source=${spelling}`),
+              ),
           ),
       ),
   );

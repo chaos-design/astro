@@ -970,8 +970,8 @@
   (started from source, or an older install without a manifest) instead of a
   bare `unknown` the reader has to interpret.
 - Release strings are `v0.x.y-<YYYY-MM-DD_HH:mm:ss>` (semver line:
-  patch = fix, minor = feature), e.g. `v0.1.0-2026-12-21_21:53:49`. Dev
-  manifests hold the timestamp-stamped dev value (`0.1.0-…`) and the header
+  patch = fix, minor = feature), e.g. `v0.1.1-2026-12-21_21:53:49`. Dev
+  manifests hold the timestamp-stamped dev value (`0.1.1-…`) and the header
   adds the `v`; a bare timestamp loses the release line, so the semver base
   comes from `RELEASE_BASE` in `scripts/stamp-version.mjs`. A formal merge
   writes the clean semver (no suffix) and cuts the tag; `RELEASE_BASE` is

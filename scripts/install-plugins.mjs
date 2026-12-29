@@ -174,7 +174,11 @@ export function getHookCommand(source, installedRecorderFile, astroHome, eventNa
     `ASTRO_HOME=${shellPath(astroHome)}`,
     "node",
     shellPath(installedRecorderFile),
-    `--source=${source}`,
+    // The ChatGPT client keeps the pre-rename "codex" wire spelling: the
+    // CLI's hook-trust ledger recorded the original commands, and a
+    // rewritten command reopens the trust prompt while both spellings
+    // normalize to the same source at record time.
+    `--source=${source === "chatgpt" ? "codex" : source}`,
   ];
   if (source === "chatgpt") {
     parts.push("--quiet");
@@ -199,12 +203,23 @@ function readConfig(configFile) {
   };
 }
 
+// The ChatGPT source keeps the pre-rename "codex" wire spelling in every
+// command a trusted install already carries; match both so a refresh never
+// leaves the trusted group behind and starts an untrusted duplicate.
+function sourceMatchPatterns(source) {
+  return source === "chatgpt"
+    ? ["--source=chatgpt", "--source=codex"]
+    : [`--source=${source}`];
+}
+
 function isInstalled(group, source) {
   return group.hooks?.some(
     (hook) =>
       (hook.command?.includes("trace-recorder.cjs") ||
         hook.command?.includes("hook-recorder.cjs")) &&
-      hook.command?.includes(`--source=${source}`),
+      sourceMatchPatterns(source).some((pattern) =>
+        hook.command.includes(pattern),
+      ),
   );
 }
 
@@ -224,7 +239,9 @@ function installHookConfig(configFile, source, hookCommand) {
         (hook) =>
           (hook.command?.includes("trace-recorder.cjs") ||
             hook.command?.includes("hook-recorder.cjs")) &&
-          hook.command?.includes(`--source=${source}`),
+          sourceMatchPatterns(source).some((pattern) =>
+            hook.command.includes(pattern),
+          ),
       );
       installedHook.command = command;
       installedHook.timeout = 5;
@@ -618,8 +635,14 @@ export function installClients({
     },
   });
   const effectiveEnvironment = loadedConfig.environment;
+  // The ChatGPT client is served by the Codex CLI kernel, whose home is
+  // $CODEX_HOME (default ~/.codex); the pre-rename CHATGPT_HOME spelling is
+  // kept as a fallback only.
   const resolvedChatGPTHome =
-    chatgptHome || effectiveEnvironment.CHATGPT_HOME || join(homedir(), ".chatgpt");
+    chatgptHome ||
+    effectiveEnvironment.CODEX_HOME ||
+    effectiveEnvironment.CHATGPT_HOME ||
+    join(homedir(), ".codex");
   const resolvedClaudeHome =
     claudeHome ||
     effectiveEnvironment.CLAUDE_HOME ||
@@ -696,7 +719,7 @@ export function installClients({
     installed.push(
       installHookConfig(
         join(
-          resolveHomePath(resolvedChatGPTHome, join(homedir(), ".chatgpt")),
+          resolveHomePath(resolvedChatGPTHome, join(homedir(), ".codex")),
           "hooks.json",
         ),
         "chatgpt",
@@ -787,7 +810,8 @@ if (invokedFile === realpathSync(fileURLToPath(import.meta.url))) {
     .split(",")
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
-  const chatgptHome = getOption("chatgpt-home") || undefined;
+  const chatgptHome =
+    getOption("codex-home") || getOption("chatgpt-home") || undefined;
   const claudeHome = getOption("claude-home") || undefined;
   const workbuddyHome = getOption("workbuddy-home") || undefined;
   const dshHome = getOption("dsh-home") || undefined;

@@ -104,7 +104,7 @@ ASTRO_PORT=4320 pnpm dev
 - 创建、读取和删除 `dashboard-<port>.pid`；
 - 读取 `~/.astrox/plugins/astro` 中的独立运行时。
 
-ChatGPT 直接 Hook 安装还需要写入 `$CHATGPT_HOME/hooks.json`，默认是 `~/.chatgpt/hooks.json`。Claude 用户级安装需要写入 `~/.claude/settings.json`。Trae 项目级安装需要写入目标工作区的 `.trae/hooks.json`。DeepSeek 安装通过 `dsh plugin` 更新 `$DSH_HOME/profiles/<profile>`，默认 `$DSH_HOME=~/.dsh`。
+ChatGPT 直接 Hook 安装还需要写入 `$CODEX_HOME/hooks.json`，默认是 `~/.codex/hooks.json`。Claude 用户级安装需要写入 `~/.claude/settings.json`。Trae 项目级安装需要写入目标工作区的 `.trae/hooks.json`。DeepSeek 安装通过 `dsh plugin` 更新 `$DSH_HOME/profiles/<profile>`，默认 `$DSH_HOME=~/.dsh`。
 
 在带文件系统沙箱的 IDE 中，应将实际 `ASTRO_HOME` 和对应客户端配置目录加入写权限范围。不要把 `ASTRO_HOME` 指向一个只读项目副本。
 
@@ -131,7 +131,7 @@ find "$HOME/.astrox" -type f -name events.jsonl -print
 | `ASTRO_AUTO_OPEN` | `1` | 安装或 Agent 触发时自动启动控制台。 |
 | `ASTRO_CORS_ORIGINS` | 未设置（关闭跨域） | 允许读取本机 API 的部署页来源，等价配置项 `server.corsOrigins`。 |
 | `ASTRO_DEMO_EVENTS` | 未设置 | 示例数据集（`GET /api/demo-events`）路径覆盖。 |
-| `CHATGPT_HOME` | `~/.chatgpt` | ChatGPT 配置、活动和归档历史目录。 |
+| `CODEX_HOME` | `~/.codex` | ChatGPT 配置、活动和归档历史目录。 |
 
 全量参考（含 `ASTRO_PID_FILE`、`ASTRO_OPEN_BROWSER`、`ASTRO_TAKEOVER` 等内部变量）
 见 [部署指南](deployment-zh.md) §2.4。

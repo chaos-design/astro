@@ -101,7 +101,7 @@ The client process needs permission to:
 - create, read, and remove `dashboard-<port>.pid`;
 - read the standalone runtime under `~/.astrox/plugins/astro`.
 
-A direct ChatGPT install also writes `$CHATGPT_HOME/hooks.json`, normally `~/.chatgpt/hooks.json`. A user-scoped Claude install writes `~/.claude/settings.json`. A project-scoped Trae install writes `<workspace>/.trae/hooks.json`. DeepSeek installation uses `dsh plugin` to update `$DSH_HOME/profiles/<profile>`, with `$DSH_HOME=~/.dsh` by default.
+A direct ChatGPT install also writes `$CODEX_HOME/hooks.json`, normally `~/.codex/hooks.json`. A user-scoped Claude install writes `~/.claude/settings.json`. A project-scoped Trae install writes `<workspace>/.trae/hooks.json`. DeepSeek installation uses `dsh plugin` to update `$DSH_HOME/profiles/<profile>`, with `$DSH_HOME=~/.dsh` by default.
 
 In a sandboxed IDE, explicitly allow writes to the actual `ASTRO_HOME` and the selected client configuration directory. Do not point `ASTRO_HOME` at a read-only checkout.
 
@@ -128,7 +128,7 @@ If a hook reports `ASTRO event was not recorded`, check permissions and confirm 
 | `ASTRO_AUTO_OPEN` | `1` | Start the dashboard from installation or agent events. |
 | `ASTRO_CORS_ORIGINS` | unset (no CORS) | Origins allowed to read the local API; equivalent config field `server.corsOrigins`. |
 | `ASTRO_DEMO_EVENTS` | unset | Sample-dataset path override for `GET /api/demo-events`. |
-| `CHATGPT_HOME` | `~/.chatgpt` | ChatGPT configuration and history root. |
+| `CODEX_HOME` | `~/.codex` | ChatGPT configuration and history root. |
 
 The full reference (including the internal variables `ASTRO_PID_FILE`,
 `ASTRO_OPEN_BROWSER`, and `ASTRO_TAKEOVER`) lives in the

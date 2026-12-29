@@ -196,7 +196,7 @@ test("merges client hooks without replacing existing commands", () => {
   );
   assert.match(
     chatgpt.hooks.PreToolUse[0].hooks[0].command,
-    /--source=chatgpt/,
+    /--source=codex/,
   );
   assert.match(chatgpt.hooks.PreToolUse[0].hooks[0].command, /--quiet/);
   assert.ok(chatgpt.hooks.SessionEnd);

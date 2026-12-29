@@ -105,8 +105,8 @@ pnpm build:native-plugins
 然后通过当前仓库的 marketplace 安装 ChatGPT 插件：
 
 ```bash
-chatgpt plugin marketplace add /absolute/path/to/astro
-chatgpt plugin add astro@astro-local
+codex plugin marketplace add /absolute/path/to/astro
+codex plugin add astro@astro-local
 ```
 
 Claude Code 可以直接加载原生插件：
@@ -127,7 +127,7 @@ claude plugin install astro@astro-local --scope user
 
 #### 4.2.1 ChatGPT
 
-将当前用户的 Hook 安装到 `$CHATGPT_HOME/hooks.json`：
+将当前用户的 Hook 安装到 `$CODEX_HOME/hooks.json`：
 
 ```bash
 pnpm install-plugins -- --clients=chatgpt
@@ -136,7 +136,7 @@ pnpm install-plugins -- --clients=chatgpt
 使用非默认 ChatGPT Home：
 
 ```bash
-pnpm install-plugins -- --clients=chatgpt --chatgpt-home=/path/to/.chatgpt
+pnpm install-plugins -- --clients=chatgpt --codex-home=/path/to/.codex
 ```
 
 安装后重启 ChatGPT，在需要观测的项目中执行 `chatgpt` 并新建会话。实时事件写入
@@ -1034,7 +1034,7 @@ node bin/astro.mjs import-chatgpt /path/to/rollout.jsonl
 指定 ChatGPT Home：
 
 ```bash
-node bin/astro.mjs import-chatgpt --chatgpt-home=/path/to/.chatgpt
+node bin/astro.mjs import-chatgpt --codex-home=/path/to/.codex
 ```
 
 导入器生成确定性事件 ID，因此同一文件重复导入时不会产生重复事件。
@@ -1049,7 +1049,7 @@ astro-trace install [--target DIR] [--clients trae,claude,chatgpt,deepseek,workb
 astro-trace update [--no-deepseek]
 astro-trace doctor [--target DIR] [--scope user|project] [--deepseek-profile NAME]
 astro-trace migrate [FILE_OR_DIR] [--astro-home DIR]
-astro-trace import-chatgpt [FILE ...] [--chatgpt-home DIR]
+astro-trace import-chatgpt [FILE ...] [--codex-home DIR]
 astro-trace ingest [FILE] [--source NAME]
 ```
 

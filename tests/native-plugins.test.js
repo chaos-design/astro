@@ -26,7 +26,7 @@ function getHandlers(hooks) {
 test("native plugin manifests and marketplaces reference local packages", () => {
   const packageMetadata = readJson("package.json");
   const chatgptManifest = readJson(
-    "chatgpt-plugin/.chatgpt-plugin/plugin.json",
+    "chatgpt-plugin/.codex-plugin/plugin.json",
   );
   const claudeManifest = readJson(
     "claude-plugin/.claude-plugin/plugin.json",
@@ -118,7 +118,7 @@ test("native plugin hooks use portable plugin-root paths", () => {
     chatgptHandlers.every(
       (handler) =>
         handler.command.includes("${PLUGIN_ROOT}") &&
-        handler.command.includes("--source=chatgpt") &&
+        handler.command.includes("--source=codex") &&
         handler.command.includes("--quiet"),
     ),
   );

@@ -742,7 +742,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
 - The release string is **`v0.x.y-<YYYY-MM-DD_HH:mm:ss>`** (semver line: patch =
   fix, minor = feature; dev cuts may be timestamp-stamped), never a bare
   timestamp and never a hand-bumped semver alone. `scripts/stamp-version.mjs`
-  writes `0.1.0-2026-12-21_21:53:49`-style dev values (without the leading `v`;
+  writes `0.1.1-2026-12-21_21:53:49`-style dev values (without the leading `v`;
   the header adds it) into all eight package manifests (root +
   opencode/deepseek/pi `package.json` + the four per-client `plugin.json`
   under hidden `.*/` dirs) and `src/config/app-config.ts`'s `appVersion`.
