@@ -13026,6 +13026,7 @@ pre,
 }
 
 .agent-transcript__jump,
+.agent-transcript__pending,
 .agent-transcript__todos-pill {
   display: inline-flex;
   align-items: center;
@@ -13067,6 +13068,22 @@ pre,
 
 .agent-transcript__jump.is-settled svg {
   color: var(--muted);
+}
+
+/* A live run that has not left the tail yet shows its waiting state as a
+   spinner pill instead of a jump control — same slot, same size. The
+   settled / historical read never shows a status pill: it stays a plain
+   quick-scroll affordance. */
+.agent-transcript__pending {
+  border: 1px solid color-mix(in srgb, var(--teal) 40%, var(--line-bright));
+  background: color-mix(in srgb, var(--panel) 90%, var(--teal) 8%);
+  color: var(--muted);
+}
+
+.agent-transcript__pending svg {
+  width: 12px;
+  height: 12px;
+  color: var(--teal);
 }
 
 .agent-step {

@@ -95,7 +95,7 @@ test("bottom controls stack vertically with identical pill sizing", () => {
   );
   assert.match(
     styles,
-    /\.agent-transcript__jump,\s*\.agent-transcript__todos-pill \{[\s\S]*?height: 30px;[\s\S]*?padding: 7px 13px;/,
+    /\.agent-transcript__jump,\s*\.agent-transcript__pending,\s*\.agent-transcript__todos-pill \{[\s\S]*?height: 30px;[\s\S]*?padding: 7px 13px;/,
   );
   assert.match(
     styles,

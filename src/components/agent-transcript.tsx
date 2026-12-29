@@ -2168,7 +2168,16 @@ function AgentTranscriptView({
               else — and both stay pinned to the surface while the step
               list scrolls. */}
           <div className="agent-transcript__status-bar-row">
-            {showJump ? (
+            {live && !showJump ? (
+              <div
+                aria-live="polite"
+                className="agent-transcript__pending"
+                role="status"
+              >
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
+                <span>正在等待新消息…</span>
+              </div>
+            ) : (
               <button
                 className={cn("agent-transcript__jump", !live && "is-settled")}
                 onClick={jumpToLatest}
@@ -2191,7 +2200,7 @@ function AgentTranscriptView({
                   </>
                 )}
               </button>
-            ) : null}
+            )}
           </div>
           <div className="agent-transcript__status-bar-row">
             <AgentTodoPanel items={todos} executing={live} />

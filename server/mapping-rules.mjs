@@ -2,7 +2,36 @@ import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { resolve } from "node:path";
-import engine from "../shared/mapping-rules.cjs";
+import { createRequire } from "node:module";
+
+/**
+ * The mapping-rule engine has one implementation, in `shared/`. In a
+ * repository checkout it sits next to this file as `../shared/`, but
+ * `scripts/build-native-plugins.mjs` mirrors that same file into each
+ * portable per-client plugin's `plugin/` directory, and copies this file
+ * into `<client>/server/`. There the engine is `../plugin/mapping-rules.cjs`
+ * and `../shared/` does not exist. Resolve either spelling so the service
+ * starts in both layouts instead of crashing with ERR_MODULE_NOT_FOUND.
+ */
+const requireCjs = createRequire(import.meta.url);
+function loadMappingEngine() {
+  for (const rel of ["../shared/mapping-rules.cjs", "../plugin/mapping-rules.cjs"]) {
+    try {
+      return requireCjs(rel);
+    } catch (error) {
+      if (
+        error.code !== "MODULE_NOT_FOUND" &&
+        error.code !== "ERR_MODULE_NOT_FOUND"
+      ) {
+        throw error;
+      }
+    }
+  }
+  throw new Error(
+    "mapping-rules engine not found (looked in ../shared/ and ../plugin/)",
+  );
+}
+const engine = loadMappingEngine();
 
 const MAX_REMOTE_BYTES = 512 * 1024;
 const REMOTE_TIMEOUT_MS = 10_000;

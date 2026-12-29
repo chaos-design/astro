@@ -241,9 +241,11 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   // must never scroll the view mid-list or disarm follow — the append pin
   // owns the bottom, and only an explicit pick locates an older step.
   assert.match(agentTranscript, /if \(!explicit && !isLastStep\)/);
-  // The status bar carries only two controls (jump + todos) stacked
-  // vertically; the old message-status pill is gone.
-  assert.doesNotMatch(agentTranscript, /agent-transcript__pending/);
+  // The status bar stacks vertically: the live waiting / jump control on top,
+  // the todos pill underneath. The settled "消息已结束" pill is gone; the live
+  // "正在等待新消息…" spinner stays when the reader is at the tail.
+  assert.match(agentTranscript, /agent-transcript__pending/);
+  assert.match(agentTranscript, /live && !showJump/);
   assert.doesNotMatch(agentTranscript, /消息已结束/);
   assert.match(agentTranscript, /快速滚动到底部/);
   assert.match(agentTranscript, /ChevronsDown/);
