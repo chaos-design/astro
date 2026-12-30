@@ -336,3 +336,17 @@ test("LOAD EARLIER shows a busy state while the deeper snapshot is in flight", (
     /\.run-history__load-spinner \{[\s\S]*?animation:\s*run-history-reload-spin/,
   );
 });
+
+test("gives the executing row the six-line title even in a dense list", () => {
+  // The dense list clamps titles at two lines, but the running message is the
+  // freshest content on the panel — its prompt is being written now — so it
+  // keeps the sparse six-line ceiling. Finished rows stay on the two-line cut
+  // (their full title is one hover away).
+  const denseLive = cssRule(
+    ".run-history__list:not(.is-sparse) .run-history__row.is-live .run-history__copy > strong",
+  );
+  assert.match(denseLive, /-webkit-line-clamp:\s*6/);
+  // The finished-row cut the exception carves out is still the two-line clamp.
+  const finished = cssRule(".run-history__copy > strong");
+  assert.match(finished, /-webkit-line-clamp:\s*2/);
+});
