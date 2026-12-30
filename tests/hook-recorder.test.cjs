@@ -143,15 +143,15 @@ test("keeps an explicit payload status instead of the inferred one", () => {
   assert.equal(event.status, "rate_limited");
 });
 
-test("folds a Codex turn.failed record into Stop with a failed status", () => {
+test("folds a ChatGPT turn.failed record into Stop with a failed status", () => {
   const event = createTraceEvent(
     {
       type: "turn.failed",
-      thread_id: "codex-thread",
+      thread_id: "chatgpt-thread",
       payload: { type: "turn.failed", error: "upstream failure" },
     },
     {
-      source: "codex",
+      source: "chatgpt",
       capturedAt: "2026-09-07T08:00:00.000Z",
     },
   );
@@ -535,6 +535,7 @@ test("hook output reports the reused page and preserves quiet-mode stdout", (t) 
   for (const file of [
     "runtime-config.cjs",
     "trace-recorder.cjs",
+    "transcript-enrich.cjs",
     "storage-paths.cjs",
   ]) {
     fs.copyFileSync(
@@ -549,7 +550,7 @@ test("hook output reports the reused page and preserves quiet-mode stdout", (t) 
     );
   }
   fs.cpSync(
-    path.join(__dirname, "..", "codex-plugin", "plugin", "vendor"),
+    path.join(__dirname, "..", "chatgpt-plugin", "plugin", "vendor"),
     path.join(runtime, "plugin", "vendor"),
     { recursive: true },
   );
@@ -626,7 +627,7 @@ test("reuses a compatible dashboard from another ASTRO installation", (t) => {
 
   assert.equal(
     launchDashboardForEvents(
-      [{ eventName: "SessionStart", source: "codex" }],
+      [{ eventName: "SessionStart", source: "chatgpt" }],
       { ASTRO_HOME: astroHome, ASTRO_PORT: "4401" },
       {
         dashboardFile: requestedDashboard,
@@ -990,4 +991,33 @@ test("records WorkBuddy hooks that carry no stdin payload", () => {
   assert.equal(event.workspaceId, createWorkspaceId(projectDir));
   fs.rmSync(astroHome, { recursive: true, force: true });
   fs.rmSync(projectDir, { recursive: true, force: true });
+});
+
+test("recovered steps inherit the host workspace so a resumed session stays one row", () => {
+  const host = createTraceEvent(
+    {
+      session_id: "resumed-session",
+      hook_event_name: "Stop",
+      cwd: "/tmp/project-a",
+    },
+    { source: "zcode", capturedAt: "2026-12-19T08:00:00.000Z" },
+  );
+  // The transcript was written while the agent worked in another directory.
+  const recovered = createTraceEvent(
+    {
+      id: "transcript:resumed-session:1",
+      session_id: "resumed-session",
+      eventName: "Reasoning",
+      cwd: "/tmp/project-b",
+      recoveredFrom: "transcript",
+    },
+    {
+      source: "zcode",
+      capturedAt: "2026-12-19T07:59:00.000Z",
+      workspaceId: host.workspaceId,
+    },
+  );
+  assert.equal(recovered.sessionId, host.sessionId);
+  assert.equal(recovered.workspaceId, host.workspaceId);
+  assert.notEqual(createWorkspaceId("/tmp/project-b"), host.workspaceId);
 });

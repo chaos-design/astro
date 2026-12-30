@@ -10,8 +10,11 @@ import {
   getRunHistoryDisplayStatus,
   getRunHistoryDuration,
   getRunHistoryTerminalInfo,
+  getRunStatusTone,
+  isFreshLiveRun,
   isLiveRunStatus,
   isSparseRunHistoryList,
+  isUserQuestionWaitingRun,
   quantizeTimestamp,
   RUN_HISTORY_COARSE_REFRESH_MS,
   RUN_HISTORY_LIVE_WINDOW_MS,
@@ -22,6 +25,25 @@ import {
   toggleExpandedRun,
 } from "../src/lib/run-history-state.ts";
 import type { TraceRunStatus } from "../src/types/trace.ts";
+
+test("a terminated run's tone follows its reason: normal / warning / abnormal", () => {
+  // A host closing a session is a normal ending, not a failed one; a timeout
+  // is a warning; aborted / interrupted / error are abnormal. The raw status
+  // stays `terminated` — this is display-only.
+  assert.equal(getRunStatusTone("terminated", "session-end"), "normal");
+  assert.equal(getRunStatusTone("terminated", "completed"), "normal");
+  assert.equal(getRunStatusTone("terminated", "timeout"), "warning");
+  assert.equal(getRunStatusTone("terminated", "aborted"), "abnormal");
+  assert.equal(getRunStatusTone("terminated", "interrupted"), "abnormal");
+  assert.equal(getRunStatusTone("terminated", "error"), "abnormal");
+  assert.equal(getRunStatusTone("terminated", null), "abnormal");
+  // Other statuses keep their familiar tone.
+  assert.equal(getRunStatusTone("complete"), "normal");
+  assert.equal(getRunStatusTone("failed"), "abnormal");
+  assert.equal(getRunStatusTone("active"), "running");
+  assert.equal(getRunStatusTone("waiting"), "waiting");
+  assert.equal(getRunStatusTone("demo"), "demo");
+});
 
 test("derives the parent row status from the last Prompt run", () => {
   const cases = [
@@ -87,7 +109,8 @@ test("times the parent row on the executing Prompt, not the session", () => {
     { duration: 0, start: 10_000, status: "active" },
   ] as const;
 
-  assert.equal(getRunHistoryDuration(session, [...prompts], now), 1_000);
+  // The parent row is the session span (first to last message), uncapped.
+  assert.equal(getRunHistoryDuration(session, [...prompts], now), 9_000);
 
   for (const status of [
     "complete",
@@ -100,8 +123,8 @@ test("times the parent row on the executing Prompt, not the session", () => {
         [{ duration: 0, start: 10_000, status }],
         now,
       ),
-      session.duration,
-      `${status} latest Prompt should freeze the parent duration`,
+      0,
+      `${status} Prompt contributes only its own send-to-end span`,
     );
   }
 
@@ -237,6 +260,34 @@ test("a run silent past the live window no longer displays as executing", () => 
   );
 });
 
+test("a 15-minute no-progress wait stays executing until the wake-up lands", () => {
+  const start = 1_000;
+  const lastEventAt = start + 5_000;
+  const run = {
+    duration: 5_000,
+    start,
+    end: lastEventAt,
+    status: "active",
+  } as const;
+  const fifteenMinutes = 15 * 60_000;
+  assert.ok(RUN_HISTORY_LIVE_WINDOW_MS > fifteenMinutes);
+  assert.equal(
+    getRunDisplayState(run, lastEventAt + fifteenMinutes, Infinity).status,
+    "active",
+  );
+  // A wake-up event refreshes `end`, so the executing message stays findable
+  // in the message list and the live index agrees with the row.
+  const awakened = { ...run, end: lastEventAt + fifteenMinutes };
+  assert.equal(
+    getRunDisplayState(awakened, awakened.end + 1_000, Infinity).status,
+    "active",
+  );
+  assert.equal(
+    isFreshLiveRun("active", awakened.end, awakened.end + 1_000),
+    true,
+  );
+});
+
 test("a waiting run keeps its longer freshness rope before terminating", () => {
   const start = 1_000;
   const run = {
@@ -306,7 +357,7 @@ test("the parent display terminates when its newest Prompt went stale", () => {
   // The terminal info explains the flip as a timeout, not a recorded reason.
   assert.deepEqual(
     getRunHistoryTerminalInfo(session, activePrompt, staleAt, timeout),
-    { detail: null, reason: "timeout" },
+    { detail: null, reason: "timeout", resumedFromFailure: false },
   );
 });
 
@@ -504,7 +555,7 @@ test("reports why a run ended, including the display-timeout case", () => {
       [{ duration: 4_000, start: 1_000, status: "terminated" }],
       10_000,
     ),
-    { detail: "user abort", reason: "interrupted" },
+    { detail: "user abort", reason: "interrupted", resumedFromFailure: false },
   );
 
   // A live run that only looks terminated because the display timeout elapsed
@@ -523,10 +574,68 @@ test("reports why a run ended, including the display-timeout case", () => {
       live.start + timeout + 1,
       timeout,
     ),
-    { detail: null, reason: "timeout" },
+    { detail: null, reason: "timeout", resumedFromFailure: false },
   );
   assert.deepEqual(
     getRunHistoryTerminalInfo(live, livePrompt, live.start + 10, timeout),
-    { detail: null, reason: null },
+    { detail: null, reason: null, resumedFromFailure: false },
   );
+});
+
+test("a run waiting on a user question is presented as running", () => {
+  const event = (eventName: string) => ({
+    schemaVersion: 1,
+    id: `event-${eventName}`,
+    capturedAt: "2026-11-21T03:00:00.000Z",
+    source: "workbuddy",
+    sourceVersion: null,
+    workspaceId: "workspace",
+    sessionId: "session",
+    turnId: null,
+    parentId: null,
+    eventName,
+    nativeEventName: eventName,
+    toolUseId: null,
+    toolName: null,
+    cwd: null,
+    status: null,
+    sequence: 1,
+    payload: {},
+    locator: "",
+  });
+
+  assert.equal(
+    isUserQuestionWaitingRun("waiting", [event("UserQuestion")]),
+    true,
+  );
+  // A rate-limit / permission-signal wait is not a user question and keeps
+  // its distinct WAITING capsule.
+  assert.equal(
+    isUserQuestionWaitingRun("waiting", [event("Notification")]),
+    false,
+  );
+  // An answered question leaves the run active; an earlier question must not
+  // make that run look like it is still waiting.
+  assert.equal(
+    isUserQuestionWaitingRun("active", [
+      event("UserQuestion"),
+      event("PostToolUse"),
+    ]),
+    false,
+  );
+  assert.equal(isUserQuestionWaitingRun("waiting", []), false);
+});
+
+test("the parent span is not capped at the active-run timeout", () => {
+  const timeout = 24 * 60 * 60 * 1_000;
+  const session = {
+    duration: timeout * 3,
+    start: 1_000,
+    status: "complete",
+  } as const;
+  const prompts = [
+    { duration: timeout, start: 1_000, status: "complete" },
+    { duration: timeout * 2, start: timeout + 1_000, status: "complete" },
+  ] as const;
+  assert.equal(getRunHistoryDuration(session, [...prompts], 1, timeout), timeout * 3);
 });

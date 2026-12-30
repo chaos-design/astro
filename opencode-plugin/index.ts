@@ -3,12 +3,14 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claimSession } from "./claim";
+import { claimSession } from "./claim.ts";
 import {
   isTerminalEventName,
   mapOpenCodeEvent,
+  openCodeTextMessageId,
+  opencodeEventDirectory,
   type AstroPayload,
-} from "./mapping";
+} from "./mapping.ts";
 
 type AstroRecorder = {
   resolveAstroHome?: (environment?: NodeJS.ProcessEnv) => string;
@@ -33,6 +35,19 @@ const recorderCandidates = [
 
 const source = "opencode";
 const flushIntervalMs = 150;
+
+// The installed adapter's own manifest is the single source of truth for which
+// capture code wrote an event. Stamping it lets the console see a stale process
+// still emitting an old version after a reinstall (the restart gap that made
+// an outdated plugin look like "messages not syncing").
+const pluginRequire = createRequire(import.meta.url);
+const captureVersion = (() => {
+  try {
+    return String(pluginRequire("./package.json").version || "");
+  } catch {
+    return "";
+  }
+})();
 
 /**
  * A session is recorded by exactly one plugin instance. OpenCode can keep an
@@ -125,8 +140,38 @@ export default {
     };
 
     const enqueue = (payload: AstroPayload) => {
-      queue.push(payload);
+      queue.push(captureVersion ? { ...payload, captureVersion } : payload);
       timer ??= setTimeout(flush, flushIntervalMs);
+    };
+
+    // `session.text.delta` is the only live carrier of assistant text; the
+    // complete value arrives later in `session.text.ended`. Accumulate the
+    // deltas per message so the console can show content while the main agent
+    // is still executing instead of waiting for the final part boundary.
+    const liveText = new Map<
+      string,
+      { text: string; lastAt: number; lastWritten: string }
+    >();
+    // A host can redeliver `session.text.ended`. Remember the last final text
+    // per reply so an exact replay is dropped, but a new delta for the same key
+    // clears it — two legitimate replies may legitimately read the same text.
+    const lastEndedText = new Map<string, string>();
+    const liveTextIntervalMs = 800;
+
+    const claimIfNeeded = (sessionId: string): boolean => {
+      if (ownedSessions.has(sessionId)) {
+        return true;
+      }
+      if (foreignSessions.has(sessionId)) {
+        return false;
+      }
+      if (claimSession(sessionId, { home: resolveAstroHome(), source })) {
+        ownedSessions.add(sessionId);
+        return true;
+      }
+      // Another live instance owns this session.
+      foreignSessions.add(sessionId);
+      return false;
     };
 
     const emit = (event: any) => {
@@ -134,12 +179,17 @@ export default {
       if (!sessionId) {
         return;
       }
-      const eventDirectory =
-        event?.location?.directory ||
-        event?.data?.location?.directory ||
-        sessionDirs.get(sessionId) ||
-        "";
-      if (eventDirectory) {
+      // Durable `session.text.*` events carry no location envelope: a session
+      // created before this plugin loaded has no `session.created` to learn
+      // from. Falling back to this instance's location lets those messages
+      // through; the claim below still guarantees one recorder per session.
+      const eventDirectory = opencodeEventDirectory(
+        event,
+        sessionDirs.get(sessionId) ?? location,
+      );
+      // Never remember a foreign directory: one mislabelled event would
+      // otherwise poison every later envelope-less event in the session.
+      if (eventDirectory === location) {
         sessionDirs.set(sessionId, eventDirectory);
       }
       // The event stream is global and every location runs a plugin instance,
@@ -147,15 +197,62 @@ export default {
       if (!eventDirectory || eventDirectory !== location) {
         return;
       }
-      if (foreignSessions.has(sessionId)) {
+
+      // Use the same reply identity as the final `session.text.ended` event:
+      // `assistantMessageID` + the per-part `ordinal` / `textID`, so a streamed
+      // snapshot and its final message share one id and multi-part replies do
+      // not merge into one.
+      const messageId = openCodeTextMessageId(event?.data) || null;
+      // Keep the accumulator keyed when the host omits an id, but never write
+      // "default" into the trace: the console treats a missing id as absent
+      // and merges the snapshots with the final message through its fallback.
+      const textKey = `${sessionId}:${messageId ?? "default"}`;
+      if (event?.type === "session.text.delta") {
+        const delta = event?.data?.delta;
+        if (typeof delta === "string" && delta) {
+          lastEndedText.delete(textKey);
+          const state = liveText.get(textKey) ?? {
+            text: "",
+            lastAt: 0,
+            lastWritten: "",
+          };
+          state.text += delta;
+          const now = Date.now();
+          if (
+            now - state.lastAt >= liveTextIntervalMs &&
+            claimIfNeeded(sessionId)
+          ) {
+            state.lastAt = now;
+            state.lastWritten = state.text;
+            enqueue({
+              eventName: "AgentMessage",
+              sessionId,
+              cwd: eventDirectory,
+              message: state.text,
+              streamed: true,
+              // Snapshots and the final message share one id so the console
+              // can merge the accumulated prefixes into a single reply.
+              ...(messageId ? { messageId } : {}),
+            });
+          }
+          liveText.set(textKey, state);
+        }
         return;
       }
-      if (!ownedSessions.has(sessionId)) {
-        if (claimSession(sessionId, { home: resolveAstroHome(), source })) {
-          ownedSessions.add(sessionId);
-        } else {
-          // Another live instance owns this session.
-          foreignSessions.add(sessionId);
+      if (event?.type === "session.text.ended") {
+        const state = liveText.get(textKey);
+        const finalText = String(event?.data?.text ?? "");
+        if (lastEndedText.get(textKey) === finalText) {
+          return;
+        }
+        lastEndedText.set(textKey, finalText);
+        // A throttled snapshot can already carry the complete message (a short
+        // reply, or no delta after the last snapshot). Writing `session.text.ended`
+        // again produced a second, identical AgentMessage row in the LOG. The
+        // streamed snapshot is already the full content — keep only that one.
+        const alreadyWritten = Boolean(state && state.lastWritten === finalText);
+        liveText.delete(textKey);
+        if (alreadyWritten) {
           return;
         }
       }
@@ -169,6 +266,11 @@ export default {
         toolName: toolKey ? toolNames.get(toolKey) : undefined,
       });
       if (!payloads.length) {
+        return;
+      }
+      // Claim only once there is something to record. An unmapped event must
+      // not hand a session to an instance that will never write any trace.
+      if (!claimIfNeeded(sessionId)) {
         return;
       }
       if (!startedSessions.has(sessionId)) {
@@ -188,8 +290,13 @@ export default {
             continue;
           }
           lastTerminal.set(sessionId, payload.eventName);
-        } else if (payload.eventName === "Notification") {
-          // A new model step means the previous terminal no longer dedupes.
+        } else if (
+          payload.eventName === "Notification" ||
+          payload.eventName === "UserPromptSubmit"
+        ) {
+          // A new model step or a new prompt makes the previous terminal
+          // stale; without the prompt case every turn after the first loses
+          // its Stop and the run never reaches a terminal state.
           lastTerminal.delete(sessionId);
         }
         enqueue({ sessionId, cwd: eventDirectory, ...payload });

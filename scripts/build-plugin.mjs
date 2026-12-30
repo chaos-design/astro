@@ -52,8 +52,8 @@ writeFileSync(
       name: "astro-plugin",
       version: packageMetadata.version,
       description:
-        "ASTRO local-first trace integrations for Trae, Claude Code, Codex, DeepSeek Harness, and WorkBuddy.",
-      license: "UNLICENSED",
+        "ASTRO local-first trace integrations for Trae, Claude Code, ChatGPT, DeepSeek Harness, and WorkBuddy.",
+      license: packageMetadata.license,
       type: "module",
       bin: {
         "astro-trace": "bin/astro.mjs",

@@ -1,17 +1,20 @@
+import { formatPerfDuration } from "./duration-label.ts";
+
 /**
  * Dependency-free performance instrumentation for the studio frontend.
  *
  * The metrics stay cheap enough to always run: two PerformanceObservers
  * (long tasks, resource timings) plus paint entries, a bounded list-render
- * ring, and a scroll FPS tracker that only samples while the list actually
- * scrolls. Every value is readable from one place — `window.__astroPerf` —
+ * ring, a scroll FPS tracker that only samples while the list actually
+ * scrolls, and a resident page-FPS sampler that reads the page itself once a
+ * second. Every value is readable from one place — `window.__astroPerf` —
  * so a before/after comparison of an optimization reads a single consistent
  * snapshot instead of ad-hoc console timing.
  *
  * The visible HUD is strictly opt-in: it is armed by the Settings → 性能
  * preference (a browser-local `ASTROX_PERF_HUD` flag), never by a URL
  * parameter. It floats at the bottom edge of the page: a collapsed pill
- * carries two headline numbers, and expanding it grows **upward** from the
+ * carries the page FPS, and expanding it grows **upward** from the
  * pill — the tone legend and three tone-coded summary tiles stay resident at
  * the top (scrolling the panel never moves them out of view) and every metric
  * section is rendered expanded below them; only the detail rows scroll.
@@ -21,6 +24,10 @@ const LIST_RENDER_SAMPLE_LIMIT = 200;
 const SCROLL_FPS_SAMPLE_LIMIT = 100;
 /** Frame gap after the last scroll event at which a scroll sample closes. */
 const SCROLL_IDLE_MS = 400;
+/** The resident page-FPS window: one reading per second of painting. */
+export const PAGE_FPS_WINDOW_MS = 1000;
+/** Five minutes of one-second readings; enough to see a regression settle. */
+const PAGE_FPS_SAMPLE_LIMIT = 300;
 const HUD_UPDATE_MS = 500;
 
 export type ListRenderStats = {
@@ -38,6 +45,20 @@ export type ScrollFpsSample = {
   frames: number;
 };
 
+/**
+ * The page's own frame rate, sampled continuously (not only while the list
+ * scrolls): the number a reader means by "当前页面帧率". `frameMs` is the mean
+ * frame interval of the last window, so the same reading can be shown as fps
+ * or as milliseconds — the panel shows both.
+ */
+export type PageFpsStats = {
+  current: number;
+  average: number;
+  min: number;
+  samples: number;
+  frameMs: number;
+};
+
 export type PerfSnapshot = {
   /** Navigation start → the app's first committed render, in ms. */
   appReadyMs: number | null;
@@ -49,6 +70,8 @@ export type PerfSnapshot = {
     samples: number;
     worst: number;
   };
+  /** The page's own frame rate, independent of any scroll gesture. */
+  pageFps: PageFpsStats;
   listRender: ListRenderStats;
   network: {
     apiRequests: number;
@@ -61,20 +84,49 @@ export type PerfSnapshot = {
 
 type ResourceCategory = "api" | "asset";
 
-const listRenderSamples: number[] = [];
-let listRenderRows = 0;
-const scrollFpsSamples: number[] = [];
-let lastScrollFps = 0;
-let appReadyMs: number | null = null;
-let firstContentfulPaintMs: number | null = null;
-let largestContentfulPaintMs: number | null = null;
-const network = {
-  apiRequests: 0,
-  assetRequests: 0,
-  totalRequests: 0,
-  transferBytes: 0,
+/**
+ * One collector's samples. The app uses the exported singleton, while tests
+ * (and any future second console surface) can create an isolated
+ * {@link PerfMetrics} instance without sharing rings or paint marks.
+ */
+export type PerfState = {
+  listRenderSamples: number[];
+  listRenderRows: number;
+  scrollFpsSamples: number[];
+  lastScrollFps: number;
+  pageFpsSamples: number[];
+  pageFpsCurrent: number;
+  pageFpsFrameMs: number;
+  appReadyMs: number | null;
+  firstContentfulPaintMs: number | null;
+  largestContentfulPaintMs: number | null;
+  network: PerfSnapshot["network"];
+  longTasks: PerfSnapshot["longTasks"];
 };
-const longTasks = { count: 0, maxMs: 0, totalMs: 0 };
+
+function createPerfState(): PerfState {
+  return {
+    listRenderSamples: [],
+    listRenderRows: 0,
+    scrollFpsSamples: [],
+    lastScrollFps: 0,
+    pageFpsSamples: [],
+    pageFpsCurrent: 0,
+    pageFpsFrameMs: 0,
+    appReadyMs: null,
+    firstContentfulPaintMs: null,
+    largestContentfulPaintMs: null,
+    network: {
+      apiRequests: 0,
+      assetRequests: 0,
+      totalRequests: 0,
+      transferBytes: 0,
+    },
+    longTasks: { count: 0, maxMs: 0, totalMs: 0 },
+  };
+}
+
+const defaultPerfState = createPerfState();
 
 /** Whether a resource URL belongs to the trace API rather than a static asset. */
 export function isApiRequest(url: string): boolean {
@@ -97,68 +149,122 @@ export function computeFps(frames: number, elapsedMs: number): number {
   return Math.min(240, Math.round((frames / (elapsedMs / 1000)) * 10) / 10);
 }
 
-export function recordListRender(durationMs: number, rows: number) {
+export function recordListRender(
+  durationMs: number,
+  rows: number,
+  state: PerfState = defaultPerfState,
+) {
   if (!Number.isFinite(durationMs) || durationMs < 0) {
     return;
   }
-  listRenderSamples.push(durationMs);
-  if (listRenderSamples.length > LIST_RENDER_SAMPLE_LIMIT) {
-    listRenderSamples.shift();
+  state.listRenderSamples.push(durationMs);
+  if (state.listRenderSamples.length > LIST_RENDER_SAMPLE_LIMIT) {
+    state.listRenderSamples.shift();
   }
-  listRenderRows = rows;
+  state.listRenderRows = rows;
 }
 
-export function recordScrollSample(sample: ScrollFpsSample) {
-  lastScrollFps = sample.fps;
-  scrollFpsSamples.push(sample.fps);
-  if (scrollFpsSamples.length > SCROLL_FPS_SAMPLE_LIMIT) {
-    scrollFpsSamples.shift();
-  }
-}
-
-export function markAppReady(now = typeof performance === "undefined" ? 0 : performance.now()) {
-  if (appReadyMs === null && now > 0) {
-    appReadyMs = Math.round(now);
+export function recordScrollSample(
+  sample: ScrollFpsSample,
+  state: PerfState = defaultPerfState,
+) {
+  state.lastScrollFps = sample.fps;
+  state.scrollFpsSamples.push(sample.fps);
+  if (state.scrollFpsSamples.length > SCROLL_FPS_SAMPLE_LIMIT) {
+    state.scrollFpsSamples.shift();
   }
 }
 
-function readPaintEntries() {
+/**
+ * One closed page-FPS window. `frameMs` is recorded separately from fps so a
+ * 240Hz display and a 30Hz panel both read honestly: fps alone hides that a
+ * 120fps page can still miss a frame budget.
+ */
+export function recordPageFpsSample(
+  fps: number,
+  frameMs: number,
+  state: PerfState = defaultPerfState,
+) {
+  if (!Number.isFinite(fps) || fps < 0) {
+    return;
+  }
+  state.pageFpsCurrent = Math.round(fps * 10) / 10;
+  state.pageFpsFrameMs = Number.isFinite(frameMs) && frameMs > 0 ? frameMs : 0;
+  state.pageFpsSamples.push(state.pageFpsCurrent);
+  if (state.pageFpsSamples.length > PAGE_FPS_SAMPLE_LIMIT) {
+    state.pageFpsSamples.shift();
+  }
+}
+
+/** Aggregates the resident page-FPS ring for the snapshot and the panel. */
+export function summarizePageFps(
+  samples: readonly number[],
+  current: number,
+  frameMs: number,
+): PageFpsStats {
+  const total = samples.reduce((sum, value) => sum + value, 0);
+  return {
+    current,
+    average: samples.length
+      ? Math.round((total / samples.length) * 10) / 10
+      : 0,
+    min: samples.length ? Math.min(...samples) : 0,
+    samples: samples.length,
+    frameMs,
+  };
+}
+
+export function markAppReady(
+  now = typeof performance === "undefined" ? 0 : performance.now(),
+  state: PerfState = defaultPerfState,
+) {
+  if (state.appReadyMs === null && now > 0) {
+    state.appReadyMs = Math.round(now);
+  }
+}
+
+function readPaintEntries(state: PerfState) {
   if (typeof performance === "undefined" || !performance.getEntriesByType) {
     return;
   }
-  if (firstContentfulPaintMs === null) {
+  if (state.firstContentfulPaintMs === null) {
     const fcp = performance
       .getEntriesByType("paint")
       .find((entry) => entry.name === "first-contentful-paint");
-    firstContentfulPaintMs = fcp ? Math.round(fcp.startTime) : null;
+    state.firstContentfulPaintMs = fcp ? Math.round(fcp.startTime) : null;
   }
 }
 
-export function getPerfSnapshot(): PerfSnapshot {
-  readPaintEntries();
-  const listCount = listRenderSamples.length;
-  const listTotal = listRenderSamples.reduce((sum, ms) => sum + ms, 0);
-  const fpsSamples = scrollFpsSamples.length;
-  const fpsTotal = scrollFpsSamples.reduce((sum, fps) => sum + fps, 0);
+export function getPerfSnapshot(state: PerfState = defaultPerfState): PerfSnapshot {
+  readPaintEntries(state);
+  const listCount = state.listRenderSamples.length;
+  const listTotal = state.listRenderSamples.reduce((sum, ms) => sum + ms, 0);
+  const fpsSamples = state.scrollFpsSamples.length;
+  const fpsTotal = state.scrollFpsSamples.reduce((sum, fps) => sum + fps, 0);
   return {
-    appReadyMs,
-    firstContentfulPaintMs,
-    largestContentfulPaintMs,
+    appReadyMs: state.appReadyMs,
+    firstContentfulPaintMs: state.firstContentfulPaintMs,
+    largestContentfulPaintMs: state.largestContentfulPaintMs,
     scrollFps: {
       average: fpsSamples ? Math.round((fpsTotal / fpsSamples) * 10) / 10 : 0,
-      last: lastScrollFps,
+      last: state.lastScrollFps,
       samples: fpsSamples,
-      worst: fpsSamples ? Math.min(...scrollFpsSamples) : 0,
+      worst: fpsSamples ? Math.min(...state.scrollFpsSamples) : 0,
     },
+    pageFps: summarizePageFps(
+      state.pageFpsSamples,
+      state.pageFpsCurrent,
+      state.pageFpsFrameMs,
+    ),
     listRender: {
       count: listCount,
-      lastMs: listCount ? listRenderSamples[listCount - 1] : 0,
+      lastMs: listCount ? state.listRenderSamples[listCount - 1] : 0,
       averageMs: listCount ? Math.round((listTotal / listCount) * 100) / 100 : 0,
-      maxMs: listCount ? Math.max(...listRenderSamples) : 0,
-      lastRows: listRenderRows,
+      maxMs: listCount ? Math.max(...state.listRenderSamples) : 0,
+      lastRows: state.listRenderRows,
     },
-    network: { ...network },
-    longTasks: { ...longTasks },
+    network: { ...state.network },
+    longTasks: { ...state.longTasks },
   };
 }
 
@@ -168,7 +274,10 @@ export function getPerfSnapshot(): PerfSnapshot {
  * a gesture, and {@link SCROLL_IDLE_MS} without scroll events closes the
  * sample and stops the loop. Returns a disconnect function.
  */
-export function attachScrollFpsTracker(element: HTMLElement): () => void {
+export function attachScrollFpsTracker(
+  element: HTMLElement,
+  state: PerfState = defaultPerfState,
+): () => void {
   if (typeof window === "undefined" || typeof requestAnimationFrame === "undefined") {
     return () => undefined;
   }
@@ -181,11 +290,14 @@ export function attachScrollFpsTracker(element: HTMLElement): () => void {
     frame = 0;
     const durationMs = performance.now() - startedAt;
     if (frames > 0 && durationMs > 0) {
-      recordScrollSample({
-        durationMs: Math.round(durationMs),
-        fps: computeFps(frames, durationMs),
-        frames,
-      });
+      recordScrollSample(
+        {
+          durationMs: Math.round(durationMs),
+          fps: computeFps(frames, durationMs),
+          frames,
+        },
+        state,
+      );
     }
     frames = 0;
   };
@@ -219,21 +331,100 @@ export function attachScrollFpsTracker(element: HTMLElement): () => void {
 }
 
 /**
+ * The resident page-FPS sampler: one requestAnimationFrame loop that closes a
+ * reading every {@link PAGE_FPS_WINDOW_MS} and then keeps going. This is the
+ * number the HUD's headline shows — a page can be perfectly smooth while
+ * nobody scrolls, and the scroll tracker above deliberately samples nothing
+ * then. The loop is paused while the document is hidden (a background tab
+ * paints nothing, and counting rAF there would report a frame rate that does
+ * not exist), and resumes with a fresh window on return. Returns a disconnect
+ * function; it is idempotent.
+ */
+export function startPageFpsSampler(
+  state: PerfState = defaultPerfState,
+): () => void {
+  if (
+    typeof window === "undefined" ||
+    typeof document === "undefined" ||
+    typeof requestAnimationFrame === "undefined"
+  ) {
+    return () => undefined;
+  }
+  let frame = 0;
+  let frames = 0;
+  let startedAt = 0;
+  let stopped = false;
+
+  const tick = (now: number) => {
+    frames += 1;
+    const elapsed = now - startedAt;
+    if (elapsed >= PAGE_FPS_WINDOW_MS) {
+      recordPageFpsSample(
+        computeFps(frames, elapsed),
+        elapsed / Math.max(1, frames),
+        state,
+      );
+      frames = 0;
+      startedAt = now;
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  const start = () => {
+    if (stopped || frame) {
+      return;
+    }
+    frames = 0;
+    startedAt = performance.now();
+    frame = requestAnimationFrame(tick);
+  };
+  const stop = () => {
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+  };
+  const onVisibilityChange = () => {
+    if (document.hidden) {
+      stop();
+    } else {
+      start();
+    }
+  };
+
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  if (!document.hidden) {
+    start();
+  }
+
+  return () => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    stop();
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  };
+}
+
+/**
  * Installs the always-on observers (paint, long tasks, resource timings) and
  * exposes `window.__astroPerf.snapshot()`. Returns the disconnect function so
  * callers with a teardown path (tests, HMR) can remove them again.
  */
-export function installPerfMetrics(): () => void {
+export function installPerfMetrics(
+  state: PerfState = defaultPerfState,
+): () => void {
   if (typeof window === "undefined" || typeof PerformanceObserver === "undefined") {
     return () => undefined;
   }
 
+  const stopPageFps = startPageFpsSampler(state);
   const observers: PerformanceObserver[] = [];
   try {
     const paint = new PerformanceObserver((entries) => {
       for (const entry of entries.getEntries()) {
         if (entry.name === "first-contentful-paint") {
-          firstContentfulPaintMs = Math.round(entry.startTime);
+          state.firstContentfulPaintMs = Math.round(entry.startTime);
         }
       }
     });
@@ -246,7 +437,7 @@ export function installPerfMetrics(): () => void {
     const lcp = new PerformanceObserver((entries) => {
       const last = entries.getEntries().at(-1);
       if (last) {
-        largestContentfulPaintMs = Math.round(last.startTime);
+        state.largestContentfulPaintMs = Math.round(last.startTime);
       }
     });
     lcp.observe({ buffered: true, type: "largest-contentful-paint" } as PerformanceObserverInit);
@@ -257,9 +448,12 @@ export function installPerfMetrics(): () => void {
   try {
     const longtask = new PerformanceObserver((entries) => {
       for (const entry of entries.getEntries()) {
-        longTasks.count += 1;
-        longTasks.totalMs += entry.duration;
-        longTasks.maxMs = Math.max(longTasks.maxMs, Math.round(entry.duration));
+        state.longTasks.count += 1;
+        state.longTasks.totalMs += entry.duration;
+        state.longTasks.maxMs = Math.max(
+          state.longTasks.maxMs,
+          Math.round(entry.duration),
+        );
       }
     });
     longtask.observe({ buffered: true, type: "longtask" } as PerformanceObserverInit);
@@ -272,13 +466,13 @@ export function installPerfMetrics(): () => void {
       for (const entry of entries.getEntries()) {
         const resource = entry as PerformanceResourceTiming;
         const category = categorizeResource(resource.name);
-        network.totalRequests += 1;
+        state.network.totalRequests += 1;
         if (category === "api") {
-          network.apiRequests += 1;
+          state.network.apiRequests += 1;
         } else {
-          network.assetRequests += 1;
+          state.network.assetRequests += 1;
         }
-        network.transferBytes += resource.transferSize || 0;
+        state.network.transferBytes += resource.transferSize || 0;
       }
     });
     resource.observe({ buffered: true, type: "resource" } as PerformanceObserverInit);
@@ -288,10 +482,11 @@ export function installPerfMetrics(): () => void {
   }
 
   (window as typeof window & { __astroPerf?: unknown }).__astroPerf = {
-    snapshot: getPerfSnapshot,
+    snapshot: () => getPerfSnapshot(state),
   };
 
   return () => {
+    stopPageFps();
     for (const observer of observers) {
       observer.disconnect();
     }
@@ -299,10 +494,61 @@ export function installPerfMetrics(): () => void {
   };
 }
 
-/** One headline number for the collapsed pill, e.g. `60fps · 0.8ms`. */
+/**
+ * An instantiated collector. Every ring, paint mark and observer belongs to
+ * one instance, so a test can record into a fresh object instead of racing the
+ * module singleton's shared history. The app uses `perfMetrics` (and the
+ * function exports below) — this class only makes the state explicit.
+ */
+export class PerfMetrics {
+  readonly #state = createPerfState();
+
+  recordListRender(durationMs: number, rows: number): void {
+    recordListRender(durationMs, rows, this.#state);
+  }
+
+  recordScrollSample(sample: ScrollFpsSample): void {
+    recordScrollSample(sample, this.#state);
+  }
+
+  recordPageFpsSample(fps: number, frameMs: number): void {
+    recordPageFpsSample(fps, frameMs, this.#state);
+  }
+
+  markAppReady(now?: number): void {
+    markAppReady(now, this.#state);
+  }
+
+  snapshot(): PerfSnapshot {
+    return getPerfSnapshot(this.#state);
+  }
+
+  attachScrollFpsTracker(element: HTMLElement): () => void {
+    return attachScrollFpsTracker(element, this.#state);
+  }
+
+  startPageFpsSampler(): () => void {
+    return startPageFpsSampler(this.#state);
+  }
+
+  install(): () => void {
+    return installPerfMetrics(this.#state);
+  }
+}
+
+/** The app's single collector; the function exports below delegate to it. */
+export const perfMetrics = new PerfMetrics();
+
+/**
+ * One headline reading for the collapsed pill, e.g. `6.7 FPS`.
+ * The unit reads `FPS` in caps (the panel's own convention). The pill is the
+ * at-a-glance number; the frame interval (mean gap between two frames,
+ * `≈ 1000 / FPS`) repeats the same information, so it stays off the pill
+ * and only the expanded panel explains what a value means.
+ */
 export function formatHudHeadline(snapshot: PerfSnapshot): string {
-  const fps = snapshot.scrollFps.samples > 0 ? snapshot.scrollFps.average : snapshot.scrollFps.last;
-  return `${fps || "--"}fps · ${snapshot.listRender.averageMs.toFixed(1)}ms`;
+  const fps = snapshot.pageFps.current;
+  return `${fps || "--"} FPS`;
 }
 
 /**
@@ -387,13 +633,14 @@ export type HudTile = {
 };
 
 export function getHudTiles(snapshot: PerfSnapshot): HudTile[] {
-  const fps =
-    snapshot.scrollFps.samples > 0 ? snapshot.scrollFps.average : snapshot.scrollFps.last;
+  // The page's own rate, not the scroll-gesture average: the reader asks
+  // "当前页面帧率" and may not have scrolled at all since opening the panel.
+  const fps = snapshot.pageFps.current;
   const render = snapshot.listRender.averageMs;
   return [
     {
-      value: `${fps || "--"} fps`,
-      label: "滚动帧率",
+      value: `${fps || "--"} FPS`,
+      label: "页面帧率",
       tone: fps >= 50 ? "ok" : fps >= 30 ? "warn" : "bad",
     },
     {
@@ -437,11 +684,22 @@ const pillStyles: Partial<CSSStyleDeclaration> = {
   pointerEvents: "auto",
   display: "inline-flex",
   alignItems: "center",
+  justifyContent: "center",
   gap: "6px",
+  // A fixed width, not a content-driven one: the two readings tick every
+  // 500ms (`60fps · 16.7ms` → `5fps · 200ms`), and a pill that grows with them
+  // resizes its host, which drags the right-anchored panel sideways once per
+  // tick — the "panel jitters while numbers change" report. Reserved width
+  // keeps the host, the pill and the panel perfectly still.
+  width: "128px",
+  boxSizing: "border-box",
+  overflow: "hidden",
+  whiteSpace: "nowrap",
+  fontVariantNumeric: "tabular-nums",
   padding: "4px 11px",
   borderRadius: "999px",
   border: "1px solid rgba(148, 163, 184, 0.35)",
-  background: "rgba(7, 10, 16, 0.88)",
+  background: "rgba(7, 10, 16, 0.97)",
   color: "#c9d6ea",
   font: "inherit",
   fontSize: "10px",
@@ -466,11 +724,12 @@ const panelBodyStyles: Partial<CSSStyleDeclaration> = {
   maxHeight: "min(560px, calc(100vh - 96px))",
   borderRadius: "12px",
   border: "1px solid rgba(148, 163, 184, 0.28)",
-  background: "rgba(7, 10, 16, 0.94)",
+  background: "rgba(7, 10, 16, 0.985)",
   color: "#c9d6ea",
   fontSize: "11px",
   lineHeight: "1.5",
   padding: "0",
+  fontVariantNumeric: "tabular-nums",
   boxShadow: "0 12px 32px rgba(0, 0, 0, 0.55)",
 };
 
@@ -605,7 +864,12 @@ const rowValueStyles: Partial<CSSStyleDeclaration> = {
   color: "#e8f0ff",
   fontVariantNumeric: "tabular-nums",
   textAlign: "right",
-  whiteSpace: "pre-wrap",
+  // A value that wraps to a second line changes the panel's height, which
+  // re-anchors the whole floating layer. Values are short readings; keep them
+  // on one line and let an over-long one clip instead of resizing the panel.
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
 };
 
 const usageStyles: Partial<CSSStyleDeclaration> = {
@@ -638,12 +902,42 @@ const metricSections: Array<{
     title: "加载 LOAD",
     doc: "导航开始到应用就绪 / 首帧内容（FCP）/ 最大内容（LCP）；本地服务下通常都在 1s 内",
     rows: [
-      { label: "应用就绪", value: (s) => `${s.appReadyMs ?? "--"} ms` },
+      {
+        label: "应用就绪",
+        value: (s) =>
+          s.appReadyMs === null ? "--" : formatPerfDuration(s.appReadyMs),
+      },
       {
         label: "首帧 / 最大内容",
         value: (s) =>
-          `${s.firstContentfulPaintMs ?? "--"} / ${s.largestContentfulPaintMs ?? "--"} ms`,
+          `${s.firstContentfulPaintMs === null ? "--" : formatPerfDuration(s.firstContentfulPaintMs)} / ${s.largestContentfulPaintMs === null ? "--" : formatPerfDuration(s.largestContentfulPaintMs)}`,
       },
+    ],
+  },
+  {
+    title: "页面帧率 PAGE FPS",
+    doc: "常驻采样：每秒一个窗口，统计页面自身的绘制帧率；标签页隐藏时暂停，回到前台重新开窗",
+    rows: [
+      {
+        label: "当前 · 平均 · 最低",
+        value: (s) =>
+          `${s.pageFps.current || "--"} / ${s.pageFps.average || "--"} / ${s.pageFps.min || "--"} FPS`,
+        tone: (s) => {
+          if (s.pageFps.samples === 0) {
+            return undefined;
+          }
+          return s.pageFps.current >= 50
+            ? "ok"
+            : s.pageFps.current >= 30
+              ? "warn"
+              : "bad";
+        },
+      },
+      {
+        label: "帧耗时",
+        value: (s) => formatPerfDuration(s.pageFps.frameMs),
+      },
+      { label: "采样窗口数", value: (s) => `${s.pageFps.samples}` },
     ],
   },
   {
@@ -653,7 +947,7 @@ const metricSections: Array<{
       {
         label: "最近 · 平均 · 最差",
         value: (s) =>
-          `${s.scrollFps.last} / ${s.scrollFps.average} / ${s.scrollFps.worst} fps`,
+          `${s.scrollFps.last} / ${s.scrollFps.average} / ${s.scrollFps.worst} FPS`,
         tone: (s) => {
           // No gesture yet is "no data", not a degraded signal: the row stays
           // neutral until a real scroll sample exists.
@@ -675,7 +969,7 @@ const metricSections: Array<{
       {
         label: "最近 · 平均 · 最大",
         value: (s) =>
-          `${s.listRender.lastMs.toFixed(1)} / ${s.listRender.averageMs.toFixed(1)} / ${s.listRender.maxMs.toFixed(1)} ms`,
+          `${formatPerfDuration(s.listRender.lastMs)} / ${formatPerfDuration(s.listRender.averageMs)} / ${formatPerfDuration(s.listRender.maxMs)}`,
         tone: (s) =>
           s.listRender.averageMs <= 8
             ? "ok"
@@ -709,11 +1003,12 @@ const metricSections: Array<{
     rows: [
       {
         label: "次数 / 累计",
-        value: (s) => `${s.longTasks.count} / ${s.longTasks.totalMs.toFixed(0)} ms`,
+        value: (s) =>
+          `${s.longTasks.count} / ${formatPerfDuration(s.longTasks.totalMs)}`,
       },
       {
         label: "最长一次",
-        value: (s) => `${s.longTasks.maxMs} ms`,
+        value: (s) => formatPerfDuration(s.longTasks.maxMs),
         tone: (s) =>
           s.longTasks.count === 0
             ? "ok"
@@ -739,8 +1034,8 @@ const usageCopy = [
 /**
  * Mounts the opt-in HUD: a floating, collapsible panel the reader can
  * **drag anywhere** (pill and panel header both carry the drag; the place is
- * remembered across visits). Collapsed it is one pill with two headline
- * numbers; expanded it grows **upward** from the pill: the tone legend and
+ * remembered across visits). Collapsed it is one pill with the page FPS;
+ * expanded it grows **upward** from the pill: the tone legend and
  * three tone-coded summary tiles stay resident at the top and every metric
  * section renders expanded below them — scrolling the panel only scrolls the
  * detail rows, so the headline numbers never leave the screen. Pure DOM on
@@ -769,7 +1064,8 @@ export function mountPerfHud(
   pill.className = "astro-perf-hud__toggle";
   pill.setAttribute("aria-expanded", "false");
   pill.setAttribute("aria-controls", "astro-perf-hud-panel");
-  pill.title = "页面性能面板：点击展开，按住拖动可移动";
+  // The pill carries no hover title: the expanded panel's usage block already
+  // says how to open it and how to drag, so a second tooltip just repeats.
   Object.assign(pill.style, pillStyles);
 
   const panel = doc.createElement("div");

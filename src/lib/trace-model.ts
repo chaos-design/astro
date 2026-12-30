@@ -4,10 +4,18 @@ import {
   isToolFailureEvent,
 } from "./exception-events.ts";
 import { isWaitingTraceEvent } from "./trace-status.ts";
+import { isUserQuestionStartEvent } from "./trace-event-kind.ts";
+import { nonEmptyRecord } from "./payload-preview.ts";
+import { userQuestionSummary } from "./user-question-content.ts";
+import {
+  hashEventPrefixKey,
+  matchesEventPrefix,
+} from "./event-prefix.ts";
 import { getWaitingEventsForSource } from "../config/atom-platforms.ts";
 import type {
   EventMeta,
   FlowEntry,
+  GraphEdge,
   MessageCategory,
   RunTerminalReason,
   TraceEvent,
@@ -68,7 +76,7 @@ export const eventMeta: Record<string, EventMeta> = {
 export const sourceMeta = {
   trae: { label: "TRAE", tone: "lime" },
   claude: { label: "CLAUDE", tone: "amber" },
-  codex: { label: "CODEX", tone: "cyan" },
+  chatgpt: { label: "CHATGPT", tone: "cyan" },
   deepseek: { label: "DEEPSEEK", tone: "cyan" },
   browser: { label: "BROWSER", tone: "violet" },
   opencode: { label: "OPENCODE", tone: "violet" },
@@ -151,7 +159,15 @@ function stableHash(value: string) {
 function normalizeSource(value: unknown, fallback = "generic") {
   const source = String(value || fallback).trim().toLowerCase();
   if (source.includes("claude")) return "claude";
-  if (source.includes("codex") || source.includes("openai")) return "codex";
+  // "codex" is the pre-rename Codex spelling; keep it mapping to the ChatGPT
+  // platform so traces recorded before the rename still resolve.
+  if (
+    source.includes("codex") ||
+    source.includes("chatgpt") ||
+    source.includes("openai")
+  ) {
+    return "chatgpt";
+  }
   if (source.includes("deepseek") || source === "dsh") return "deepseek";
   if (source.includes("workbuddy") || source.includes("codebuddy")) {
     return "workbuddy";
@@ -215,8 +231,64 @@ export function createTraceLocator(event: TraceEvent) {
   )}/${encodeURIComponent(event.id)}`;
 }
 
+/**
+ * Session identity is source + native session id, matching the server's
+ * session-state index. `workspaceId` is derived from the event's current
+ * `cwd` (a hook run after `cd subdir` reports another workspace), so folding
+ * it into the session key split ONE session into several RUN HISTORY rows.
+ * Workspace stays an aggregation dimension on each event, not session identity.
+ */
 export function getSessionKey(event: TraceEvent) {
-  return [event.source, event.workspaceId, event.sessionId].join("::");
+  return [event.source, event.sessionId].join("::");
+}
+
+/**
+ * One definition of "this event came from a subagent". Pi writes the
+ * attribution into the payload, older captures carry it on the event envelope,
+ * and other hosts only set `parentId`; all three spellings resolve here so the
+ * reply grouping and the Agent view's badge cannot disagree.
+ */
+export type SubagentAttribution = {
+  /** Stable origin for reply grouping; empty only for a main-agent event. */
+  readonly origin: string;
+  /** Host's own name / handle when it published one, for the badge. */
+  readonly name: string | null;
+};
+
+/** TraceEvents are immutable, so an event's attribution can be derived once
+ *  and reused by every batch of every projection (the Agent view asks for it
+ *  once per event per rebuild). */
+const subagentAttributions = new WeakMap<TraceEvent, SubagentAttribution | null>();
+
+export function getSubagentAttribution(
+  event: TraceEvent,
+): SubagentAttribution | null {
+  const cached = subagentAttributions.get(event);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const envelope = event as TraceEvent & {
+    subagentAgent?: unknown;
+    subagentHandle?: unknown;
+    subagentSessionId?: unknown;
+    parentSessionId?: unknown;
+  };
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const text = (value: unknown): string | null =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  const sessionId =
+    text(envelope.subagentSessionId) ?? text(payload.subagentSessionId);
+  const handle = text(envelope.subagentHandle) ?? text(payload.subagentHandle);
+  const agent = text(envelope.subagentAgent) ?? text(payload.subagentAgent);
+  const parent =
+    text(envelope.parentSessionId) ?? text(payload.parentSessionId);
+  const origin =
+    sessionId ?? handle ?? agent ?? parent ?? event.parentId ?? "";
+  const attribution = origin
+    ? { origin, name: agent ?? handle ?? sessionId ?? null }
+    : null;
+  subagentAttributions.set(event, attribution);
+  return attribution;
 }
 
 /**
@@ -382,18 +454,24 @@ export function formatDuration(milliseconds: number) {
     return "--";
   }
   const totalSeconds = Math.max(0, Math.round(milliseconds / 1000));
+  const pad2 = (value: number) => String(value).padStart(2, "0");
   if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
+    return `${pad2(totalSeconds)}s`;
   }
   const seconds = totalSeconds % 60;
   const totalMinutes = Math.floor(totalSeconds / 60);
   if (totalMinutes < 60) {
-    const minutes = totalMinutes;
-    return `${minutes}m ${seconds}s`;
+    return `${pad2(totalMinutes)}m ${pad2(seconds)}s`;
   }
-  const hours = Math.floor(totalMinutes / 60);
+  // From an hour up the reading is fixed-shape: H / M / S are always printed,
+  // each padded to two digits so a ticking value never reflows. Once a run
+  // reaches a full 24h a day tier is prefixed — its count is a single natural
+  // digit (never padded), so `43h 02m 32s` reads `1D 19h 02m 32s`.
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
   const minutes = totalMinutes % 60;
-  return `${hours}h ${minutes}m ${seconds}s`;
+  const hms = `${pad2(hours)}h ${pad2(minutes)}m ${pad2(seconds)}s`;
+  return days > 0 ? `${days}D ${hms}` : hms;
 }
 
 type SessionDisplayStateSource = {
@@ -477,6 +555,17 @@ export function getEventSummary(event: TraceEvent): string {
 
 function getSummaryValue(event: TraceEvent): unknown {
   const payload = event.payload || {};
+  // A question row reads as the question the user was asked, not as the tool
+  // that transported it. The same text feeds the LOG, the atomic projection
+  // and the inspector, so the reader cannot see three different labels for one
+  // question. Answer events keep the tool-name summary; only the asking half
+  // (PermissionRequest / question PreToolUse / Elicitation) changes.
+  if (isUserQuestionStartEvent(event)) {
+    const question = userQuestionSummary(payload);
+    if (question) {
+      return question;
+    }
+  }
   if (event.eventName === "UserPromptSubmit") {
     return (
       payload.prompt ||
@@ -496,11 +585,20 @@ function getSummaryValue(event: TraceEvent): unknown {
     );
   }
   if (event.eventName === "Reasoning") {
+    // Long-lived adapters (opencode / pi) write the captured thinking into
+    // `message`, and ChatGPT rollouts put it in a nested summary array.
+    // Reading only summary/text/content silently replaced real thinking with
+    // this placeholder, so extractText now folds every producer spelling.
     return (
-      payload.summary ||
-      payload.text ||
-      extractText(payload.content || payload.payload?.content) ||
-      "Reasoning update"
+      extractText(
+        payload.summary ||
+          payload.text ||
+          payload.message ||
+          payload.payload?.summary ||
+          payload.payload?.message ||
+          payload.content ||
+          payload.payload?.content,
+      ) || "Reasoning update"
     );
   }
   if (event.eventName === "SessionStart") {
@@ -546,31 +644,227 @@ function getSummaryValue(event: TraceEvent): unknown {
   );
 }
 
-export function getExecutionInstruction(
+/**
+ * The real captured tool command, or `null` when no producer reported one.
+ * Keeping the normalization here (instead of in a view) means the Agent view
+ * and the inspector read the same fields, without inventing a command from a
+ * tool name for a payload that never carried one.
+ */
+/** The command string is a pure function of immutable events; the Agent view
+ *  and the inspector otherwise re-normalise the same payloads each batch. */
+const toolCommands = new WeakMap<TraceEvent, string | null>();
+const toolCommandsWithStart = new WeakMap<
+  TraceEvent,
+  WeakMap<TraceEvent, string | null>
+>();
+
+export function getToolCallCommand(
   event: TraceEvent | null,
   startEvent?: TraceEvent | null,
-) {
+): string | null {
+  if (event && startEvent) {
+    let byStart = toolCommandsWithStart.get(event);
+    if (byStart?.has(startEvent)) {
+      return byStart.get(startEvent) ?? null;
+    }
+    const value = deriveToolCallCommand(event, startEvent);
+    if (!byStart) {
+      byStart = new WeakMap();
+      toolCommandsWithStart.set(event, byStart);
+    }
+    byStart.set(startEvent, value);
+    return value;
+  }
+  if (event) {
+    const cached = toolCommands.get(event);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const value = deriveToolCallCommand(event, null);
+    toolCommands.set(event, value);
+    return value;
+  }
+  return deriveToolCallCommand(event, startEvent ?? null);
+}
+
+function deriveToolCallCommand(
+  event: TraceEvent | null,
+  startEvent: TraceEvent | null,
+): string | null {
   const source = startEvent || event;
-  const toolInput = source?.payload?.tool_input;
+  const sourceInput =
+    nonEmptyRecord(source?.payload?.tool_input) ??
+    nonEmptyRecord(source?.payload?.toolInput);
+  const eventInput =
+    nonEmptyRecord(event?.payload?.tool_input) ??
+    nonEmptyRecord(event?.payload?.toolInput);
   const rawCommand =
-    toolInput?.command ||
-    toolInput?.cmd ||
+    sourceInput?.command ||
+    sourceInput?.cmd ||
     source?.payload?.command ||
-    event?.payload?.tool_input?.command ||
-    event?.payload?.tool_input?.cmd ||
+    eventInput?.command ||
+    eventInput?.cmd ||
     event?.payload?.command;
   const command = Array.isArray(rawCommand)
     ? rawCommand.map(String).join(" ")
     : typeof rawCommand === "string"
       ? rawCommand
       : "";
+  return command.replace(/\s+/g, " ").trim() || null;
+}
+
+export function getExecutionInstruction(
+  event: TraceEvent | null,
+  startEvent?: TraceEvent | null,
+) {
+  const source = startEvent || event;
   return (
-    command.replace(/\s+/g, " ").trim() ||
+    getToolCallCommand(event, startEvent) ||
     source?.toolName ||
     event?.toolName ||
     event?.eventName ||
     "Event"
   );
+}
+
+/**
+ * The change-carrying inputs keep their own diff rendering; naming them in
+ * an invocation would print the whole patch twice. One Set at module scope —
+ * building it per event was measurable on a streaming batch.
+ */
+const EXCLUDED_INPUT_KEYS = new Set([
+  "old_string", "oldString", "new_string", "newString",
+  "content", "contentText", "patch", "structuredPatch",
+]);
+
+function describeInputValue(value: unknown): { value: string; literal: string } {
+  if (typeof value === "string") {
+    return {
+      value,
+      literal: /[\s"'\\]/.test(value) ? JSON.stringify(value) : value,
+    };
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    const text = String(value);
+    return { value: text, literal: text };
+  }
+  const text = JSON.stringify(value);
+  return { value: text, literal: text };
+}
+
+/** One short input of a structured tool call. */
+export type ToolInputField = {
+  readonly key: string;
+  /** Readable value, without the JSON quotes the compact line needs. */
+  readonly value: string;
+  /** The exact `key=value` token used in the compact invocation line. */
+  readonly literal: string;
+};
+
+/**
+ * The structured shape of a tool call: the captured shell command when a
+ * producer reported one, otherwise the tool name and every short input as a
+ * separate field. This is the one extraction — the compact string below and
+ * the Agent view's field rendering both read it, so a field is never parsed
+ * out of a string that was flattened for a different surface. Multi-line
+ * values stay complete, JSON-escaped in `literal`, never truncated.
+ */
+export type ToolCallInputs = {
+  readonly command: string | null;
+  readonly toolName: string;
+  readonly fields: readonly ToolInputField[];
+};
+
+/** Same immutable-event cache for the structured inputs: one field list is
+ *  built once, then shared by every LOG / Agent view rebuild. */
+const toolInputsCache = new WeakMap<TraceEvent, ToolCallInputs | null>();
+const toolInputsWithStartCache = new WeakMap<
+  TraceEvent,
+  WeakMap<TraceEvent, ToolCallInputs | null>
+>();
+
+export function getToolCallInputs(
+  event: TraceEvent | null,
+  startEvent?: TraceEvent | null,
+): ToolCallInputs | null {
+  if (event && startEvent) {
+    let byStart = toolInputsWithStartCache.get(event);
+    if (byStart?.has(startEvent)) {
+      return byStart.get(startEvent) ?? null;
+    }
+    const value = deriveToolCallInputs(event, startEvent);
+    if (!byStart) {
+      byStart = new WeakMap();
+      toolInputsWithStartCache.set(event, byStart);
+    }
+    byStart.set(startEvent, value);
+    return value;
+  }
+  if (event) {
+    const cached = toolInputsCache.get(event);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const value = deriveToolCallInputs(event, null);
+    toolInputsCache.set(event, value);
+    return value;
+  }
+  return deriveToolCallInputs(event, startEvent ?? null);
+}
+
+function deriveToolCallInputs(
+  event: TraceEvent | null,
+  startEvent: TraceEvent | null,
+): ToolCallInputs | null {
+  const command = getToolCallCommand(event, startEvent);
+  const source = startEvent || event;
+  const payload = (source?.payload ?? {}) as Record<string, unknown>;
+  const toolInput =
+    nonEmptyRecord(payload.tool_input) ?? nonEmptyRecord(payload.toolInput) ?? {};
+  const fields =
+    toolInput && typeof toolInput === "object" && !Array.isArray(toolInput)
+      ? (toolInput as Record<string, unknown>)
+      : {};
+  const toolName =
+    source?.toolName ??
+    (typeof payload.tool_name === "string" ? payload.tool_name : "");
+  const inputs: ToolInputField[] = [];
+  for (const [key, value] of Object.entries(fields)) {
+    // A captured command is already shown as the terminal line; repeating its
+    // raw `command` / `cmd` key as a field would print the same text twice.
+    if (
+      value === null ||
+      value === undefined ||
+      EXCLUDED_INPUT_KEYS.has(key) ||
+      (command !== null && (key === "command" || key === "cmd"))
+    ) {
+      continue;
+    }
+    const shown = describeInputValue(value);
+    inputs.push({ key, value: shown.value, literal: `${key}=${shown.literal}` });
+  }
+  if (!command && !toolName && inputs.length === 0) {
+    return null;
+  }
+  return { command, toolName, fields: inputs };
+}
+
+/** The compact invocation line, formatted from the one structured extractor. */
+export function getToolCallInvocation(
+  event: TraceEvent | null,
+  startEvent?: TraceEvent | null,
+): string | null {
+  const inputs = getToolCallInputs(event, startEvent);
+  if (!inputs) {
+    return null;
+  }
+  if (inputs.command) {
+    return inputs.command;
+  }
+  return [inputs.toolName, ...inputs.fields.map((field) => field.literal)]
+    .filter(Boolean)
+    .join(" ")
+    .trim() || null;
 }
 
 /**
@@ -619,6 +913,13 @@ export type RunFoldState = {
   reason: RunTerminalReason | null;
   detail: string | null;
   runEnded: boolean;
+  /**
+   * Sticky: a *recoverable* failure was later revived by an execution-progress
+   * event. A run that failed and got re-awoken is not the same as a clean run
+   * that never failed, but the live status alone (`active` / `complete`) cannot
+   * tell the two apart — this flag carries that history so the reader can.
+   */
+  resumedFromFailure: boolean;
 };
 
 const INITIAL_RUN_STATE: RunFoldState = {
@@ -626,6 +927,7 @@ const INITIAL_RUN_STATE: RunFoldState = {
   reason: null,
   detail: null,
   runEnded: false,
+  resumedFromFailure: false,
 };
 
 function stepRunState(
@@ -642,6 +944,18 @@ function stepRunState(
     return INITIAL_RUN_STATE;
   }
   if (exception) {
+    // A tool-scoped failure belongs to the step, not to the run. OpenCode can
+    // emit several recoverable step failures while the agent keeps working;
+    // flipping the run to `failed` and back on the next progress event made
+    // the row and its chime flicker. Keep the run status and let the Agent view
+    // show the failure through `getExceptionOutcome` on that step.
+    if (
+      exception.status === "failed" &&
+      !exception.terminal &&
+      exception.scope === "tool"
+    ) {
+      return state;
+    }
     return {
       status: exception.status,
       reason: exception.reason,
@@ -650,20 +964,33 @@ function stepRunState(
       // run: later progress noise must not resurrect it to "active" in the
       // run history.
       runEnded: exception.terminal,
+      // A terminal stop still carries the run's earlier recoverable-failure
+      // history: it failed, was re-awoken, and only now stopped for good.
+      resumedFromFailure: state.resumedFromFailure,
     };
   }
-  if (isWaitingTraceEvent(event, waitingEvents)) {
+  if (!state.runEnded && isWaitingTraceEvent(event, waitingEvents)) {
     return { ...state, status: "waiting", reason: null, detail: readStatusDetail(event) };
   }
   if (event.eventName === "Stop") {
-    return { status: "complete", reason: "completed", detail: null, runEnded: true };
+    return { status: "complete", reason: "completed", detail: null, runEnded: true, resumedFromFailure: state.resumedFromFailure };
   }
   if (
     !state.runEnded &&
     (state.status === "waiting" || state.status === "failed") &&
     isExecutionProgressEvent(event)
   ) {
-    return { status: "active", reason: null, detail: null, runEnded: state.runEnded };
+    return {
+      status: "active",
+      reason: null,
+      detail: null,
+      runEnded: state.runEnded,
+      // Reviving a *failed* run is what the marker names: it did not end
+      // cleanly — it failed and was re-awoken. A pure `waiting` revival (the
+      // user just answered a blocking prompt) is not a failure recovery, so it
+      // does not set the flag.
+      resumedFromFailure: state.resumedFromFailure || state.status === "failed",
+    };
   }
   return state;
 }
@@ -687,9 +1014,15 @@ function getTraceRunState(
   status: TraceRunStatus;
   reason: RunTerminalReason | null;
   detail: string | null;
+  resumedFromFailure: boolean;
 } {
   const state = foldRunState(events, waitingEvents);
-  return { status: state.status, reason: state.reason, detail: state.detail };
+  return {
+    status: state.status,
+    reason: state.reason,
+    detail: state.detail,
+    resumedFromFailure: state.resumedFromFailure,
+  };
 }
 
 /**
@@ -721,7 +1054,11 @@ function readStatusDetail(event: TraceEvent) {
   ];
   for (const candidate of candidates) {
     if (typeof candidate === "string" && candidate.trim()) {
-      return candidate.trim().slice(0, 120);
+      // Keep the captured reason whole. It used to be cut at 120 characters
+      // here, in the projection — past the point where a reader could recover
+      // the tail. UI surfaces that need a single line clamp/expand visually
+      // (their tooltips and step-body folds carry the full text).
+      return candidate.trim();
     }
   }
   return null;
@@ -884,10 +1221,21 @@ export function buildSessionPromptRuns(
     const startIndex = promptIndexes[index];
     const endIndex = promptIndexes[index + 1] ?? session.events.length;
     const promptWindow = session.events.slice(startIndex, endIndex);
-    const terminalIndex = promptWindow.findIndex(
-      (event) =>
-        promptTerminalEvents.has(event.eventName),
-    );
+    const waitingEvents = getWaitingEventsForSource(session.source);
+    // The *last* terminal event closes the window. A mid-turn failure that a
+    // later Stop superseded must not freeze the run at the earlier event —
+    // that is what left an executing prompt wearing a failed capsule. A
+    // stop-level failure carrying transient waiting evidence (a network blip
+    // the host retries) is recoverable, not terminal, so it must not close
+    // the window either: the execution progress that follows still belongs to
+    // the same running message.
+    const closesWindow = (event: TraceEvent) =>
+      promptTerminalEvents.has(event.eventName) &&
+      !(
+        event.eventName === "StopFailure" &&
+        isWaitingTraceEvent(event, waitingEvents)
+      );
+    const terminalIndex = promptWindow.findLastIndex(closesWindow);
     const events =
       terminalIndex >= 0
         ? promptWindow.slice(0, terminalIndex + 1)
@@ -898,10 +1246,7 @@ export function buildSessionPromptRuns(
     }
     const start = getEventTimestamp(prompt);
     const end = getEventTimestamp(events.at(-1) || prompt);
-    const observed = getTraceRunState(
-      events,
-      getWaitingEventsForSource(session.source),
-    );
+    const observed = getTraceRunState(events, waitingEvents);
     // A Prompt that is followed by another Prompt ended when the next one
     // began, even though it reported no terminal event of its own.
     const superseded =
@@ -936,6 +1281,7 @@ export function buildSessionPromptRuns(
           ? null
           : observed.reason,
       statusDetail: superseded ? null : observed.detail,
+      resumedFromFailure: observed.resumedFromFailure,
       toolCount: events.filter(
         (event) => event.eventName === "PreToolUse",
       ).length,
@@ -1034,6 +1380,7 @@ function createSession(key: string, events: TraceEvent[]): TraceSession {
     status: state.status,
     terminalReason: state.reason,
     statusDetail: state.detail,
+    resumedFromFailure: state.resumedFromFailure,
     toolCount: events.filter((event) => event.eventName === "PreToolUse")
       .length,
   };
@@ -1174,6 +1521,7 @@ function appendSessionMeta(
       status: fold.status,
       terminalReason: fold.reason,
       statusDetail: fold.detail,
+      resumedFromFailure: fold.resumedFromFailure,
       toolCount,
     },
     meta: { fold, titleLocked },
@@ -1292,6 +1640,11 @@ export function createSessionProjection(): (
  * loop never allocates a fresh array per event. */
 const executionProgressEvents = new Set([
   "AgentMessage",
+  // A new model step (`session.step.started` → Notification) is proof the loop
+  // is still running, so it revives a recoverable failed/waiting state just as
+  // a streamed text snapshot does. A real terminal outcome has `runEnded` set
+  // and stays terminal regardless.
+  "Notification",
   "ElicitationResult",
   "PostToolUse",
   "PreToolUse",
@@ -1351,15 +1704,142 @@ function getToolStatus(postEvent: TraceEvent | null) {
   return isToolFailureEvent(postEvent) ? "failed" : "complete";
 }
 
-function createFlowEntries(events: TraceEvent[]): FlowEntry[] {
-  const entries: FlowEntry[] = [];
-  const toolEntries = new Map<string, FlowEntry[]>();
-  const usedIds = new Set<string>();
+/**
+ * Flow entries are rebuilt by four derivations on every streaming batch —
+ * `buildFlow`, `buildPairDurations`, `buildPairLinks` and, through those two,
+ * `buildAgentView`. Captured events and their arrays are immutable references,
+ * but every streamed batch rebuilds the arrays, so a per-array cache is cold
+ * exactly when it matters: a 20k-event run paid a full re-walk per batch. The
+ * fold therefore **resumes**: one slot per known history, its prefix verified
+ * by sampled per-event content hashes (`flowPrefixMatches`), re-folds only
+ * the appended slice. Entries are immutable once handed out — a pair close
+ * **replaces** its entry, so an older array's cached snapshot can never
+ * observe a pair that closed in a later batch. Slots are bounded — a history
+ * that shrinks (a replay jump) or rewrites its content re-folds from scratch
+ * in its own slot.
+ */
+const flowEntriesCache = new WeakMap<
+  object,
+  { entries: FlowEntry[]; count: number }
+>();
 
-  events.forEach((event, stepIndex) => {
+type FlowFoldSlot = {
+  count: number;
+  entries: FlowEntry[];
+  toolEntries: Map<string, FlowEntry[]>;
+  usedIds: Set<string>;
+  /**
+   * One content hash per folded event, indexed by the event's position. Ids
+   * alone cannot identify a prefix — synthetic arrays (and two captures with
+   * deterministic id spellings) can share an id pattern while differing in
+   * names, times or pairing fields, and a false match would serve one
+   * history's entries for another. The match verifies evenly spaced sampled
+   * hashes instead of trusting the boundary ids.
+   */
+  eventHashes: number[];
+};
+
+const flowFoldSlots: FlowFoldSlot[] = [];
+/** Slot 0 stays the app's live derive; a replay prefix gets one slot too. */
+const FLOW_FOLD_SLOT_LIMIT = 4;
+/** Checkpoint density of the prefix match: ceil(count / this) positions. */
+const FLOW_FOLD_CHECKPOINTS = 16;
+
+/** Fold-relevant identity of one event, hashed for the prefix match. */
+function flowEventHash(event: TraceEvent): number {
+  const key = `${event.sessionId ?? ""}\u0000${event.source ?? ""}\u0000${event.id}\u0000${event.capturedAt}\u0000${event.eventName}\u0000${event.toolUseId ?? ""}\u0000${event.parentId ?? ""}\u0000${event.turnId ?? ""}`;
+  return hashEventPrefixKey(key);
+}
+
+/**
+ * Whether `events` carries the slot's exact prefix (first `upTo` events).
+ * Ids alone cannot identify a prefix — synthetic arrays (and two captures
+ * with deterministic id spellings) can share an id pattern while differing
+ * in names, times or pairing fields — so evenly spaced per-event content
+ * hashes are sampled, dense enough that a small history is verified whole.
+ */
+function flowPrefixMatches(
+  slot: FlowFoldSlot,
+  events: readonly TraceEvent[],
+  upTo: number,
+): boolean {
+  return matchesEventPrefix(
+    slot.eventHashes,
+    events,
+    upTo,
+    flowEventHash,
+    FLOW_FOLD_CHECKPOINTS,
+  );
+}
+
+/** The two node fields a pair close can change; extracted so the incremental
+ *  fold and the full rebuild derive them from one definition. */
+function flowNodeStatusAndDuration(entry: FlowEntry) {
+  const startTime = getEventTimestamp(entry.startEvent);
+  const endTime = entry.endEvent ? getEventTimestamp(entry.endEvent) : startTime;
+  const toolStatus =
+    entry.eventName === "PreToolUse" ? getToolStatus(entry.endEvent) : null;
+  return {
+    status:
+      toolStatus ||
+      (["Stop", "SessionEnd"].includes(entry.eventName)
+        ? "complete"
+        : entry.startEvent.status || "recorded"),
+    duration: entry.endEvent ? Math.max(0, endTime - startTime) : null,
+  };
+}
+
+function createFlowNode(
+  entry: FlowEntry,
+  index: number,
+  laneCounts: Map<number, number>,
+): TraceNode {
+  const meta = eventMeta[entry.eventName] || eventMeta.Unknown;
+  const laneIndex = laneCounts.get(meta.lane) || 0;
+  laneCounts.set(meta.lane, laneIndex + 1);
+  return {
+    id: entry.id,
+    type: "trace",
+    position: { x: 36 + meta.lane * 330, y: 30 + index * 142 },
+    data: {
+      ...entry,
+      index,
+      label:
+        entry.startEvent.toolName ||
+        entry.startEvent.payload?.notification_type ||
+        meta.label,
+      meta,
+      ...flowNodeStatusAndDuration(entry),
+    },
+  };
+}
+
+function createFlowEdge(from: TraceNode, to: TraceNode): GraphEdge {
+  return {
+    id: `edge-${from.id}-${to.id}`,
+    source: from.id,
+    target: to.id,
+    type: "smoothstep",
+    animated: to.data.status === "running",
+    style: { stroke: "var(--edge)", strokeWidth: 1.4 },
+  };
+}
+
+function foldFlowRange(
+  slot: FlowFoldSlot,
+  events: readonly TraceEvent[],
+  from: number,
+  to: number,
+): void {
+  const { entries, toolEntries, usedIds, eventHashes } = slot;
+  for (let stepIndex = from; stepIndex < to; stepIndex += 1) {
+    const event = events[stepIndex];
+    eventHashes[stepIndex] = flowEventHash(event);
     if (event.eventName === "UserPromptSubmit") toolEntries.clear();
-    const toolKey = toolKeyFor(event);
+    // The tool key is a four-part join; only the two tool event kinds use it,
+    // and a long run is mostly messages and reasoning.
     if (event.eventName === "PreToolUse") {
+      const toolKey = toolKeyFor(event);
       const baseId = `tool-${event.toolUseId || event.id}`;
       let id = baseId;
       while (usedIds.has(id)) id += `:${event.id}`;
@@ -1373,6 +1853,7 @@ function createFlowEntries(events: TraceEvent[]): FlowEntry[] {
         timestamp: getEventTimestamp(event),
         stepIndex,
         endStepIndex: null,
+        flowIndex: entries.length,
       };
       entries.push(entry);
       if (event.toolUseId) {
@@ -1380,16 +1861,24 @@ function createFlowEntries(events: TraceEvent[]): FlowEntry[] {
         pending.push(entry);
         toolEntries.set(toolKey, pending);
       }
-      return;
+      continue;
     }
 
     if (toolResultEvents.has(event.eventName) && event.toolUseId) {
-      const entry = toolEntries.get(toolKey)?.shift();
-      if (entry) {
-        entry.endEvent = event;
-        entry.endStepIndex = stepIndex;
-        entry.eventNames.push(event.eventName);
-        return;
+      const pending = toolEntries.get(toolKeyFor(event))?.shift();
+      if (pending) {
+        // Entries are immutable once handed out: the close **replaces** the
+        // entry at its own append position instead of mutating it, so an
+        // older array's snapshot can never observe a pair that closed in a
+        // later batch. `flowIndex`, not `stepIndex` — a collapsed pair makes
+        // the event index drift from the entry's position in the list.
+        entries[pending.flowIndex] = {
+          ...pending,
+          endEvent: event,
+          endStepIndex: stepIndex,
+          eventNames: [...pending.eventNames, event.eventName],
+        };
+        continue;
       }
     }
 
@@ -1402,10 +1891,78 @@ function createFlowEntries(events: TraceEvent[]): FlowEntry[] {
       timestamp: getEventTimestamp(event),
       stepIndex,
       endStepIndex: null,
+      flowIndex: entries.length,
     });
-  });
+  }
+}
 
-  return entries.sort((left, right) => left.timestamp - right.timestamp);
+/**
+ * Whether `events` is the slot's exact history (`same`) or a strict append of
+ * it (`appends`). The relation is decided by sampled content hashes over the
+ * prefix (`flowPrefixMatches`), not by boundary ids alone — the same guard
+ * `createAtomicProjection` applies, with per-event hashes because ids alone
+ * cannot tell two captures with deterministic id spellings apart.
+ */
+function flowSlotRelation(
+  slot: FlowFoldSlot,
+  events: readonly TraceEvent[],
+): "same" | "appends" | null {
+  if (events.length === slot.count) {
+    return flowPrefixMatches(slot, events, slot.count) ? "same" : null;
+  }
+  if (
+    events.length > slot.count &&
+    flowPrefixMatches(slot, events, slot.count)
+  ) {
+    return "appends";
+  }
+  return null;
+}
+
+function createFlowEntries(events: readonly TraceEvent[]): FlowEntry[] {
+  // Exact-identity fast path: several consumers call per derive with the same
+  // array. The stored count re-checks the match, so a grown (mutated) entries
+  // array can never serve a shorter, older array.
+  const identical = flowEntriesCache.get(events);
+  if (identical && identical.count === events.length) {
+    return identical.entries;
+  }
+  let slot = flowFoldSlots.find(
+    (candidate) => flowSlotRelation(candidate, events) !== null,
+  );
+  if (!slot) {
+    slot = {
+      count: 0,
+      entries: [],
+      toolEntries: new Map(),
+      usedIds: new Set(),
+      eventHashes: [],
+    };
+    flowFoldSlots.push(slot);
+    if (flowFoldSlots.length > FLOW_FOLD_SLOT_LIMIT) {
+      flowFoldSlots.shift();
+    }
+  }
+  foldFlowRange(slot, events, slot.count, events.length);
+  slot.count = events.length;
+  // A capture is normally written in timestamp order, so the sort is often a
+  // no-op: one adjacent scan skips the O(n log n) reordering (and the array
+  // churn) for the common case, and only an out-of-order tail pays for it.
+  // The slot's own array stays in append order (the pair close replaces at
+  // `stepIndex`); the per-array snapshot is what may be sorted. A closed pair
+  // contributes one entry for two events, so the scan reads `entries.length`.
+  let sorted = true;
+  for (let index = 1; index < slot.entries.length; index += 1) {
+    if (slot.entries[index].timestamp < slot.entries[index - 1].timestamp) {
+      sorted = false;
+      break;
+    }
+  }
+  const entries = sorted
+    ? slot.entries.slice()
+    : slot.entries.slice().sort((left, right) => left.timestamp - right.timestamp);
+  flowEntriesCache.set(events, { entries, count: events.length });
+  return entries;
 }
 
 export function getFlowNodeIdForEvent(
@@ -1427,74 +1984,381 @@ export function getFlowNodeIdForEvent(
   return event ? `event-${event.id}` : "";
 }
 
+type FlowViewCacheEntry = {
+  entries: FlowEntry[];
+  nodes: TraceNode[];
+  edges: GraphEdge[];
+  laneCounts: Map<number, number>;
+};
+/**
+ * Node/edge views are kept in a tiny pool matched by entry-id prefix. Each
+ * `createFlowEntries` call hands out a fresh snapshot array, so an array-keyed
+ * cache would never hit. Entry ids, by contrast, are stable across batches: a
+ * pair close replaces the object at the same flow index with the same id, and
+ * an appended event adds a new id. Keeping this here (not in the shared fold)
+ * avoids taxing `buildPairDurations` / `buildAgentView`, which consume the same
+ * entries but never render nodes.
+ */
+const flowViewCaches: FlowViewCacheEntry[] = [];
+const FLOW_VIEW_LIMIT = 3;
+
+function flowViewPrefixMatches(cached: FlowViewCacheEntry, entries: readonly FlowEntry[]): boolean {
+  const previous = cached.entries;
+  if (entries.length < previous.length) {
+    return false;
+  }
+  if (previous.length === 0) {
+    return true;
+  }
+  // Checking every id made each streaming batch walk the whole entry list.
+  // Evenly spaced samples plus the four tail entries catch a rewritten or
+  // reordered history (the only case the cache must reject) in O(1).
+  const sampleCount = Math.min(16, previous.length);
+  for (let step = 0; step < sampleCount; step += 1) {
+    const index = Math.floor((step * (previous.length - 1)) / (sampleCount - 1 || 1));
+    if (previous[index].id !== entries[index]?.id) {
+      return false;
+    }
+  }
+  const tailStart = Math.max(0, previous.length - 4);
+  for (let index = tailStart; index < previous.length; index += 1) {
+    if (previous[index].id !== entries[index]?.id) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildFlowView(entries: readonly FlowEntry[]): TraceFlow {
+  const snapshot = entries as FlowEntry[];
+  let view = flowViewCaches.find((candidate) =>
+    flowViewPrefixMatches(candidate, entries),
+  );
+  if (!view) {
+    const laneCounts = new Map<number, number>();
+    const nodes = entries.map((entry, index) =>
+      createFlowNode(entry, index, laneCounts),
+    );
+    view = {
+      entries: snapshot,
+      nodes,
+      edges: nodes.slice(1).map((node, index) =>
+        createFlowEdge(nodes[index], node),
+      ),
+      laneCounts,
+    };
+    flowViewCaches.push(view);
+    if (flowViewCaches.length > FLOW_VIEW_LIMIT) {
+      flowViewCaches.shift();
+    }
+    return { nodes: nodes.slice(), edges: view.edges.slice() };
+  }
+
+  const previous = view.entries;
+  for (let index = 0; index < previous.length; index += 1) {
+    const before = previous[index];
+    const after = entries[index];
+    if (before === after) {
+      continue;
+    }
+    // Same flow index and id: a pair close. Only status / duration and the
+    // incoming edge's animation can change; lane and position stay put.
+    const node = view.nodes[index];
+    view.nodes[index] = {
+      ...node,
+      data: { ...node.data, ...after, ...flowNodeStatusAndDuration(after) },
+    };
+    const edge = view.edges[index - 1];
+    if (edge) {
+      // Replace the edge rather than mutating it: `buildFlowView` hands out
+      // `edges.slice()`, so an in-place write here would let an earlier
+      // result observe a pair that closed in a later batch. A fresh object
+      // keeps every handed-out snapshot frozen at the moment it was built.
+      const animated = view.nodes[index].data.status === "running";
+      if (edge.animated !== animated) {
+        view.edges[index - 1] = { ...edge, animated };
+      }
+    }
+  }
+  for (let index = previous.length; index < entries.length; index += 1) {
+    const node = createFlowNode(entries[index], index, view.laneCounts);
+    view.nodes.push(node);
+    if (index > 0) {
+      view.edges.push(createFlowEdge(view.nodes[index - 1], node));
+    }
+  }
+  view.entries = snapshot;
+  return { nodes: view.nodes.slice(), edges: view.edges.slice() };
+}
+
+const defaultFlowTypes = new Set(eventOrder);
+
 export function buildFlow(
   events: TraceEvent[],
-  enabledTypes = new Set(eventOrder),
+  enabledTypes: ReadonlySet<string> = defaultFlowTypes,
 ): TraceFlow {
-  const entries = createFlowEntries(events).filter((entry) => {
+  const entries = createFlowEntries(events);
+  // The common path (no type filter) reuses the node/edge view and updates only
+  // the appended entries and the few pair closes in this batch. Handing out
+  // fresh array snapshots keeps a previous result from observing a later close.
+  if (enabledTypes === defaultFlowTypes) {
+    return buildFlowView(entries);
+  }
+
+  const visible = entries.filter((entry) => {
     const hasKnownEnabledType = entry.eventNames.some((name) =>
       enabledTypes.has(name),
     );
     const hasUnknownType = entry.eventNames.some((name) => !eventMeta[name]);
-    return (
-      hasKnownEnabledType ||
-      (hasUnknownType && enabledTypes.has("Unknown"))
-    );
+    return hasKnownEnabledType || (hasUnknownType && enabledTypes.has("Unknown"));
   });
   const laneCounts = new Map<number, number>();
-  const nodes: TraceNode[] = entries.map((entry, index) => {
-    const meta = eventMeta[entry.eventName] || eventMeta.Unknown;
-    const laneIndex = laneCounts.get(meta.lane) || 0;
-    laneCounts.set(meta.lane, laneIndex + 1);
-    const startTime = getEventTimestamp(entry.startEvent);
-    const endTime = entry.endEvent
-      ? getEventTimestamp(entry.endEvent)
-      : startTime;
-    const toolStatus =
-      entry.eventName === "PreToolUse"
-        ? getToolStatus(entry.endEvent)
-        : null;
-
-    return {
-      id: entry.id,
-      type: "trace" as const,
-      position: {
-        x: 36 + meta.lane * 330,
-        y: 30 + index * 142,
-      },
-      data: {
-        ...entry,
-        index,
-        label:
-          entry.startEvent.toolName ||
-          entry.startEvent.payload?.notification_type ||
-          meta.label,
-        meta,
-        status:
-          toolStatus ||
-          (["Stop", "SessionEnd"].includes(entry.eventName)
-            ? "complete"
-            : entry.startEvent.status || "recorded"),
-        duration: entry.endEvent ? Math.max(0, endTime - startTime) : null,
-      },
-    };
-  });
-
-  const edges = nodes.slice(1).map((node, index) => ({
-    id: `edge-${nodes[index].id}-${node.id}`,
-    source: nodes[index].id,
-    target: node.id,
-    type: "smoothstep",
-    animated: node.data.status === "running",
-    style: { stroke: "var(--edge)", strokeWidth: 1.4 },
-  }));
-
+  const nodes: TraceNode[] = visible.map((entry, index) =>
+    createFlowNode(entry, index, laneCounts),
+  );
+  const edges = nodes.slice(1).map((node, index) =>
+    createFlowEdge(nodes[index], node),
+  );
   return { nodes, edges };
+}
+
+/**
+ * Duration of every *paired* flow entry, by event id. The single pairing
+ * source is `createFlowEntries` (the same one `buildFlow` pairs with); an entry
+ * only carries a duration when a result event closed its start
+ * (`entry.endEvent`), which is exactly the "成对原子事件" rule — unpaired
+ * events (a lone `Reasoning`, an open `PreToolUse` with no result, …) are
+ * skipped and never counted. Both the start and the end id of a pair map to
+ * the same span so the LOG row on either half of the pair can show it.
+ */
+export function buildPairDurations(
+  events: readonly TraceEvent[],
+): ReadonlyMap<string, number> {
+  return buildPairArtifacts(events, null).durations;
+}
+
+/**
+ * Both pair projections in **one** `createFlowEntries` pass. The Agent view
+ * needs the span of every step *and* the marker that names the other half;
+ * computing them through the two public helpers built the whole flow twice per
+ * batch (the dominant cost of a 20k-event rebuild). One walk, two maps, same
+ * definitions — the public helpers below delegate here so there is still only
+ * one pairing rule.
+ */
+export function buildPairArtifacts(
+  events: readonly TraceEvent[],
+  turnByEventId: ReadonlyMap<string, number> | null,
+): {
+  durations: ReadonlyMap<string, number>;
+  links: ReadonlyMap<string, TracePairLink>;
+} {
+  const durations = new Map<string, number>();
+  const links = new Map<string, TracePairLink>();
+  const closed: Array<{ entry: ReturnType<typeof createFlowEntries>[number] }> =
+    [];
+  for (const entry of createFlowEntries(events)) {
+    if (!entry.endEvent) {
+      continue;
+    }
+    const duration = Math.max(
+      0,
+      getEventTimestamp(entry.endEvent) - getEventTimestamp(entry.startEvent),
+    );
+    durations.set(entry.startEvent.id, duration);
+    durations.set(entry.endEvent.id, duration);
+    closed.push({ entry });
+  }
+  if (!turnByEventId) {
+    return { durations, links };
+  }
+  // Number pairs in LOG order (not timestamp order), so `#1` in a marker is
+  // the first pair a reader meets in that turn.
+  closed.sort((left, right) => left.entry.stepIndex - right.entry.stepIndex);
+  const ordinalByTurn = new Map<number, number>();
+  for (const { entry } of closed) {
+    const endEvent = entry.endEvent;
+    if (!endEvent || entry.startEvent.id === endEvent.id) {
+      continue;
+    }
+    const pairId = entry.startEvent.id;
+    const turn = turnByEventId.get(entry.startEvent.id) ?? 1;
+    const ordinal = (ordinalByTurn.get(turn) ?? 0) + 1;
+    ordinalByTurn.set(turn, ordinal);
+    const startIndex = entry.stepIndex + 1;
+    const endIndex = (entry.endStepIndex ?? entry.stepIndex) + 1;
+    // The marker names the *other* half's LOG row, so from either row the
+    // reader sees exactly where to look (and where a click will jump).
+    const shared = {
+      pairId,
+      turn,
+      ordinal,
+      startIndex,
+      endIndex,
+      rows: `${formatLogSequence(startIndex)} ↔ ${formatLogSequence(endIndex)}`,
+    };
+    links.set(entry.startEvent.id, {
+      ...shared,
+      partnerId: endEvent.id,
+      role: "start",
+      partnerIndex: endIndex,
+      label: `T${turn}·${formatLogSequence(endIndex)}`,
+    });
+    links.set(endEvent.id, {
+      ...shared,
+      partnerId: entry.startEvent.id,
+      role: "end",
+      partnerIndex: startIndex,
+      label: `T${turn}·${formatLogSequence(startIndex)}`,
+    });
+  }
+  return { durations, links };
+}
+
+/**
+ * The LOG's 1-based row number (`#027`). LOG rows, the pair tooltip, the
+ * hover card and the pair marker all read this one formatter, so the number
+ * on a marker is always the exact string printed at the left of that row.
+ */
+export function formatLogSequence(index: number) {
+  return `#${String(index).padStart(3, "0")}`;
+}
+
+/** One half of a closed pair: its partner, role, turn and readable labels. */
+export type TracePairLink = {
+  /** The other half's event id — the jump target for the pair marker. */
+  partnerId: string;
+  /** Which half of the pair this event is. */
+  role: "start" | "end";
+  /**
+   * The pair's shared identity: its start event id. Internal and never
+   * displayed; it groups both halves for the trajectory's
+   * one-marker-per-pair pass and a turn's closed-pair total, without a hash
+   * that could collide.
+   */
+  pairId: string;
+  /** The turn this pair belongs to, from `buildTraceTurnIndex`. */
+  turn: number;
+  /** 1-based position of this pair among the closed pairs of its turn. */
+  ordinal: number;
+  /** 1-based LOG sequence numbers of the two halves. */
+  startIndex: number;
+  endIndex: number;
+  /**
+   * The other half's 1-based LOG sequence number. This is the number the
+   * marker prints: from row `#029`, `T7·#027` names the exact row to look
+   * for, and it is also the row a click jumps to.
+   */
+  partnerIndex: number;
+  /**
+   * `T<turn>·#<partnerIndex>`: the *per-half* visible marker text. The two
+   * halves cross-reference each other (`T7·#029` / `T7·#027`), so nobody has
+   * to guess which row is the other half of the pair.
+   */
+  label: string;
+  /** `#<start> ↔ #<end>`: the shared pair identity for tooltip and hover. */
+  rows: string;
+};
+
+/**
+ * Whether a pair marker may be shown for a row in the current event window.
+ *
+ * Pair artifacts are computed from the full event list, but a live/replay
+ * window can stop before the partner has been revealed (e.g. the window ends
+ * at row #475 while the result lands at #477). Showing the partner number and
+ * the closed-pair duration then spends a future node before it exists — the
+ * reader sees `#477` and `15s` on a START row whose result is not on screen.
+ * The marker is shown only once BOTH halves are inside the displayed window,
+ * i.e. the partner's 1-based LOG row is not beyond the window length.
+ */
+export function isPairLinkInWindow(
+  link: TracePairLink | null | undefined,
+  windowEventCount: number,
+): boolean {
+  if (!link) return false;
+  return link.partnerIndex <= windowEventCount;
+}
+
+/**
+ * Marker identity of every *paired* flow entry, by event id. The pairing
+ * source is the same `createFlowEntries` that backs `buildPairDurations`, so
+ * a row has a marker exactly when it has a paired duration. Both halves point
+ * at each other, so the LOG and trajectory can jump to the other half.
+ * Unpaired events are simply absent.
+ *
+ * The visible label is `T<turn>·#<partner row>`: on LOG row `#029` it reads
+ * `T7·#027`, i.e. turn 7 and the exact LOG row number of its partner. The two
+ * halves cross-reference instead of repeating one opaque pair identity, which
+ * is the direct answer to "which event is this paired with". `pairId` (the
+ * start event id) groups the two halves internally. `rows`
+ * (`#027 ↔ #029`) names both halves for the tooltip and the hover card. Every
+ * number comes from `stepIndex` / `endStepIndex` on the flow entry — the very
+ * indices the LOG prints — never from a second lookup. `ordinal` is retained
+ * as tooltip context only; it is no longer printed on the marker.
+ *
+ * `turnByEventId` is required and comes from `buildTraceTurnIndex`, the single
+ * turn-inference source. It is passed in (rather than recomputed here) because
+ * that function lives in `trajectory-model.ts`, which already imports this
+ * module — keeping the turn number out of this layer's own logic avoids a
+ * second inference and an import cycle. A required argument also stops a new
+ * caller from silently stamping every pair `T1`. Both halves of a pair share
+ * the *start* event's turn, so a marker always names the turn whose LOG
+ * separator / trajectory group holds it. Replaying a shorter prefix can shift
+ * the LOG row numbers and renumber the ordinals; identity and jumps still come
+ * from `partnerId`.
+ */
+export function buildPairLinks(
+  events: readonly TraceEvent[],
+  turnByEventId: ReadonlyMap<string, number>,
+): ReadonlyMap<string, TracePairLink> {
+  const links = new Map<string, TracePairLink>();
+  // Number pairs in LOG order (not timestamp order), so `#1` in a marker is
+  // the first pair a reader meets in that turn.
+  const closed = createFlowEntries(events)
+    .filter((entry) => entry.endEvent !== null)
+    .sort((left, right) => left.stepIndex - right.stepIndex);
+  const ordinalByTurn = new Map<number, number>();
+  for (const entry of closed) {
+    const endEvent = entry.endEvent;
+    if (!endEvent || entry.startEvent.id === endEvent.id) {
+      continue;
+    }
+    const pairId = entry.startEvent.id;
+    const turn = turnByEventId.get(entry.startEvent.id) ?? 1;
+    const ordinal = (ordinalByTurn.get(turn) ?? 0) + 1;
+    ordinalByTurn.set(turn, ordinal);
+    const startIndex = entry.stepIndex + 1;
+    const endIndex = (entry.endStepIndex ?? entry.stepIndex) + 1;
+    // The marker names the *other* half's LOG row, so from either row the
+    // reader sees exactly where to look (and where a click will jump).
+    const shared = {
+      pairId,
+      turn,
+      ordinal,
+      startIndex,
+      endIndex,
+      rows: `${formatLogSequence(startIndex)} ↔ ${formatLogSequence(endIndex)}`,
+    };
+    links.set(entry.startEvent.id, {
+      ...shared,
+      partnerId: endEvent.id,
+      role: "start",
+      partnerIndex: endIndex,
+      label: `T${turn}·${formatLogSequence(endIndex)}`,
+    });
+    links.set(endEvent.id, {
+      ...shared,
+      partnerId: entry.startEvent.id,
+      role: "end",
+      partnerIndex: startIndex,
+      label: `T${turn}·${formatLogSequence(startIndex)}`,
+    });
+  }
+  return links;
 }
 
 export function buildHarnessFlow(
   inputEvents: Array<TraceEvent | TraceEventInput>,
-  platformId = "codex",
+  platformId = "chatgpt",
 ) {
   return buildExecutionTopology(inputEvents.map(normalizeTraceEvent), platformId);
 }

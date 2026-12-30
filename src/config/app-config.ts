@@ -1,7 +1,20 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import type { PlatformId } from "@/types/trace";
 
-export type ActiveView = "topology" | "trajectory";
+/**
+ * What fills the canvas. The three views are peers: the execution topology, the
+ * run trajectory, and the captured payload of the run being read. The payload
+ * used to be a permanent left-column pane plus a global dialog; it is a canvas
+ * view now, so the 240px RUN HISTORY track keeps its full height and the
+ * payload gets the width a tool result needs.
+ */
+export type ActiveView = "topology" | "trajectory" | "payload" | "mapping";
+/**
+ * The reading surface of AGENT RECORD: agent steps, a Markdown preview, or the
+ * raw JSON. One presentation choice, held once in App and persisted; the
+ * record view is the only surface that renders it.
+ */
+export type PayloadViewMode = "agent" | "preview" | "code";
 export type HistoryRangeId =
   | "1h"
   | "3h"
@@ -12,6 +25,12 @@ export type HistoryRangeId =
   | "5d"
   | "7d";
 export type Theme = "dark" | "light" | "system";
+/**
+ * Where the answer surface for one question lives: filling the inspector's
+ * detail area, or floating over the canvas. The two placements are listed in
+ * `src/lib/question-panel-model.ts`.
+ */
+export type QuestionPanelMode = "dock-full" | "float";
 
 /**
  * How long the console keeps its event stream open before it stops syncing.
@@ -53,10 +72,30 @@ type AppDefaults = {
    */
   perfHud: boolean;
   /**
+   * Which of the three CAPTURED PAYLOAD readings opens by default. Shared by
+   * the docked panel and the enlarged dialog and persisted across reloads, so
+   * neither surface can drift into a different view.
+   */
+  payloadViewMode: PayloadViewMode;
+  /**
+   * Whether a short chime plays when a run reaches a terminal state. On by
+   * default so the notification works without hunting for a switch; Settings →
+   * Notifications is the single off switch for readers who prefer quiet.
+   */
+  taskCompletionChime: boolean;
+  /**
+   * Which chime timbre the notification plays. The tone still tells the
+   * terminal status apart in every style; the style only changes the voice.
+   */
+  chimeStyle: ChimeStyleId;
+  /**
    * Fallback agent when no preference is stored. This mirrors the first entry
    * of the agent dropdown so the default selection is the top of the list.
    */
   platform: PlatformId;
+  questionPanelMode: QuestionPanelMode;
+  /** Whether captured runs older than {@link RetentionPreference.days} are deleted. */
+  retention: RetentionPreference;
   replayCursor: number;
   replayMode: boolean;
   replayPlaying: boolean;
@@ -68,6 +107,57 @@ type AppDefaults = {
  * User-facing defaults used only when no persisted preference exists.
  * Width thresholds preserve the current responsive behavior on first load.
  */
+/**
+ * The retention preference. `days` is the window the service prunes at; it is
+ * kept even while `enabled` is false, so turning the switch off and on again
+ * does not forget the reader's window.
+ */
+export type RetentionPreference = {
+  enabled: boolean;
+  days: number;
+};
+
+/** The window the settings dialog offers, in the order it lists them. */
+export const retentionDayOptions = [7, 15, 30, 90] as const;
+
+/** The guard the service enforces; mirrored here so the input cannot exceed it. */
+export const retentionDayBounds = { min: 1, max: 3650 } as const;
+
+export const defaultRetention: RetentionPreference = {
+  enabled: false,
+  days: 15,
+};
+
+/**
+ * Reads the stored retention preference. A missing or malformed value falls
+ * back to "off, 15 days"; a stored day count outside the service's guard is
+ * clamped rather than trusted, so an old value can never make the service
+ * reject the request.
+ */
+export function resolveRetentionPreference(storage: {
+  getItem(key: string): string | null;
+}): RetentionPreference {
+  const raw = storage.getItem(storageKeys.retention);
+  if (!raw) {
+    return defaultRetention;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<RetentionPreference>;
+    const days = Number(parsed.days);
+    return {
+      enabled: parsed.enabled === true,
+      days: Number.isFinite(days)
+        ? Math.min(
+            retentionDayBounds.max,
+            Math.max(retentionDayBounds.min, Math.round(days)),
+          )
+        : defaultRetention.days,
+    };
+  } catch {
+    return defaultRetention;
+  }
+}
+
 export const appDefaults: AppDefaults = {
   activeView: "topology",
   consoleOpenMinWidth: 1180,
@@ -79,7 +169,12 @@ export const appDefaults: AppDefaults = {
   maxSync: "8h",
   menuOpen: false,
   perfHud: false,
+  payloadViewMode: "agent",
+  taskCompletionChime: true,
+  chimeStyle: "bright",
   platform: "claude",
+  questionPanelMode: "dock-full",
+  retention: defaultRetention,
   replayCursor: 0,
   replayMode: false,
   replayPlaying: false,
@@ -123,6 +218,97 @@ export const historyRangeOptions: ReadonlyArray<{
   { id: "5d", shortLabel: "5 天", label: "最近 5 天", hours: 5 * 24 },
   { id: "7d", shortLabel: "7 天", label: "最近 7 天", hours: 7 * 24 },
 ];
+
+/**
+ * Selectable chime timbres for the task-completion notification (Settings →
+ * 通知). The ids are the keys of the style table in
+ * `src/lib/task-completion-chime.ts`, which owns how each style actually
+ * sounds; a style changes the timbre and the note patterns, never the status
+ * contour rule (complete ascends, failed descends, terminated is a neutral
+ * double tap).
+ */
+export type ChimeStyleId = "bright" | "soft" | "pulse";
+
+export const chimeStyleOptions: ReadonlyArray<{
+  id: ChimeStyleId;
+  label: string;
+}> = [
+  { id: "bright", label: "清脆" },
+  { id: "soft", label: "柔和" },
+  { id: "pulse", label: "脉冲" },
+];
+
+/** Mode used until the reader picks another one in the payload panel. */
+export const defaultPayloadViewMode: PayloadViewMode = appDefaults.payloadViewMode;
+
+/**
+ * The canvas views, in switch order. AGENT RECORD leads: reading what the agent
+ * actually said and did is the first question a trace answers, so its switch
+ * sits first, ahead of the graph and the trajectory lanes. One list feeds the
+ * toolbar switch and the Settings default, so a fourth view cannot appear in
+ * one place and be missing from the other.
+ */
+export const activeViewOptions: ReadonlyArray<{
+  id: ActiveView;
+  label: string;
+}> = [
+  { id: "payload", label: "Agent 记录" },
+  { id: "topology", label: "执行拓扑" },
+  { id: "trajectory", label: "运行轨迹" },
+  // Fourth canvas view: atomic mapping rules. AGENT RECORD stays first; this
+  // list is the single source for both the toolbar switch and Settings.
+  { id: "mapping", label: "原子化规则" },
+];
+
+export function isActiveView(
+  value: string | null | undefined,
+): value is ActiveView {
+  return activeViewOptions.some((option) => option.id === value);
+}
+
+/** Toolbar eyebrow per view — the canvas always says what it is showing. */
+export const activeViewEyebrows: Readonly<Record<ActiveView, string>> = {
+  topology: "EXECUTION TOPOLOGY",
+  trajectory: "RUN TRAJECTORY",
+  payload: "AGENT RECORD",
+  mapping: "ATOM MAPPING",
+};
+
+export const payloadViewModeOptions: ReadonlyArray<{
+  id: PayloadViewMode;
+  label: string;
+}> = [
+  { id: "agent", label: "Agent" },
+  { id: "preview", label: "Preview" },
+  { id: "code", label: "Code" },
+];
+
+export function isPayloadViewMode(
+  value: string | null | undefined,
+): value is PayloadViewMode {
+  return payloadViewModeOptions.some((option) => option.id === value);
+}
+
+/**
+ * Reads the shared payload reading from storage. An absent or malformed value
+ * falls back to `agent`; there is no legacy key to migrate, so an old stored
+ * value can never silently arm a view the reader never chose.
+ */
+export function resolvePayloadViewMode(storage: {
+  getItem(key: string): string | null;
+}): PayloadViewMode {
+  const raw = storage.getItem(storageKeys.payloadViewMode);
+  return isPayloadViewMode(raw) ? raw : defaultPayloadViewMode;
+}
+
+/** Style used until the user picks another one in Settings. */
+export const defaultChimeStyle: ChimeStyleId = appDefaults.chimeStyle;
+
+export function isChimeStyleId(
+  value: string | null | undefined,
+): value is ChimeStyleId {
+  return chimeStyleOptions.some((option) => option.id === value);
+}
 
 /**
  * Longest history window the service will ship in one snapshot.
@@ -198,7 +384,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.0.4";
+export const appVersion = "0.1.0-2026-12-30_12:17:54";
 
 /**
  * Timing values shared by live UI effects.
@@ -257,10 +443,26 @@ export const storageKeys = {
   historyOpen: "ASTROX_HISTORY_OPEN",
   historyRange: "ASTROX_HISTORY_RANGE",
   inspectorTab: "ASTROX_INSPECTOR_TAB",
+  /** Whether the reload should follow the newest event instead of a pinned one. */
+  liveFollow: "ASTROX_LIVE_FOLLOW",
   maxSync: "ASTROX_MAX_SYNC",
   platform: "ASTROX_PLATFORM",
+  /** Question panel layout: dock-full / float. */
+  questionPanelMode: "ASTROX_QUESTION_PANEL_MODE",
   /** The performance HUD toggle (Settings → 性能). */
   perfHud: "ASTROX_PERF_HUD",
+  /** AGENT RECORD's Agent / Preview / Code reading. */
+  payloadViewMode: "ASTROX_PAYLOAD_VIEW",
+  /**
+   * Retention for captured runs (Settings → 运行历史): `{ enabled, days }`.
+   * Default off with a 15-day window — deleting captured evidence is the
+   * reader's call, never an upgrade's.
+   */
+  retention: "ASTROX_RETENTION",
+  /** Task-completion chime (Settings → 通知). */
+  taskCompletionChime: "ASTROX_TASK_COMPLETION_CHIME",
+  /** Chime timbre (Settings → 通知); ids are the chime style table's keys. */
+  chimeStyle: "ASTROX_CHIME_STYLE",
   runHistoryLiveView: "ASTROX_RUN_HISTORY_LIVE_VIEW",
   theme: "ASTROX_THEME",
 } as const;

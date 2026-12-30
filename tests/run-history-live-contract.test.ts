@@ -177,11 +177,18 @@ test("matches the header icon controls to the theme switcher", () => {
   assert.match(glyph, /height:\s*15px/);
 });
 
-test("lays the range choices out four per row", () => {
-  const grid = cssRule(".settings-options");
+test("divides each Settings choice row equally among its options", () => {
+  // One width rule for the whole type: N options take N equal columns, so
+  // three fill three thirds and four fill four quarters. The chime previews
+  // reuse it by setting the same column token.
   assert.match(
-    grid,
-    /grid-template-columns:\s*repeat\(var\(--settings-columns, 4\), minmax\(0, 1fr\)\)/,
+    styles,
+    /\.settings-options,\s*\.settings-chime-preview \{[\s\S]*?grid-template-columns:\s*repeat\(var\(--settings-columns, 4\), minmax\(0, 1fr\)\)/,
+  );
+  assert.doesNotMatch(cssRule(".settings-dialog"), /--settings-option-width/);
+  assert.match(
+    styles,
+    /\.settings-chime-preview \{\s*--settings-columns:\s*3/,
   );
 
   // The tick reserves its slot instead of being added on selection: a layout
@@ -208,10 +215,11 @@ test("lays settings out as a section rail beside the active pane", () => {
   assert.match(cssRule(".settings-nav"), /flex-direction:\s*column/);
   assert.match(cssRule(".settings-dialog__layout"), /min-height:\s*0/);
 
-  // The dialog is a real card, not a form strip: fixed height on a wide
-  // viewport, with the pane scrolling between fixed header and footer so the
-  // reset button never falls below the fold.
-  assert.match(cssRule(".settings-dialog"), /height:\s*min\(672px/);
+  // The dialog is a real card, not a form strip: it takes almost the whole
+  // viewport height so more of the pane is visible, with the pane scrolling
+  // between fixed header and footer so the reset button never falls below the
+  // fold.
+  assert.match(cssRule(".settings-dialog"), /height:\s*min\(780px/);
   assert.match(cssRule(".settings-dialog"), /overflow:\s*hidden/);
   assert.match(cssRule(".settings-pane"), /overflow-y:\s*auto/);
   assert.match(cssRule(".settings-pane"), /min-height:\s*0/);
@@ -286,4 +294,45 @@ test("gives the armed Live filter's empty state a title and a way out", () => {
     /display:\s*block/,
   );
   assert.match(cssRule(".run-history__empty > strong"), /var\(--text\)/);
+});
+
+/**
+ * The row's STATUS tag shows a host detail only as a one-line excerpt: a
+ * captured detail can be 120 characters of machine text, and letting it wrap
+ * turned the small chip into a multi-line box (the full text belongs to the
+ * row's hover card, which already prints `STATUS · reason` in full).
+ */
+test("clamps the row's status reason to one ellipsized line", () => {
+  const reason = cssRule(".run-history__reason");
+
+  assert.match(reason, /white-space:\s*nowrap/);
+  assert.match(reason, /overflow:\s*hidden/);
+  assert.match(reason, /text-overflow:\s*ellipsis/);
+  assert.match(reason, /min-width:\s*0/);
+});
+
+/**
+ * Widening a truncated window re-subscribes for a deeper snapshot. The click
+ * has to answer at once — a spinner plus a disabled, busy control — or it reads
+ * as a no-op until `ready` finally lands.
+ */
+test("LOAD EARLIER shows a busy state while the deeper snapshot is in flight", () => {
+  const button = readFileSync(
+    new URL("../src/app.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(button, /"run-history__load-earlier"/);
+  assert.match(button, /disabled=\{reloading\}/);
+  assert.match(button, /aria-busy=\{reloading \|\| undefined\}/);
+  assert.match(button, /reloading && "is-loading"/);
+  assert.match(button, /LOADING…/);
+
+  const loading = cssRule(".run-history__load-earlier.is-loading");
+  assert.match(loading, /display:\s*inline-flex/);
+  assert.match(loading, /justify-content:\s*center/);
+  assert.match(loading, /cursor:\s*progress/);
+  assert.match(
+    styles,
+    /\.run-history__load-spinner \{[\s\S]*?animation:\s*run-history-reload-spin/,
+  );
 });

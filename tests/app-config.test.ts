@@ -8,17 +8,22 @@ import {
   appRepository,
   appTimings,
   appVersion,
+  chimeStyleOptions,
+  defaultChimeStyle,
   defaultHistoryRange,
+  defaultPayloadViewMode,
   getHistoryRangeHours,
   getMaxSyncHours,
   getMaxSyncLabel,
   historyRangeOptions,
+  isChimeStyleId,
   isDemoGateOpen,
   isHistoryRangeId,
   isMaxSyncId,
   legacyStorageKeys,
   maxSyncOptions,
   retiredStorageKeys,
+  resolvePayloadViewMode,
   resolvePerfHudInitial,
   shouldShowDemo,
   storageKeys,
@@ -44,6 +49,23 @@ test("keeps user preference defaults and storage keys in app config", () => {
   assert.ok(
     Object.values(storageKeys).every((key) => key.startsWith("ASTROX_")),
   );
+});
+
+test("shares one persisted payload view between the docked panel and the dialog", () => {
+  // The reading mode is a preference of the permanent CAPTURED PAYLOAD region,
+  // not a third ActiveView and not a second state inside the enlarged dialog.
+  assert.equal(appDefaults.payloadViewMode, "agent");
+  assert.equal(defaultPayloadViewMode, "agent");
+  assert.equal(storageKeys.payloadViewMode, "ASTROX_PAYLOAD_VIEW");
+  assert.equal(
+    resolvePayloadViewMode(createMemoryStorage({ ASTROX_PAYLOAD_VIEW: "code" })),
+    "code",
+  );
+  assert.equal(
+    resolvePayloadViewMode(createMemoryStorage({ ASTROX_PAYLOAD_VIEW: "banana" })),
+    "agent",
+  );
+  assert.equal(resolvePayloadViewMode(createMemoryStorage()), "agent");
 });
 
 test("defaults the loaded message range to the last three hours", () => {
@@ -107,6 +129,31 @@ test("resolves the performance HUD's initial state, migrating the legacy opt-in"
   assert.equal(resolvePerfHudInitial(createMemoryStorage()), false);
 });
 
+test("arms the task-completion chime by default, with a switch to turn it off", () => {
+  // The notification should work without the reader hunting for a switch;
+  // Settings → 通知 is the single off switch. Browser autoplay still needs a
+  // first interaction before a sound can actually play, as the dialog says.
+  assert.equal(appDefaults.taskCompletionChime, true);
+  assert.equal(storageKeys.taskCompletionChime, "ASTROX_TASK_COMPLETION_CHIME");
+});
+
+test("defaults the chime to the bright style with a validated option list", () => {
+  // The style only changes the voice — the status contour rule lives in the
+  // chime module and holds in every style. An invalid stored value falls
+  // back to this default instead of muting or breaking the notification.
+  assert.equal(appDefaults.chimeStyle, "bright");
+  assert.equal(defaultChimeStyle, "bright");
+  assert.equal(storageKeys.chimeStyle, "ASTROX_CHIME_STYLE");
+  assert.deepEqual(
+    chimeStyleOptions.map((option) => option.id),
+    ["bright", "soft", "pulse"],
+  );
+  assert.ok(chimeStyleOptions.every((option) => option.label.length > 0));
+  assert.equal(isChimeStyleId("soft"), true);
+  assert.equal(isChimeStyleId("loud"), false);
+  assert.equal(isChimeStyleId(null), false);
+});
+
 test("caps the console's sync window at eight hours by default", () => {
   // A console left open overnight must stop appending events on its own; eight
   // hours covers a working day and the setting can raise it or remove it.
@@ -158,6 +205,7 @@ test("keeps the header version in sync with the release version", () => {
   const rootPackage = JSON.parse(
     readFileSync(path.resolve(import.meta.dirname, "../package.json"), "utf8"),
   ) as { version: string };
+  assert.match(rootPackage.version, /^0\.\d+\.\d+-\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/);
   assert.equal(appVersion, rootPackage.version);
 });
 
@@ -178,6 +226,36 @@ test("keeps the collapsed header breakpoint in sync with the stylesheet", () => 
   // collapse the nav must live in that block.
   assert.match(block[1], /\.studio-header__nav-toggle/);
   assert.match(block[1], /\.studio-header__actions\[data-open="true"\]/);
+});
+
+test("both header action menus dismiss on blur and outside focus", () => {
+  const app = readFileSync(
+    path.resolve(import.meta.dirname, "../src/app.tsx"),
+    "utf8",
+  );
+  const brandMenu = app.slice(
+    app.indexOf('<div className="menu-control"'),
+    app.indexOf("<input\n          ref={fileInputRef}"),
+  );
+  assert.match(brandMenu, /ref={menuControlRef}/);
+  assert.match(brandMenu, /ref={menuToggleRef}/);
+  assert.match(brandMenu, /onSelect=\{\(\) => closeMenu\(\)\}/);
+  // The shared dismissal effect is mounted for menuOpen, just like the
+  // collapsed nav menu: pointerdown, Escape, window blur, tab hide, focusout.
+  const dismissal = app.slice(
+    app.indexOf("const closeMenu = useCallback"),
+    app.indexOf("// A viewport that grows past the breakpoint"),
+  );
+  for (const listener of [
+    '"pointerdown", handlePointerDown',
+    '"keydown", handleKeyDown',
+    '"visibilitychange", handleVisibilityChange',
+    '"blur", handleWindowBlur',
+    '"focusout", handleFocusOut',
+  ]) {
+    assert.ok(dismissal.includes(listener), `missing dismissal: ${listener}`);
+  }
+  assert.match(dismissal, /\[closeMenu, menuOpen\]/);
 });
 
 test("shows demo data only in development or test environments", () => {

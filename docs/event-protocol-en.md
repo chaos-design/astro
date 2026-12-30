@@ -1,7 +1,7 @@
 # ASTRO Event Protocol Reference
 
 > Protocol version: Schema v2  
-> Scope: hook recorder, Codex history import, Browser SDK, HTTP API, JSONL import/export, and frontend projection
+> Scope: hook recorder, ChatGPT history import, Browser SDK, HTTP API, JSONL import/export, and frontend projection
 
 ## 1. Design Goals
 
@@ -48,9 +48,9 @@ The ASTRO protocol converts lifecycle, message, tool, and subagent signals from 
 | Field | Type | Required | Meaning and generation rule |
 | --- | --- | --- | --- |
 | `schemaVersion` | number | yes | Writers emit `2`; readers normalize older input. |
-| `id` | string | yes | Unique event ID. Live capture normally uses UUIDs; Codex history import uses a deterministic hash. |
+| `id` | string | yes | Unique event ID. Live capture normally uses UUIDs; ChatGPT history import uses a deterministic hash. |
 | `capturedAt` | ISO 8601 string | yes | Source or capture time, normalized to an ISO string. |
-| `source` | string | yes | Normalized producer such as `trae`, `claude`, `codex`, `workbuddy`, or `browser`. |
+| `source` | string | yes | Normalized producer such as `trae`, `claude`, `chatgpt`, `workbuddy`, or `browser`. |
 | `sourceVersion` | string or null | yes | Producer version when available. |
 | `workspaceId` | string | yes | Workspace isolation key; defaults to the first 12 SHA-256 characters of absolute `cwd`. |
 | `sessionId` | string | yes | Native session ID, or `unknown-session`. |
@@ -73,7 +73,7 @@ Source values are lowercased and classified as follows:
 | Input contains | Canonical source |
 | --- | --- |
 | `claude` | `claude` |
-| `codex` or `openai` | `codex` |
+| `chatgpt` or `openai` | `chatgpt` |
 | `deepseek` or exact `dsh` | `deepseek` |
 | `workbuddy` or `codebuddy` | `workbuddy` |
 | `trae` | `trae` |
@@ -110,13 +110,65 @@ Rate-limited `StopFailure` events and waiting notifications retain their
 native semantics so the UI can show a waiting state. Other unknown names
 survive normalization and render with Unknown semantics.
 
+When an interaction hook request closes, the service writes one `Notification`:
+`payload` carries `notification_type` (`answer_applied` / `answer_cancelled` /
+`interaction_timeout` / `fallback_prompt`), `notification_id`,
+`interaction_request_id` and an `answered` count. It describes the outcome and
+the device, never an answer value, and passes through the §10 recursive
+redaction before it is written.
+
 The projection layer maps `PermissionRequest`, `PermissionDenied`,
 `Elicitation`, `ElicitationResult`, and `Notification` to the
 `user.question` display key. Generic tool lifecycles named
 `AskUserQuestion`, `request_user_input`, or `UserQuestion` map to the same
 atom. Their start and completion events open and close one waiting interaction.
+
+**Whether it blocks is decided by answerable parameters**, by the one
+predicate `isBlockingUserQuestionStartEvent` in `src/lib/trace-event-kind.ts`:
+
+- A `PermissionRequest` or a `notification_type=permission_prompt`
+  `Notification` is a question start only when it carries a non-empty
+  `questions` / `plan`. Only then does it enter `user.question`, turn the run
+  `waiting`, and offer an answer box in the Flow inspector.
+- Without parameters it is a host **system authorization** (the many
+  `PermissionRequest(Bash/Edit)` rows in ZCode logs, WorkBuddy's "needs your
+  permission to use AskUserQuestion" notification). It displays as
+  `permission.request`, never blocks or offers an answer. A bare
+  `PermissionRequest(Bash/Edit)` projects onto Action Gate; WorkBuddy's
+  notification naming a question tool stays on the User Question atom in the
+  `delta` phase, so when the real `questions` arrive with a later `PreToolUse`
+  the canvas is already on that atom and the parameterized question is
+  reachable. Naming a tool in prose only recognises the shape.
+- Plain `idle_prompt` / `auth_success` notifications stay runtime signals with
+  their existing display key.
+
 Persisted `eventName` and `nativeEventName` values remain unchanged for
 inspection.
+
+Plan approval is another `user.question` payload shape: ZCode and Claude Code
+report it as `PermissionRequest` with `toolName: ExitPlanMode`, and the question
+text is the full Markdown plan in `tool_input.plan` — there is no `questions`
+array and no `message`. The capture side keeps that field verbatim;
+`src/lib/user-question-content.ts` is the single reader, and the Input preview
+renders the plan as a `Plan` section without rewriting the persisted event. The
+matching `Pre/PostToolUse` rows preview the plan through `hasPlanContent()` but
+stay `tool.call` / `tool.result`, so they never enter the user-question atom.
+
+With the optional auto-approve decision hook enabled, the host injects the
+answer into the tool input: `tool_input.answers` maps each question's text to
+the chosen option label (comma-joined for multi-select), and
+`PostToolUse.tool_response.answers` may carry the same result. **This field is
+injected by the host hook, not produced by the agent.** The `TraceEvent` is
+still persisted verbatim; `src/lib/user-question-content.ts` only parses it for
+the preview, never rewriting the event, its status or its classification.
+Auto-approval introduces no new canonical event name, so the
+`PermissionRequest` / `PostToolUse` pairing and waiting-state rules are unchanged.
+
+The full interaction-hook flow (option clicks, free-text input, cancel, timeout
+and Agent notification), message formats and field constraints are specified in
+`docs/interaction-hooks-en.md`. It reuses the same `answers` payload rule:
+`tool_input.answers` is still injected by the host hook, not a new fact produced
+by the console.
 
 ### 4.1 Error and Exception Events
 
@@ -129,7 +181,7 @@ so the contract fixes scope, event, trigger, and behavior together.
 | Tool | `PostToolUseFailure` | A tool call returned a failure; paired with `PreToolUse` by `toolUseId` | `failed` | `failed` | No |
 | Tool | `PostToolUse` | Success channel carried `tool_response.error` or `exitCode > 0` | producer value | `failed` | No |
 | Turn | `StopFailure` | A model or API fault prevented the turn from finishing | `failed` | `failed`; `waiting` when throttling evidence is present | Yes |
-| Turn | `Stop` + `status=failed` | The client folds the failure into its stop event (Codex `turn.failed`) | `failed` | `failed` | Yes |
+| Turn | `Stop` + `status=failed` | The client folds the failure into its stop event (ChatGPT `turn.failed`) | `failed` | `failed` | Yes |
 | Interaction | `PermissionDenied` | The auto-mode classifier denied a tool call, or the user rejected it | producer value | `failed`; `waiting` when `payload.retry=true` | No |
 | Session/Turn | `Interrupt` | The user aborted or cancelled, or the runtime was stopped | `interrupted` | `terminated` | Yes |
 | Session | `SessionEnd` | The session ended, including abnormal exits | producer value | `terminated` | Yes |
@@ -166,7 +218,7 @@ Five boundaries:
 Exception capture entry points per client (`—` means the client produces none,
 not "not implemented yet"):
 
-| Exception | Claude | Codex | WorkBuddy | Trae | ZCode | DeepSeek | OpenCode | Pi |
+| Exception | Claude | ChatGPT | WorkBuddy | Trae | ZCode | DeepSeek | OpenCode | Pi |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Tool failure | `PostToolUseFailure` | folded into `PostToolUse` + `failed` | `PostToolUseFailure` | folded into `PostToolUse` | `PostToolUseFailure` | `tool/result` `isError` | `session.tool.failed` | `tool_result` `isError` |
 | Turn/model failure | `StopFailure` | folded into `Stop` + `failed` | `StopFailure` | `StopFailure` | — | `turn/end` `failed` / `blocked` | derived `session.step.failed` | `message_end.stopReason=error` |
@@ -183,9 +235,9 @@ timeout, exit code 0 on every path, and write or configuration failures
 reported on stderr with that single event dropped. **Observability must never
 block the agent.**
 
-## 5. Codex Mapping
+## 5. ChatGPT Mapping
 
-| Codex record | ASTRO event |
+| ChatGPT record | ASTRO event |
 | --- | --- |
 | `session_meta`, `thread.started` | `SessionStart` |
 | `turn.started`, runtime errors, other status signals | `Notification` |
@@ -205,6 +257,13 @@ The DeepSeek Harness bundle consumes canonical Session events directly:
 and `turn/end` becomes `Stop` or `Interrupt`. Other Harness events are retained
 as `Notification`.
 
+The Harness stamps `data.turn` only on `turn/start`, `step/*`, tool calls, the
+message, and `turn/end`; the prompt and the inbox notifications inside the same
+turn carry no number. The adapter remembers the current turn per session and
+writes that `turnId` onto every event between `turn/start` and `turn/end`
+(cleared afterwards), so one turn reaches the trace file with a single turn ID
+and no reader has to infer it from a neighbour.
+
 ## 6. Identity and Correlation
 
 ### 6.1 Session isolation
@@ -212,10 +271,10 @@ as `Notification`.
 Consumers must use the complete session key:
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
-Native session IDs alone are not globally unique across platforms or workspaces.
+Native session IDs alone are not globally unique across platforms, so consumers include the source. `workspaceId` is only a workspace aggregation dimension: one session that changes `cwd` mid-run can report different `workspaceId` values, but the same `source + sessionId` must stay one session.
 
 ### 6.2 Tool pairing
 
@@ -228,6 +287,35 @@ A `PreToolUse` event pairs with `PostToolUse` or `PostToolUseFailure` through `t
 ### 6.4 Turns
 
 An explicit `turnId` takes precedence. When a producer has no turn ID, the trajectory model infers boundaries from prompts, stop events, and ordering. Inference affects presentation only and never rewrites raw events.
+
+Turn numbers come from one place, `buildTraceTurnIndex` in
+`src/lib/trajectory-model.ts`; the LOG grouping and the trajectory view read
+that same result:
+
+- A source that numbers its own turns keeps that number. DeepSeek Harness
+  writes `data.turn` as `turnId` (a string) and as `payload.turn` (a number);
+  both spellings are one turn, and a resumed session may legitimately start at
+  turn 5 — the console shows `TURN 05` rather than renumbering it to `TURN 01`.
+- An opaque identity (for example `turn_1`) takes the next ordinal in
+  first-seen order. A numeric identity that regresses (a restarted counter)
+  takes a new ordinal, so a later turn never reads lower than an earlier one.
+- Events without an identity stay in the executing turn, and a leading preamble
+  (session start, the prompt itself) joins the first turn it introduces instead
+  of opening an empty `TURN 01` group.
+- Hook sources with no identity at all still infer turns from prompts and
+  ordering, numbered from 1 inside each prompt run.
+- The switch to the identity path is "any event in the batch carries an
+  identity", not "most events do". A source that names even one turn is
+  authoritative for the whole batch: unnumbered events ride in the turn that
+  was executing, and a later `UserPromptSubmit` does not open a new turn. The
+  official adapters honour this (DeepSeek/ChatGPT stamp every turn,
+  Claude/ZCode/Pi/WorkBuddy stamp none). A *partially*-stamped source — a
+  third-party HTTP collector or a future adapter that names only some turns —
+  is the documented exception: its unnumbered later prompts fold into the
+  previous turn rather than opening a new group, because identity presence
+  already marked the source authoritative. This is a contract, not a
+  heuristic, so a new adapter that stamps turns unevenly must either stamp
+  every turn or none.
 
 The console additionally derives a prompt run at every `UserPromptSubmit`.
 That run includes the prompt and all following events before the next prompt.
@@ -277,9 +365,9 @@ The frontend compares that value with
 | `> timeout` | timeout | `terminated` |
 
 Terminal event-derived states bypass the live calculation; their recorded
-duration and status are preserved. The Session parent row is stricter than a
-Prompt row: it advances only when its latest Prompt is `active`, while the
-nested Prompt row advances for `active` and `waiting`.
+duration and status are preserved. The Session parent row and the nested Prompt
+row advance under the same rule: for `active` or `waiting`, and freeze for
+`complete`, `failed`, or `terminated`.
 
 The timeout is an effective UI projection. It does not append an event, replace
 the stored session state, or change JSONL. It stops selected-run live animation
@@ -294,8 +382,9 @@ With a 24-hour limit:
 - `23:59:59.999` remains live;
 - `24:00:00.000` is capped and displayed as `terminated`;
 - a 30-hour completed historical run remains complete with a 30-hour duration;
-- a waiting nested Prompt times out, while its parent row remains frozen as
-  waiting because only an active latest Prompt advances the parent;
+- a waiting nested Prompt times out while its parent row keeps advancing,
+  because a `waiting` latest Prompt still counts as live; only a terminal
+  latest Prompt freezes the parent;
 - changing the limit affects presentation after rebuilding the frontend and
   does not migrate stored events.
 
@@ -305,7 +394,7 @@ With a 24-hour limit:
 - Repository aggregation sorts by `capturedAt`, then `id`.
 - Session construction sorts by `capturedAt`, then `sequence` for equal times.
 - API and repository writes deduplicate by event `id`.
-- Codex history IDs depend on file path, line number, timestamp, type, and call ID, making unchanged imports repeatable.
+- ChatGPT history IDs depend on file path, line number, timestamp, type, and call ID, making unchanged imports repeatable.
 - Live hooks generate a new ID for each real event. Identical follow-up questions and answers remain separate events.
 
 Never deduplicate by message text, and never compare sequence numbers across unrelated producers.
@@ -318,6 +407,8 @@ Never deduplicate by message text, and never compare sequence numbers across unr
 | `AgentMessage` | `message` | nested message, item text, textual content |
 | `PreToolUse` | `tool_input` | item arguments, command, or the item itself |
 | `PostToolUse*` | `tool_response` | item output, result, or the item itself |
+
+`AgentMessage` also carries optional `messageId` and `streamed`. Throttled accumulated snapshots and the final complete message of one reply share the same `messageId`; snapshots are marked `streamed: true` so consumers can merge the prefixes into a single reply. Older events without these fields are still shown as independent events.
 
 String tool arguments are parsed as JSON when possible and otherwise preserved verbatim.
 
@@ -349,6 +440,83 @@ Each physical line must be one complete JSON object. The reader isolates a malfo
 
 `accepted` counts only newly appended IDs. Oversized bodies return 413 and malformed JSON returns 400.
 
+### 12.1 Transcript recovery
+
+Hook-only clients (WorkBuddy / CodeBuddy / Claude / ZCode) name their session
+transcript as `transcript_path` in the hook payload; the model's thinking and
+intermediate replies exist only in that file. Before writing the host event,
+the recorder reads the transcript's new tail and emits canonical events:
+
+| Field | Value |
+| --- | --- |
+| `eventName` | `Reasoning` (thinking) or `AgentMessage` (reply) |
+| `payload.recoveredFrom` | always `"transcript"` |
+| `payload.client` | the client that produced the transcript |
+| `payload.messageId` | the transcript entry's own id (Claude uses `message.id`), so blocks of one message merge by `messageId` |
+| `payload.text` / `payload.message` | the verbatim transcript text (no re-joining, no truncation) |
+| `payload.transcriptKey` | `<kind>:<id>:<body digest>`, the de-duplication key |
+| `nativeEventName` | `"transcript"` |
+
+- **Incremental**: the cursor is a byte offset stored in
+  `ASTRO_HOME/transcript-state/<source>-<session>.json`. A rewritten (shrunk)
+  file resets the offset but keeps the remembered `transcriptKey` values, so
+  ZCode's fresh temp directory per hook cannot duplicate a step.
+- **Bounded**: one read takes at most 256 KiB and parses at most 200 entries;
+  the rest waits for the next hook.
+- **Path lookup**: besides `transcript_path` / `transcriptPath`, the recorder
+  accepts `session_file` / `conversation_file` / `history_file` /
+  `messages_file` / `log_file` (snake and camel, nested under `payload`). A
+  host that names no file at all can be pointed at one with
+  `ASTRO_TRANSCRIPT_PATH=<file>` (`~/` expands); the read rules and the cursor
+  are identical. **Trae's hook publishes no transcript** (its workbench bundle
+  has no `transcript_path`), so Trae has no body to recover today.
+- **Fail-open**: a missing file, a corrupt line or an unknown shape costs only
+  that read. `ASTRO_TRANSCRIPT_ENRICH=0` disables recovery, and a missing
+  module leaves the host event untouched.
+
+**ZCode has a second, more durable source of recovery**: its `transcript_path`
+ is a short-lived temp file that is already gone by the time the hook reads it,
+ so the transcript recovery above yields no body for ZCode. The model's
+ thinking and replies live in the host's durable rollout file
+ `~/.zcode/cli/rollout/model-io-<session>.jsonl` (one line per model call,
+ with `requestId` / `attempt` / `response.reasoningText` /
+ `response.text`; the directory is overridden by `ASTRO_ZCODE_ROLLOUT_DIR`).
+ On every hook, `plugin/zcode-adapter.cjs` calls `plugin/zcode-rollout.cjs`,
+ which reads the file's new tail before the host event is written and emits
+ canonical events in the order the model produced them:
+
+| Field | Value |
+| --- | --- |
+| `eventName` | `Reasoning` (thinking) or `AgentMessage` (reply) |
+| `payload.recoveredFrom` | always `"zcode-rollout"` |
+| `payload.messageId` | `zcode-<requestId>` (a line without a `requestId` gets no id, so snapshots of one message do not merge) |
+| `payload.text` / `payload.message` | the verbatim rollout text |
+| `payload.transcriptKey` | `<requestId>:<attempt>:<kind>`, the de-duplication key |
+| `nativeEventName` | `"zcode-rollout"` |
+
+- **Incremental and idempotent**: the cursor is a byte offset stored in
+  `ASTRO_HOME/transcript-state/zcode-rollout-state-<session>.json`
+  (`<session>` is the sanitized session id); the de-duplication ring keeps at
+  most 4000 `transcriptKey`s, so a resumed stream that re-writes the same
+  model call is never recorded twice. The first read takes the whole file
+  (bounded at 8 MiB, growing to the record's newline when one line exceeds
+  the bound), so older thinking is not stranded.
+- **Fail-open**: a missing file, a corrupt line or a read-only state
+  directory costs only that read; the hook never fails. Both recovery levels
+  (transcript tail + durable rollout) are idempotent on their own cursors.
+
+### 12.2 Retention
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| `GET` | `/api/retention/preview?days=<1..3650>` | Read-only preview: `{ days, cutoff, now, sessions[], eventFiles, bytes }` |
+| `POST` | `/api/retention/prune` with `{ "days": 15 }` | Deletes expired session directories, returns `{ days, cutoff, removed, bytes, directories }`, then drops those sessions from memory and broadcasts `reset` |
+
+Expiry is the session's **newest event `capturedAt`**, never the file mtime.
+Only `events.jsonl` session directories under the trace root are deleted;
+`data/demo-events.json` is never a candidate. A non-integer or out-of-range
+`days` is a 400.
+
 ## 13. SSE Contract
 
 `GET /api/stream` accepts `hours=<n>` (capped at 744) to bound the first snapshot;
@@ -370,7 +538,11 @@ keeps its full history regardless of the window. The ordered sequence is:
 4. `trace`: one newly appended event at a time (snapshot batches and live
    events may interleave; deduplicate by ID);
 5. later `reset`: file truncation, newly discovered trace files, or repository
-   resynchronization.
+   resynchronization. A later reset uses the same chunked protocol as the
+   initial snapshot — an empty `reset` metadata frame, the history in `trace`
+   batches, then a `ready` commit marker — instead of one frame carrying the
+   whole history, so a multi-gigabyte install can never cross V8's string
+   limit.
 
 The `snapshot` key is "event count + rolling hash of every event id", plus the
 window and its count (`<historyKey>@<hours>:<count>`). After a service restart
@@ -380,6 +552,15 @@ are answered with `reset-same` (a few dozen bytes), so the page transfers
 nothing and parses nothing; a changed history misses the key and gets the
 regular `reset` plus batched `trace` frames. The key only answers "is this the
 same history" and takes no part in event deduplication.
+
+The interaction channel (the optional interaction hook) reuses the same stream:
+it adds `interaction.open` (`InteractionRequest`), `interaction.update`
+(`InteractionEvent`) and `interaction.close` (`InteractionResult`). Interactions
+are live-only and are not replayed after `reset` / `reset-same`; the write side
+is `POST /api/interactions`, `POST /api/interactions/<id>/events`,
+`POST /api/interactions/<id>/close` and `GET /api/interactions/<id>` — see
+`docs/interaction-hooks-en.md` §5–§6. `POST /api/events` still only writes
+TraceEvents and is not the answer channel.
 
 The server advertises `retry: 1000`. A plain reconnect receives another
 snapshot before live increments, so follow-up turns missed during disconnection

@@ -14,6 +14,8 @@ import {
   ToggleGroupItem,
 } from "./ui/toggle-group";
 import { parsePromptContent, type PromptImage } from "../lib/prompt-content";
+import { contentToMarkdown } from "../lib/payload-preview";
+import { MarkdownView } from "./markdown-view";
 import type { TracePayload } from "../types/trace";
 
 type PromptViewMode = "preview" | "code";
@@ -53,9 +55,11 @@ export function PromptContent({ payload }: { payload: TracePayload }) {
         <div className="prompt-content">
           <section className="prompt-content__section">
             <h3>Prompt</h3>
-            <p className="prompt-content__text">
-              {content.text || "No prompt text captured."}
-            </p>
+            {content.text ? (
+              <MarkdownView source={contentToMarkdown(content.text)} />
+            ) : (
+              <p className="prompt-content__text">No prompt text captured.</p>
+            )}
           </section>
           <section className="prompt-content__section">
             <h3>
@@ -89,7 +93,12 @@ export function PromptContent({ payload }: { payload: TracePayload }) {
                     <span>{reference.title}</span>
                   </header>
                   {reference.source ? <code>{reference.source}</code> : null}
-                  <pre>{reference.content}</pre>
+                  <MarkdownView
+                    source={contentToMarkdown(
+                      reference.content,
+                      reference.source,
+                    )}
+                  />
                 </article>
               ))
             ) : (

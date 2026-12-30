@@ -1,9 +1,11 @@
 import type {
   RunTerminalReason,
+  TraceEvent,
   TracePromptRun,
   TraceRunStatus,
 } from "../types/trace";
 import { getSessionDisplayState } from "./trace-model.ts";
+import { isBlockingUserQuestionStartEvent } from "./trace-event-kind.ts";
 
 type RunDurationSource = {
   duration: number;
@@ -48,6 +50,80 @@ export const runTerminalReasonLabels: Readonly<
   "session-end": "session end",
   timeout: "timeout",
 };
+
+/**
+ * Marker for a run that hit a *recoverable* failure and was later re-awoken
+ * by execution progress. The live status alone (`active` / `complete` / `failed`)
+ * cannot tell that history from a clean run, so the row carries this explicit
+ * chip instead of pretending the failure never happened.
+ */
+export const RUN_RESUMED_MARKER = "RESUMED" as const;
+export const RUN_RESUMED_MARKER_TITLE =
+  "曾发生可恢复的失败，随后被新事件重新唤醒";
+
+/**
+ * The same reasons stated as a sentence, for the Agent view's hover cards.
+ * A code alone ("timeout") tells the reader nothing about *what* timed out;
+ * `timeout` in particular is derived at render time (a live run past its
+ * budget), so the sentence has to say so. One table, so a step card and the
+ * run header can never describe the same ending differently.
+ */
+export const runTerminalReasonDescriptions: Readonly<
+  Record<RunTerminalReason, string>
+> = {
+  aborted: "主动中止：宿主或读者取消了这次执行",
+  completed: "正常完成：宿主提交了最终回复",
+  error: "执行失败：宿主报告了错误，详情见下方记录",
+  interrupted: "被中断：执行被打断（Esc、Ctrl-C 或宿主取消）",
+  "session-end": "会话结束：宿主关闭了会话，执行随之停止",
+  timeout: "超时：超过活动运行时限仍未收到新事件，按终止处理",
+};
+
+/** Status wording for the Agent view's hover cards. */
+export const runStatusLabels: Readonly<
+  Record<"active" | "complete" | "failed" | "terminated" | "waiting", string>
+> = {
+  active: "执行中",
+  complete: "完成",
+  failed: "失败",
+  terminated: "终止",
+  waiting: "等待",
+};
+
+/**
+ * Display tone of a run, for the status icon and capsule colour. A terminal
+ * run is not one undifferentiated "stopped" state: the recorded reason says
+ * whether it ended normally (the host closed the session), timed out (a
+ * warning worth a second look), or ended abnormally (aborted / error). The
+ * underlying `status` stays `terminated` everywhere else — this is a
+ * presentation-only classification, so the state machine and its contracts
+ * are untouched.
+ */
+export type RunStatusTone =
+  | "normal"
+  | "abnormal"
+  | "warning"
+  | "running"
+  | "waiting"
+  | "demo"
+  | "idle";
+
+export function getRunStatusTone(
+  status: string | undefined,
+  reason?: RunTerminalReason | null,
+): RunStatusTone {
+  if (status === "demo") return "demo";
+  if (status === "active") return "running";
+  if (status === "waiting") return "waiting";
+  if (status === "complete") return "normal";
+  if (status === "failed") return "abnormal";
+  if (status === "terminated") {
+    if (reason === "session-end" || reason === "completed") return "normal";
+    if (reason === "timeout") return "warning";
+    return "abnormal";
+  }
+  return "idle";
+}
 
 export type RunFreshness = {
   /** True when an executing run has gone silent past the stale threshold. */
@@ -123,18 +199,48 @@ export function getRunHistoryDisplayStatus(
   return promptRuns.at(-1)?.status ?? sessionStatus;
 }
 
+/**
+ * The parent row reports the accumulated execution span: from the first
+ * Prompt's send time to the last Prompt's end. It is intentionally not capped
+ * — accumulated time may exceed a day. Each Prompt child keeps its own live
+ * execution duration (send → end of that one message); status and liveness
+ * still come from `getRunHistoryDisplayState`, driven by the newest message.
+ */
+export function getRunHistoryParentDuration(
+  session: RunDurationSource & { end?: number },
+  _promptRuns: readonly (RunDurationSource & { end?: number })[],
+  _now: number,
+  activeRunTimeoutMs = Number.POSITIVE_INFINITY,
+): number {
+  // A session with no Prompt runs is its own live run: its last message is
+  // still arriving, so the span advances with the clock.
+  if (!_promptRuns.length) {
+    return getRunHistoryDisplayState(
+      session,
+      _promptRuns,
+      _now,
+      activeRunTimeoutMs,
+    ).duration;
+  }
+  const first = _promptRuns[0];
+  const last = _promptRuns.at(-1)!;
+  const start = first.start;
+  const end = last.end ?? last.start + last.duration;
+  return Math.max(0, end - start);
+}
+
 export function getRunHistoryDuration(
   session: RunDurationSource,
   promptRuns: readonly RunDurationSource[],
   now: number,
   activeRunTimeoutMs = Number.POSITIVE_INFINITY,
 ): number {
-  return getRunHistoryDisplayState(
+  return getRunHistoryParentDuration(
     session,
     promptRuns,
     now,
     activeRunTimeoutMs,
-  ).duration;
+  );
 }
 
 export function getRunHistoryDisplayState(
@@ -224,12 +330,21 @@ export function getRunHistoryTerminalInfo(
   session: RunDurationSource & {
     statusDetail?: string | null;
     terminalReason?: RunTerminalReason | null;
+    resumedFromFailure?: boolean;
   },
   promptRuns: readonly (RunDurationSource &
-    Pick<TracePromptRun, "statusDetail" | "terminalReason">)[],
+    Pick<
+      TracePromptRun,
+      "statusDetail" | "terminalReason" | "resumedFromFailure"
+    >)[],
   now: number,
   activeRunTimeoutMs = Number.POSITIVE_INFINITY,
-): { detail: string | null; reason: RunTerminalReason | null } {
+): {
+  detail: string | null;
+  reason: RunTerminalReason | null;
+  /** The run failed (recoverably) and was later re-awoken before it ended. */
+  resumedFromFailure: boolean;
+} {
   const recordedStatus = getRunHistoryDisplayStatus(
     session.status,
     promptRuns,
@@ -240,19 +355,23 @@ export function getRunHistoryTerminalInfo(
     now,
     activeRunTimeoutMs,
   );
+  const lastPrompt = promptRuns.at(-1);
+  const resumedFromFailure =
+    Boolean(lastPrompt?.resumedFromFailure) ||
+    Boolean(session.resumedFromFailure);
   if (
     display.status === "terminated" &&
     isLiveRunStatus(recordedStatus)
   ) {
-    return { detail: null, reason: "timeout" };
+    return { detail: null, reason: "timeout", resumedFromFailure };
   }
   if (isLiveRunStatus(display.status)) {
-    return { detail: null, reason: null };
+    return { detail: null, reason: null, resumedFromFailure };
   }
-  const lastPrompt = promptRuns.at(-1);
   return {
     detail: lastPrompt?.statusDetail ?? session.statusDetail ?? null,
     reason: lastPrompt?.terminalReason ?? session.terminalReason ?? null,
+    resumedFromFailure,
   };
 }
 
@@ -302,6 +421,25 @@ export function isLiveRunStatus(status: string | undefined): boolean {
 }
 
 /**
+ * A run recorded as `waiting` on a blocking user question is still executing:
+ * the host is waiting for *us*, not the other way round. RUN HISTORY presents
+ * that case as RUNNING, like the trajectory lane overview does, while the
+ * recorded status keeps its much longer waiting freshness window. Only the
+ * newest event decides — an earlier, already answered question must not make
+ * a later `active` / terminal row read as running.
+ */
+export function isUserQuestionWaitingRun(
+  status: string | undefined,
+  events: readonly TraceEvent[] | undefined,
+): boolean {
+  if (status !== "waiting") {
+    return false;
+  }
+  const latest = events?.at(-1);
+  return latest ? isBlockingUserQuestionStartEvent(latest) : false;
+}
+
+/**
  * How long an executing run may go without a single event before it stops
  * counting as "running now". Status alone is not enough: a crashed agent
  * leaves its last session `active` forever — the recorder never writes a
@@ -310,8 +448,13 @@ export function isLiveRunStatus(status: string | undefined): boolean {
  * them. This is deliberately much longer than the STALE display threshold (a
  * long build or test run is silent for minutes) and much shorter than the 24h
  * display timeout.
+ *
+ * Hosts wake stalled subagents after "no progress for 15 min"; with a 10 min
+ * window such a run was already displayed as `terminated` and dropped out of
+ * the executing message list before the wake-up landed, so the window must
+ * cover that 15 min silence with margin.
  */
-export const RUN_HISTORY_LIVE_WINDOW_MS = 10 * 60_000;
+export const RUN_HISTORY_LIVE_WINDOW_MS = 20 * 60_000;
 
 /**
  * A run blocked on the user keeps its place far longer than a running one: an

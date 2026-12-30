@@ -7,8 +7,11 @@ import type {
   AtomicValue,
 } from "../vendor/atomic-flow/browser.ts";
 import { getAtomPlatformConfig } from "../config/atom-platforms.ts";
-import type { PlatformId, TraceEvent } from "../types/trace.ts";
+import type { PlatformConfig, PlatformId, TraceEvent } from "../types/trace.ts";
+
+type AtomById = Map<string, PlatformConfig["atoms"][number]>;
 import {
+  isBlockingUserQuestionStartEvent,
   isUserQuestionEvent,
   isUserQuestionStartEvent,
 } from "./trace-event-kind.ts";
@@ -79,7 +82,9 @@ const EVENT_PROJECTIONS: Readonly<Record<string, readonly ProjectionStep[]>> = {
     { atomId: "observation", phase: "error" },
     { atomId: "checkpoint", phase: "end" },
   ],
-  PermissionRequest: [{ atomId: "user-question", phase: "start" }],
+  // The answerable case is projected by `userQuestionProjection` below; this
+  // branch is the system-authorization gate (no questions / plan).
+  PermissionRequest: [{ atomId: "action-gate", phase: "start" }],
   Elicitation: [{ atomId: "user-question", phase: "start" }],
   ElicitationResult: [{ atomId: "user-question", phase: "end" }],
   Notification: [{ atomId: "trace-append", phase: "end" }],
@@ -133,11 +138,10 @@ const CLOSES_MODEL_EVENTS = new Set(["Stop", "SessionEnd", "Interrupt"]);
  */
 function contextKey(
   source: string,
-  workspaceId: string,
   sessionId: string,
   parentId: string | null | undefined,
 ): string {
-  return `${source}\u0001${workspaceId}\u0001${sessionId}\u0001${parentId ?? ""}`;
+  return `${source}\u0001${sessionId}\u0001${parentId ?? ""}`;
 }
 
 export type AtomicTraceProjection = {
@@ -146,40 +150,74 @@ export type AtomicTraceProjection = {
   traceIdBySequence: ReadonlyMap<number, string>;
 };
 
-export function projectTraceEvents(
-  traceEvents: readonly TraceEvent[],
-  platformId: PlatformId,
-): AtomicTraceProjection {
-  const config = getAtomPlatformConfig(platformId);
-  const atomById = new Map(config.atoms.map((atom) => [atom.id, atom]));
-  const projectedEvents: AtomicFlowEvent[] = [];
-  const primarySequenceByTraceId = new Map<string, number>();
-  const traceIdBySequence = new Map<number, string>();
-  const activeModelByContext = new Map<string, string>();
-  const runId = traceEvents[0]?.sessionId ?? "empty-run";
-  let sequence = 0;
+/**
+ * The running state of one forward fold: everything a later event may
+ * depend on (the sequence counter, the open model spans per context, the
+ * sequence index and the projected list itself). A fresh fold starts from
+ * the empty state; the incremental projection folds an appended slice on top
+ * of the previous fold's state, so a stable prefix is never re-projected.
+ */
+type AtomicFoldState = {
+  events: AtomicFlowEvent[];
+  primarySequenceByTraceId: Map<string, number>;
+  traceIdBySequence: Map<number, string>;
+  activeModelByContext: Map<string, string>;
+  sequence: number;
+};
 
-  traceEvents.forEach((traceEvent, traceIndex) => {
+function emptyAtomicFoldState(): AtomicFoldState {
+  return {
+    events: [],
+    primarySequenceByTraceId: new Map(),
+    traceIdBySequence: new Map(),
+    activeModelByContext: new Map(),
+    sequence: 0,
+  };
+}
+
+function foldTraceEvents(
+  traceEvents: readonly TraceEvent[],
+  start: number,
+  runId: string,
+  state: AtomicFoldState,
+  atomById: AtomById,
+  config: ReturnType<typeof getAtomPlatformConfig>,
+): void {
+  for (let traceIndex = start; traceIndex < traceEvents.length; traceIndex += 1) {
+    const traceEvent = traceEvents[traceIndex];
     const context = contextKey(
       traceEvent.source,
-      traceEvent.workspaceId,
       traceEvent.sessionId,
       traceEvent.parentId,
     );
-    if (traceEvent.eventName === "UserPromptSubmit") activeModelByContext.delete(context);
+    if (traceEvent.eventName === "UserPromptSubmit") {
+      state.activeModelByContext.delete(context);
+    }
     const fallbackAtomId = config.eventAtomMap[traceEvent.eventName] ?? "trace-append";
-    const steps: readonly ProjectionStep[] = isUserQuestionEvent(traceEvent)
+    const answerableQuestion =
+      isUserQuestionEvent(traceEvent) &&
+      (!isUserQuestionStartEvent(traceEvent) ||
+        isBlockingUserQuestionStartEvent(traceEvent) ||
+        traceEvent.eventName === "Notification");
+    const steps: readonly ProjectionStep[] = answerableQuestion
       ? userQuestionProjection(traceEvent)
       : isWaitingTraceEvent(traceEvent, config.waitingEvents)
         ? waitingProjection(traceEvent)
         : EVENT_PROJECTIONS[traceEvent.eventName] ?? [
             { atomId: fallbackAtomId, phase: fallbackPhase(traceEvent) },
           ];
-    const closesModel = CLOSES_MODEL_EVENTS.has(traceEvent.eventName) &&
-      activeModelByContext.has(context);
+    const closesModel =
+      CLOSES_MODEL_EVENTS.has(traceEvent.eventName) &&
+      state.activeModelByContext.has(context);
     const effectiveSteps: readonly ProjectionStep[] = closesModel
-      ? [{ atomId: "model-invoke", phase: traceEvent.status === "failed" ? "error" : "end",
-          instanceGroup: "model" }, ...steps]
+      ? [
+          {
+            atomId: "model-invoke",
+            phase: traceEvent.status === "failed" ? "error" : "end",
+            instanceGroup: "model",
+          },
+          ...steps,
+        ]
       : steps;
 
     // The primary atom's key for this event; tracking the last sequence that
@@ -188,18 +226,22 @@ export function projectTraceEvents(
     const primaryKey = atomById.get(fallbackAtomId)?.key;
     let lastPrimarySequence = 0;
     effectiveSteps.forEach((step) => {
-      const sourceAtom = atomById.get(step.atomId) ?? atomById.get(fallbackAtomId);
+      const sourceAtom =
+        atomById.get(step.atomId) ?? atomById.get(fallbackAtomId);
       if (sourceAtom === undefined) {
         return;
       }
-      sequence += 1;
+      state.sequence += 1;
+      const sequence = state.sequence;
       let id = instanceId(traceEvent, step, traceIndex);
       if (step.instanceGroup === "model") {
-        id = activeModelByContext.get(context) ?? `${traceEvent.sessionId}:model:${traceEvent.id}`;
+        id =
+          state.activeModelByContext.get(context) ??
+          `${traceEvent.sessionId}:model:${traceEvent.id}`;
         if (step.phase === "end" || step.phase === "error") {
-          activeModelByContext.delete(context);
+          state.activeModelByContext.delete(context);
         } else {
-          activeModelByContext.set(context, id);
+          state.activeModelByContext.set(context, id);
         }
       }
       if (sourceAtom.key === primaryKey) {
@@ -226,22 +268,159 @@ export function projectTraceEvents(
         runId,
         sequence,
       };
-      projectedEvents.push(event);
-      traceIdBySequence.set(sequence, traceEvent.id);
+      state.events.push(event);
+      state.traceIdBySequence.set(sequence, traceEvent.id);
     });
 
     // `sequence` counts every push, so after this event's steps it is the
     // sequence of the last projected step overall — exactly what the old
     // `projectedEvents.at(-1)` fallback read.
-    if (sequence > 0) {
-      primarySequenceByTraceId.set(traceEvent.id, lastPrimarySequence || sequence);
+    if (state.sequence > 0) {
+      state.primarySequenceByTraceId.set(
+        traceEvent.id,
+        lastPrimarySequence || state.sequence,
+      );
     }
-  });
+  }
+}
 
+export function projectTraceEvents(
+  traceEvents: readonly TraceEvent[],
+  platformId: PlatformId,
+): AtomicTraceProjection {
+  const config = getAtomPlatformConfig(platformId);
+  const atomById = new Map(config.atoms.map((atom) => [atom.id, atom]));
+  const state = emptyAtomicFoldState();
+  const runId = traceEvents[0]?.sessionId ?? "empty-run";
+  foldTraceEvents(traceEvents, 0, runId, state, atomById, config);
   return {
-    events: projectedEvents,
-    primarySequenceByTraceId,
-    traceIdBySequence,
+    events: state.events,
+    primarySequenceByTraceId: state.primarySequenceByTraceId,
+    traceIdBySequence: state.traceIdBySequence,
+  };
+}
+
+/**
+ * The incremental atomic projection: the same fold as {@link projectTraceEvents},
+ * but one instance folds only the slice appended since its last call when the
+ * prefix is unchanged, so a streaming batch re-projects a few hundred events
+ * instead of the whole session. The stable-prefix rule mirrors
+ * `createSessionProjection`: an equal-length call whose first / mid / last ids
+ * all match is the same history and reuses the cached state as-is; a longer
+ * call that still starts with the same prefix folds just the tail; anything
+ * else (a session switch, a replay, a shorter list) rebuilds from scratch.
+ *
+ * The result wraps a fresh `events` array whenever the fold changed (consumers
+ * compare it by reference); an unchanged re-derive returns the previous
+ * projection object untouched, so an idle re-render retires no downstream
+ * cache. The two sequence maps keep their identity — they have no readers
+ * outside this module, and copying them would cost a second O(n) pass the
+ * fold just saved.
+ */
+export function createAtomicProjection(): (
+  traceEvents: readonly TraceEvent[],
+  platformId: PlatformId,
+) => AtomicTraceProjection {
+  type Cache = {
+    platformId: PlatformId;
+    config: ReturnType<typeof getAtomPlatformConfig>;
+    atomById: AtomById;
+    count: number;
+    firstId: string;
+    lastId: string;
+    midId: string;
+    state: AtomicFoldState;
+    runId: string;
+  };
+  let cache: Cache | null = null;
+  // The last returned projection. A batch that neither appends nor rebuilds
+  // (a platform re-render, a deferred value re-derive) returns this same
+  // object instead of paying a fresh O(n) copy of the projected list — the
+  // identity-stable result is exactly what lets every downstream memo hit.
+  let lastResult: AtomicTraceProjection | null = null;
+
+  const fullBuild = (
+    traceEvents: readonly TraceEvent[],
+    platformId: PlatformId,
+  ): void => {
+    const config = getAtomPlatformConfig(platformId);
+    const atomById = new Map(config.atoms.map((atom) => [atom.id, atom]));
+    const state = emptyAtomicFoldState();
+    const runId = traceEvents[0]?.sessionId ?? "empty-run";
+    foldTraceEvents(traceEvents, 0, runId, state, atomById, config);
+    cache = {
+      platformId,
+      config,
+      atomById,
+      count: traceEvents.length,
+      firstId: traceEvents[0]?.id || "",
+      lastId: traceEvents.at(-1)?.id || "",
+      midId: traceEvents[traceEvents.length >> 1]?.id || "",
+      state,
+      runId,
+    };
+  };
+
+  return (traceEvents, platformId) => {
+    let changed = false;
+    const current = cache;
+    if (current === null || current.platformId !== platformId) {
+      fullBuild(traceEvents, platformId);
+      changed = true;
+    } else if (traceEvents.length === current.count) {
+      // Same length: the same history only when the first / mid / last ids
+      // still name the cached list; otherwise rebuild from scratch.
+      const unchanged =
+        traceEvents.length === 0 ||
+        ((traceEvents[0]?.id || "") === current.firstId &&
+          (traceEvents.at(-1)?.id || "") === current.lastId &&
+          (traceEvents[traceEvents.length >> 1]?.id || "") === current.midId);
+      if (!unchanged) {
+        fullBuild(traceEvents, platformId);
+        changed = true;
+      }
+    } else {
+      const appendedOnly =
+        traceEvents.length > current.count &&
+        (traceEvents[0]?.id || "") === current.firstId &&
+        (traceEvents[current.count - 1]?.id || "") === current.lastId;
+      // `midId` names the cached prefix's middle, so a list that rewrote the
+      // middle (a replay, a session switch) cannot masquerade as an append.
+      if (
+        appendedOnly &&
+        (current.count === 0 ||
+          (traceEvents[current.count >> 1]?.id || "") === current.midId)
+      ) {
+        foldTraceEvents(
+          traceEvents,
+          current.count,
+          current.runId,
+          current.state,
+          current.atomById,
+          current.config,
+        );
+        cache = {
+          ...current,
+          count: traceEvents.length,
+          lastId: traceEvents.at(-1)?.id || "",
+          midId: traceEvents[traceEvents.length >> 1]?.id || "",
+        };
+        changed = true;
+      } else {
+        fullBuild(traceEvents, platformId);
+        changed = true;
+      }
+    }
+    if (!changed && lastResult) {
+      return lastResult;
+    }
+    const state = cache!.state;
+    lastResult = {
+      events: [...state.events],
+      primarySequenceByTraceId: state.primarySequenceByTraceId,
+      traceIdBySequence: state.traceIdBySequence,
+    };
+    return lastResult;
   };
 }
 
@@ -267,7 +446,9 @@ function userQuestionProjection(
     (event.eventName === "PermissionDenied" && event.payload.retry !== true)
       ? "error"
       : isUserQuestionStartEvent(event)
-        ? "waiting"
+        ? isBlockingUserQuestionStartEvent(event)
+          ? "waiting"
+          : "delta"
         : "end";
   return [
     {
@@ -278,6 +459,16 @@ function userQuestionProjection(
   ];
 }
 
+// `sourceAtom` is a stable object from the platform config, reused by every
+// projected event of that atom type. The definition is pure, so cache it once
+// per atom instead of rebuilding it (and its alias/kind work) on every step —
+// a streaming batch projects tens of thousands of events through a handful of
+// atoms. The WeakMap keys on object identity and needs no invalidation.
+const atomicDefinitionCache = new WeakMap<
+  object,
+  AtomicDefinition
+>();
+
 export function toAtomicDefinition(
   atom: {
     key: string;
@@ -285,55 +476,66 @@ export function toAtomicDefinition(
     label: string;
   },
 ): AtomicDefinition {
-  return {
+  const cached = atomicDefinitionCache.get(atom);
+  if (cached) {
+    return cached;
+  }
+  const definition: AtomicDefinition = {
     key: atom.key,
     kind: atomicKind(atom.kind),
     label: atom.label,
     level: atomLevel(atom.key),
   };
+  atomicDefinitionCache.set(atom, definition);
+  return definition;
 }
 
 export function atomLevel(atomKey: string): AtomicLevel {
   return RUNTIME_ATOM_KEYS.has(atomKey) ? "runtime" : "deep";
 }
 
+// Module-level constants: per-event predicates may only consult module-level
+// Sets, and the alias table must not be rebuilt on every projection step.
+const ATOMIC_KIND_ALIASES: Readonly<Record<string, AtomicKind>> = {
+  checkpoint: "store",
+  gate: "action",
+  observation: "context",
+  output: "reply",
+  question: "input",
+  reasoning: "model",
+  run: "loop",
+  subagent: "agent",
+  telemetry: "trace",
+};
+
+const ATOMIC_KINDS = new Set<AtomicKind>([
+  "action",
+  "agent",
+  "context",
+  "eval",
+  "handoff",
+  "hook",
+  "input",
+  "loop",
+  "memory",
+  "model",
+  "release",
+  "reply",
+  "skill",
+  "store",
+  "tool",
+  "trace",
+  "trajectory",
+  "usage",
+]);
+
 function atomicKind(kind: string): AtomicKind {
-  const aliases: Readonly<Record<string, AtomicKind>> = {
-    checkpoint: "store",
-    gate: "action",
-    observation: "context",
-    output: "reply",
-    question: "input",
-    reasoning: "model",
-    run: "loop",
-    subagent: "agent",
-    telemetry: "trace",
-  };
-  const resolved = aliases[kind] ?? kind;
+  const resolved = ATOMIC_KIND_ALIASES[kind] ?? kind;
   return isAtomicKind(resolved) ? resolved : "trace";
 }
 
 function isAtomicKind(value: string): value is AtomicKind {
-  return [
-    "action",
-    "agent",
-    "context",
-    "eval",
-    "handoff",
-    "hook",
-    "input",
-    "loop",
-    "memory",
-    "model",
-    "release",
-    "reply",
-    "skill",
-    "store",
-    "tool",
-    "trace",
-    "trajectory",
-    "usage",
-  ].includes(value);
+  return ATOMIC_KINDS.has(value as AtomicKind);
 }
 
 function fallbackPhase(event: TraceEvent): AtomicPhase {

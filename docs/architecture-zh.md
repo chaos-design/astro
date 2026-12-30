@@ -7,13 +7,19 @@
 ASTRO 是 **Agent State Trace & Runtime Observations** 的缩写，即“智能体状态追踪与
 运行时观测”。
 
-ASTRO 是面向编码智能体的本地优先运行时可观测平台。它把 Trae、Claude Code、Codex、DeepSeek Harness、WorkBuddy / CodeBuddy Code、浏览器扩展和自定义客户端产生的异构事件统一为版本化 Trace 事件，在本地 JSONL 文件中持久化，并提供实时观察、搜索、检查和历史回放。
+ASTRO 是面向编码智能体的本地优先运行时可观测平台。它把 Trae、Claude Code、ZCode、OpenCode、Pi、ChatGPT、DeepSeek Harness、WorkBuddy / CodeBuddy Code、浏览器扩展和自定义客户端产生的异构事件统一为版本化 Trace 事件，在本地 JSONL 文件中持久化，并提供实时观察、搜索、检查和历史回放。
 
 系统有三条明确边界：
 
 - 它观察智能体运行，不负责调用模型、调度工具或改变智能体决策。
 - 原始事件是事实来源；“原子”是为了可视化而生成的语义投影。
 - 数据默认仅保存在运行本机，不依赖远程数据库或外部 CDN。
+
+可选的决策 Hook 可以在宿主侧自动同意 `AskUserQuestion` / `ExitPlanMode`，但它是
+独立、默认关闭的组件，不属于采集链路；采集器仍保持 fail-open、只读的 stdout 契约。
+配置与边界见 `docs/plugin-installation.md` 的「Optional: auto-approve user questions」。
+
+Hook 侧现在有三条互不替代的通道：**观测通道**（`plugin/trace-recorder.cjs` 及各客户端镜像、`plugin/zcode-adapter.cjs`）只读、fail-open，stdout 固定为 `{"continue":true}`（quiet 模式为空）；**决策通道**（`scripts/auto-approve-question-hook.mjs`）与**交互通道**（`scripts/interaction-hook.mjs` + `/api/interactions`）都在宿主侧 opt-in、默认不安装，不写 TraceEvent，也不改变采集链。交互契约见 `docs/interaction-hooks-zh.md`；F3 宿主实测目前只完成 ZCode 干净会话日志项，Claude `/hooks` 可见性与交互闭环仍待真实宿主验收，不得表述为「宿主验收通过」。
 
 ## 2. 系统上下文
 
@@ -22,9 +28,12 @@ flowchart LR
   subgraph Sources["事件来源 / Event Sources"]
     T["Trae Hooks"]
     C["Claude Code Hooks"]
-    X["Codex Hooks / Rollout JSONL"]
+    X["ChatGPT Hooks / Rollout JSONL"]
     D["DeepSeek Harness Bundle"]
     W["WorkBuddy / CodeBuddy Hooks"]
+    Z["ZCode Hooks"]
+    O["OpenCode Adapter"]
+    PI["Pi Extension"]
     B["Browser SDK"]
     H["Custom HTTP Client"]
   end
@@ -43,6 +52,9 @@ flowchart LR
   X --> N
   D --> N
   W --> N
+  Z --> N
+  O --> N
+  PI --> N
   B --> API
   H --> API
   API --> N
@@ -59,7 +71,7 @@ flowchart LR
 flowchart TB
   subgraph Capture["01 采集层"]
     IR["trace-recorder.cjs<br/>标准化、脱敏、落盘"]
-    CA["codex-adapter.cjs<br/>Codex 历史适配"]
+    CA["chatgpt-adapter.cjs<br/>ChatGPT 历史适配"]
     BC["browser-client.js<br/>浏览器采集 SDK"]
     IN["install-plugins.mjs<br/>Hook 配置合并"]
     CLI["astro-trace CLI"]
@@ -142,9 +154,9 @@ sequenceDiagram
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `schemaVersion` | number | 当前采集器写入 `2` |
-| `id` | string | 全局事件 ID；Codex 历史导入使用确定性哈希 |
+| `id` | string | 全局事件 ID；ChatGPT 历史导入使用确定性哈希 |
 | `capturedAt` | ISO 8601 string | 事件采集时间 |
-| `source` | string | 规范化来源，如 `trae`、`claude`、`codex`、`workbuddy`、`browser` |
+| `source` | string | 规范化来源，如 `trae`、`claude`、`chatgpt`、`workbuddy`、`browser` |
 | `sourceVersion` | string \| null | 来源客户端版本 |
 | `workspaceId` | string | 工作区标识；缺省时由绝对 `cwd` 的 SHA-256 前 12 位生成 |
 | `sessionId` | string | 来源侧原生会话 ID |
@@ -169,7 +181,14 @@ sequenceDiagram
 `PostToolUseFailure`、`PermissionRequest`、`Elicitation`、
 `ElicitationResult`、`Notification`、`SubagentStart`、`SubagentStop`、
 `Stop`、`StopFailure`。事件日志把 `Notification` 标记为 `user.question`
-（`AskUserQuestion`），但不会改写持久化事件。
+（`AskUserQuestion`），但不会改写持久化事件。命名事件是否阻塞取决于载荷里有没有
+可作答参数（`questions` / `plan`）：带参数的提问进入 `user.question`、等待态与
+Flow 作答；没有参数的 `PermissionRequest` 与 `permission_prompt` 通知只是系统
+授权，显示为 `permission.request`、不阻塞也不提供作答入口。裸
+`PermissionRequest(Bash/Edit)` 落在 Action Gate；WorkBuddy 那条点名
+`AskUserQuestion` 的权限通知仍留在 User Question 原子（delta），真正的
+`questions` 随后续 `PreToolUse` 落盘时画布已在该原子上，能直接到达带选项的提问。
+其余 `Notification` 只影响显示。
 
 未识别事件不会被丢弃，前端会按 `Unknown` 类型保留和展示。
 
@@ -181,7 +200,7 @@ sequenceDiagram
 会话键不是单独的 `sessionId`，而是：
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
 这样可以避免不同智能体平台使用相同原生会话 ID 时发生冲突。
@@ -194,14 +213,14 @@ source::workspaceId::sessionId
 
 - Trae：写入目标项目的 `.trae/hooks.json`。
 - Claude Code：写入目标项目的 `.claude/settings.local.json`。
-- Codex：写入 `$CODEX_HOME/hooks.json`，默认 `~/.codex/hooks.json`。
+- ChatGPT：写入 `$CHATGPT_HOME/hooks.json`，默认 `~/.chatgpt/hooks.json`。
 - WorkBuddy：写入目标项目的 `.codebuddy/settings.json`，或用户级
   `$CODEBUDDY_HOME/settings.json`。
 
 Hook 通过标准输入把原生事件传给 `plugin/trace-recorder.cjs`。采集器即使遇到解析或
 写入错误也会正常退出，避免可观测系统中断智能体主执行路径，同时把“事件未写入”
 或“控制台未启动”的诊断写到 stderr，防止静默丢失。Claude Code、Trae 与 WorkBuddy 会收到
-`{"continue":true}`；Codex 使用 quiet 模式保持 stdout 为空，因为部分 Codex Hook
+`{"continue":true}`；ChatGPT 使用 quiet 模式保持 stdout 为空，因为部分 ChatGPT Hook
 事件不接受 `continue` 字段。所有客户端统一使用用户级 `~/.astrox` 数据与运行时根目录。
 
 标准化事件为 `SessionStart` 或 `UserPromptSubmit` 时，采集器还会检查
@@ -214,9 +233,9 @@ Hook 打开一次（自愈「启动时浏览器打开失败」的情况），否
 持久化为 `ASTRO_HOME` 下的 `preview-state.json`。服务完成端口回退并开始
 监听后，才打开实际 URL。启动或打开失败都被隔离在观测路径内，不改变 Hook 的放行结果。
 
-### 6.2 Codex 历史导入
+### 6.2 ChatGPT 历史导入
 
-`plugin/codex-adapter.cjs` 支持导入 `sessions` 和 `archived_sessions` 中的 rollout JSONL。事件 ID 由文件路径、行号、时间、类型和调用 ID 共同哈希，因此重复导入不会产生副本。
+`plugin/chatgpt-adapter.cjs` 支持导入 `sessions` 和 `archived_sessions` 中的 rollout JSONL。事件 ID 由文件路径、行号、时间、类型和调用 ID 共同哈希，因此重复导入不会产生副本。
 
 ### 6.3 DeepSeek Harness Bundle
 
@@ -246,6 +265,18 @@ Hook 命令使用 `${CODEBUDDY_PLUGIN_ROOT}`，并保留权限、Elicitation、�
 
 通用客户端可以直接向 `POST /api/events` 发送单个事件、事件数组，或 `{ "events": [...] }` 包装体。
 
+### 6.6 ZCode
+
+`zcode-plugin/` 是便携插件与本地市场目录；`plugin/zcode-adapter.cjs` 把 ZCode 的 camelCase 载荷归一为规范事件名与字段（`toolCallId→toolUseId`、`toolInput→tool_input`、`toolResponse→tool_response`），只登记宿主实际支持的 7 类 hook。hook 载荷里没有思考与中间回复，ZCode 自己的 `transcript_path` 又是 hook 读取时已消失的临时文件，因此适配器在写入宿主事件前自行完成两级补采：转录尾 + 宿主的持久 rollout 文件 `~/.zcode/cli/rollout/model-io-<session>.jsonl`（`plugin/zcode-rollout.cjs`，增量、幂等、fail-open），按模型产出顺序发出规范 `Reasoning` / `AgentMessage`。采集器的 stdout 契约在 ZCode 下同样固定；宿主日志中的 `hook.run.failed` 是验收依据，当前只完成干净会话日志项，不代表交互闭环已验收。
+
+### 6.7 OpenCode
+
+`opencode-plugin/` 是全局安装的零依赖插件：`mapping.ts` 把 OpenCode server 事件映射为规范事件名，`claim.ts` 保证同一会话只有一个 recorder。持久事件不带位置信封，`opencodeEventDirectory` 保留宿主的多种路径拼写并按会话记住目录，避免丢失正文；`session.text.delta` 累积为带 `messageId` 的 `AgentMessage` 流式快照，最终消息写同一 id（插件 0.0.8）。
+
+### 6.8 Pi
+
+`pi-plugin/` 是零依赖扩展：`mapping.ts` 负责事件映射，`claim.ts` 持久化拥有者 pid，让可恢复会话在 Pi 重启后继续记录；记录本进程 pid 的 claim 也会被接管，因为 `/reload` 会在同一进程内重新加载扩展。终态去重按轮次隔离：新的 `UserPromptSubmit` 会清除去重状态，使每一轮都写出自己的 `Stop`。`readPiLiveText().messageId` 同时写入流式快照与 `message_end` 最终消息（插件 0.0.8）；流式正文只接受 `text_delta`，思考与工具调用增量不会进入回复。两处长驻适配器都把自身 `package.json` 版本写入 `payload.captureVersion`，漂移判定见 §7.1。
+
 ## 7. 本地存储与实时服务
 
 所有客户端的默认根目录均为 `ASTRO_HOME=~/.astrox`：
@@ -254,7 +285,7 @@ Hook 命令使用 `${CODEBUDDY_PLUGIN_ROOT}`，并保留权限、Elicitation、�
 ~/.astrox/
   plugins/astro/
   claude/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
-  codex/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
+  chatgpt/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
   deepseek/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
   trae/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
   workbuddy/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
@@ -283,15 +314,24 @@ Hook 命令使用 `${CODEBUDDY_PLUGIN_ROOT}`，并保留权限、Elicitation、�
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| `GET` | `/api/health` | 健康状态、事件数和 Trace 文件路径 |
+| `GET` | `/api/health` | 健康状态、事件数、Trace 文件路径与按来源聚合的 `captureVersions`（含 `stale`） |
 | `GET` | `/api/events` | 全量事件；支持 `source`、`session` 过滤 |
 | `GET` | `/api/events/:eventId` | 按 ID 精确读取 |
 | `POST` | `/api/events` | 写入单个或批量事件 |
 | `DELETE` | `/api/events` | 清空服务端本地事件 |
+| `GET` | `/api/sessions` | 会话列表与状态摘要 |
 | `GET` | `/api/search?q=` | 跨嵌套字段搜索；支持来源和会话过滤 |
-| `GET` | `/api/stream` | `ready`、`trace`、`reset`、`resume` SSE 事件流 |
+| `GET` | `/api/demo-events` | 示例数据集（生产构建需 `?demo=1` 门禁） |
+| `GET` | `/api/interactions/:id` | 单个交互请求快照 |
+| `POST` | `/api/interactions` | 创建交互请求 |
+| `POST` | `/api/interactions/:id/events` | 追加交互事件，按 seq 幂等 |
+| `POST` | `/api/interactions/:id/close` | 关闭交互并生成结果 |
+| `GET` | `/api/git` | 仓库信息 |
+| `POST` | `/api/config/data-root` | 修改服务使用的数据根目录 |
+| `POST` | `/api/restart` | 重启服务 |
+| `GET` | `/api/stream` | `ready`、`trace`、`reset`、`resume` 与 `interaction.open/update/close` SSE 帧 |
 
-只有写入端点开放浏览器 CORS 预检；读取、搜索和 SSE 默认同源。请求体默认限制为 `5 MiB`。
+只有写入端点开放浏览器 CORS 预检；读取、搜索和 SSE 默认同源。请求体默认限制为 `5 MiB`。`captureVersions` 的单一真相源是适配器自身 manifest；未盖章事件单独计桶，`stale` 由事件时间戳推导而非墙钟新鲜度。交互帧只在当前连接推送，不随快照重放；交互路由默认只监听回环地址。
 
 ## 8. 前端领域模型
 
@@ -386,13 +426,24 @@ Run History 行的状态必须与运行的真实结局一致：运行一旦真�
 
 | 作用域 | 事件或条件 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 轮次 | `StopFailure` | `failed` | stop 级失败，运行结束；其后到达的进度噪声（如 `SubagentStop`）不会把状态复活为 `active` |
-| 轮次 | `Stop` + `status=failed` | `failed` | 客户端折叠失败（Codex `turn.failed`）；同样按终态处理 |
+| 轮次 | `StopFailure` | `failed` | stop 级失败，运行结束；其后到达的进度噪声（如 `SubagentStop`）不会把状态复活为 `active`，在途 sub-agent 或已派发请求发出的等待信号（重试的 `Notification`、sub-agent 的 `PermissionRequest`）也不会把状态翻回 live 的 `waiting`。**例外**：携带瞬时网络或限流证据的 `StopFailure` 属可恢复而非终态——它按 `waiting` 停放，随后执行进度会复活该运行（因此 `buildSessionPromptRuns` 的窗口**不**在可恢复的 `StopFailure` 处截断） |
+| 轮次 | `Stop` + `status=failed` | `failed` | 客户端折叠失败（ChatGPT `turn.failed`）；同样按终态处理 |
 | 工具 | `PostToolUseFailure`、`PostToolUse` 的 `tool_response.error` / 非零 `exitCode` | `failed` | 运行中途失败；若随后仍有执行进度事件，则视为可恢复，状态回到 `active` |
 | 交互 | `PermissionDenied` | `failed` | 用户决定，可恢复；`payload.retry=true` 时为 `waiting` |
 | 轮次 | `Stop` | `complete` | 正常收尾；带 `failed` 时按上行处理 |
 | 会话/轮次 | `SessionEnd` / `Interrupt` / 中止类 `status` | `terminated` | 终止优先于失败，出现即封口 |
-| 轮次 | `StopFailure` 带限流、退避、`retry_after` 证据 | `waiting` | 限流不是失败 |
+| 轮次 | `StopFailure` 带限流、退避、`retry_after` 或瞬时网络（socket 断开 / 重置、`UND_ERR_*`、`ECONNRESET`、fetch 超时、"other side closed"）证据 | `waiting` | 限流或基础设施瞬时故障都是可恢复的，不是失败：按 live 的 `waiting` 停放，下一次执行进度会把运行复活为 `active`（随后正常 `Stop` 再落到 `complete`）；只有不带这类证据的 `StopFailure`（如真正的 `server_error`）才保持终态 |
+
+**可恢复失败被重新唤醒时的标记。** 可恢复失败（工具 / 交互两类）若随后被
+执行进度事件重新唤醒，状态会翻回 `active`、并在最终正常收尾时变为 `complete`。
+这次"失败过、又复苏了"的历史不会隐身：运行状态折叠保留一个粘滞的
+`resumedFromFailure` 标志——首个把 `failed` 运行的进度事件把它置位，并在该运行
+后续的 `waiting` 与终态转换中保持。对**从未失败**的干净运行、对**终态失败**
+（无瞬时网络 / 限流证据的 `StopFailure` 是 `terminal`，永不复苏）、以及**纯 `waiting` 复苏**
+（用户只是回答了阻塞提问，本身不是失败）都为 `false`。该标志会传播到会话与每个
+Prompt 运行；RUN HISTORY 在行上渲染 `RESUMED` 徽标、并在悬浮卡里附一行说明，使
+"失败后被重新唤醒"的运行不会与干净运行混淆。记录的 `status` 与 `terminalReason`
+保持不变——该标记仅用于呈现。
 
 补充规则：
 
@@ -401,7 +452,8 @@ Run History 行的状态必须与运行的真实结局一致：运行一旦真�
 - 落盘 `status` 以客户端上报为准；缺省时采集器按规范事件名补 `failed`
   （`PostToolUseFailure`、`StopFailure`）或 `interrupted`（`Interrupt`）。
 - Prompt 事件窗口在首个 stop 级事件（`Stop`、`StopFailure`、`SessionEnd`、
-  `Interrupt`）处截断，stop 级事件之后的噪声不参与该次运行的状态派生。
+  `Interrupt`）处截断，stop 级事件之后的噪声不参与该次运行的状态派生；但**可恢复**
+  的 `StopFailure`（带瞬时网络 / 限流证据，见上行）不封口，窗口延续到其后的进度事件。
 - 消息流静默（未收到任何终态事件）时，`active` 与 `waiting` 都按
   `activeRunTimeoutMs` 封顶并派生 `terminated`，运行时长停止推进。
 - 父行状态取最新 Prompt 的有效状态（`getRunHistoryDisplayStatus`），因此最新
@@ -411,11 +463,11 @@ Run History 行的状态必须与运行的真实结局一致：运行一旦真�
 
 `TraceSession` 与 `TracePromptRun` 是前端对来源事件做无损投影后得到的诊断单元，二者都不改写来源事件，状态与时长均为读取时派生。
 
-`TraceSession`（按 `source::workspaceId::sessionId` 聚合）：
+`TraceSession`（按 `source::sessionId` 聚合）：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `key` | `string` | 组合键 `source::workspaceId::sessionId`，避免跨平台冲突 |
+| `key` | `string` | 组合键 `source::sessionId`，避免跨平台冲突 |
 | `id` | `string` | 原生会话 ID |
 | `source` | `string` | 平台来源标识 |
 | `workspaceId` | `string` | 工作区标识 |
@@ -585,7 +637,7 @@ localStorage 不可用时回退默认值，Trace 数据和当前页面操作不�
 | Worker 创建失败 | 回退到主线程布局 |
 | 路由无法达到最优 | 返回诊断与 `fallback` 标记，尽量继续渲染 |
 | 无事件 | development/test 使用内置 Demo；production 保持真实空状态 |
-| Hook 解析/落盘错误 | stderr 报告诊断，正常退出且不阻断 Agent；Codex quiet 模式保持 stdout 兼容 |
+| Hook 解析/落盘错误 | stderr 报告诊断，正常退出且不阻断 Agent；ChatGPT quiet 模式保持 stdout 兼容 |
 | localStorage 不可用或值非法 | 回退响应式默认值；不影响 Trace 读取和当前页操作 |
 | 仍在计时的运行达到配置阈值 | 派生封顶的 `terminated` 展示；没有其他计时项时停止共享时钟，并保留持久化事件 |
 
@@ -596,7 +648,7 @@ localStorage 不可用时回退默认值，Trace 数据和当前页面操作不�
 | HTTP、SSE、静态站点 | `server/server.mjs` |
 | JSONL 存储与文件跟随 | `server/trace-store.mjs` |
 | 采集、归一化、脱敏 | `plugin/trace-recorder.cjs` |
-| Codex 历史适配 | `plugin/codex-adapter.cjs` |
+| ChatGPT 历史适配 | `plugin/chatgpt-adapter.cjs` |
 | Browser SDK | `plugin/browser-client.js` |
 | CLI | `bin/astro.mjs` |
 | Hook 安装 | `scripts/install-plugins.mjs` |
@@ -620,7 +672,7 @@ localStorage 不可用时回退默认值，Trace 数据和当前页面操作不�
 
 - 敏感信息脱敏和事件标准化；
 - Hook 安装配置的增量合并；
-- Codex 历史导入与确定性去重；
+- ChatGPT 历史导入与确定性去重；
 - 会话隔离、工具开始/结束配对和搜索；
 - 子智能体动态执行层；
 - Trace 到 AtomicFlowEvent 的严格序列投影；
@@ -633,9 +685,13 @@ localStorage 不可用时回退默认值，Trace 数据和当前页面操作不�
 - active 会话时长刷新、可配置的 24 小时封顶和超时终止；
 - 阈值前、恰好阈值、超过阈值、waiting 以及终态时长保留等精确边界；
 - `ASTROX_` 偏好键、旧键迁移和无效值回退；
-- production 禁止 Demo，以及 Vite 代理环境解析。
+- production 禁止 Demo，以及 Vite 代理环境解析；
+- 采集插件版本盖章、`/api/health.captureVersions` 聚合与漂移判定；
+- 交互契约、存储原子写与 SSE 三帧、安装器 dry-run 和 fail-open 负例；
+- ZCode 适配，OpenCode / Pi 长驻适配器映射与 `messageId` 写入；
+- Agent 视图的流式合并与断裂降级、配对工具 command 的真值读取、thinking 字段兼容。
 
-当前测试套件共 182 项。
+测试数量随用例增长而变化，以 `pnpm test` 输出的通过数为准。
 
 验证命令：
 
@@ -656,3 +712,10 @@ pnpm build
 插件级共享 `config.yaml` 与 `.env` 已接入采集器、CLI、服务、安装器、DeepSeek
 适配器、Vite 代理和原生插件包。安装器在 `<ASTRO_HOME>/plugins/astro` 创建两个
 文件，后续升级保留用户修改。
+
+## 18. 已知架构问题与边界（基于当前代码）
+
+- **采集覆盖不均**：ZCode 与 WorkBuddy / CodeBuddy 的 hook 白名单不含 `Reasoning`，hook 本身不产生 thinking 事件；ZCode 的思考由适配器补采宿主的持久 rollout 文件（`plugin/zcode-rollout.cjs`）找回，WorkBuddy / CodeBuddy 仍没有；opencode / pi 把思考写入 `payload.message`，ChatGPT rollout 写入 `payload.payload.summary` 数组。读侧统一用 `src/lib/trace-model.ts` 的 `extractText` 收口，不能为某个客户端另写一套解析器。
+- **工具 command 是派生读取**：command 在配对的 `PreToolUse` 的 `tool_input` 上，结果事件通常没有；Agent 视图经 `getToolCallCommand` 从配对事件读取，只读不改 `TraceEvent`，也不从工具名编造值。
+- **宿主通道边界**：观测通道保持 fail-open；决策与交互通道默认关闭、需显式安装。F3 的 Claude `/hooks` 可见性与交互闭环尚未验收，文档不得写成已通过。
+- **版本漂移不由墙钟判断**：`captureVersions` 依赖事件上的 `captureVersion` 与事件时间戳，旧进程的未盖章事件单独计桶；两个版本共存，或未盖章事件晚于最新盖章事件时才标 `stale`。

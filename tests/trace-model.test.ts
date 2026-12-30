@@ -3,27 +3,87 @@ import test from "node:test";
 import {
   buildFlow,
   buildHarnessFlow,
+  buildPairDurations,
+  buildPairLinks,
   buildSessionPromptRuns,
   buildSessions,
   extractRunModel,
   formatDuration,
+  formatLogSequence,
+  getEventSummary,
   getExecutionInstruction,
+  isPairLinkInWindow,
   getFlowNodeIdForEvent,
   getPromptInput,
   getSessionTitle,
   getSessionDisplayState,
   getSessionDuration,
+  getSubagentAttribution,
+  getToolCallCommand,
+  getToolCallInputs,
+  getToolCallInvocation,
   parseImportedTrace,
   searchTraceEvents,
 } from "../src/lib/trace-model.ts";
+import { buildTraceTurnIndex } from "../src/lib/trajectory-model.ts";
 import { createDemoEvents } from "./helpers/demo-fixture.ts";
+
+test("resolves subagent attribution from payload or envelope spellings", () => {
+  const [event] = createDemoEvents(Date.now());
+  assert.equal(getSubagentAttribution(event), null);
+
+  const inPayload = {
+    ...event,
+    payload: {
+      ...event.payload,
+      subagentSessionId: "child-1",
+      subagentAgent: "general-purpose",
+      parentSessionId: "main",
+    },
+  };
+  assert.deepEqual(getSubagentAttribution(inPayload), {
+    origin: "child-1",
+    name: "general-purpose",
+  });
+
+  const inEnvelope = Object.assign({}, event, { subagentHandle: "fork-2" });
+  assert.deepEqual(getSubagentAttribution(inEnvelope), {
+    origin: "fork-2",
+    name: "fork-2",
+  });
+
+  const byParent = {
+    ...event,
+    parentId: "main",
+    payload: { ...event.payload, subagentAgent: undefined },
+  };
+  assert.deepEqual(getSubagentAttribution(byParent), {
+    origin: "main",
+    name: null,
+  });
+});
+
+test("immutable event helpers reuse their derived objects across batches", () => {
+  const sample = createDemoEvents(Date.now());
+  const event = sample.find((item) => item.eventName === "PreToolUse") ?? sample[0];
+  const attributed = {
+    ...event,
+    payload: { ...(event.payload ?? {}), subagentSessionId: "child-cache" },
+  };
+  assert.equal(getSubagentAttribution(attributed), getSubagentAttribution(attributed));
+  assert.equal(getToolCallCommand(event), getToolCallCommand(event));
+  assert.equal(getToolCallInputs(event), getToolCallInputs(event));
+  // A paired lookup stays distinct from the standalone one.
+  assert.notEqual(getToolCallInputs(event, attributed), getToolCallInputs(event));
+});
 
 test("groups events by session and calculates duration", () => {
   const events = createDemoEvents(2_000_000_000_000);
   const sessions = buildSessions(events);
 
   assert.equal(sessions.length, 1);
-  assert.equal(sessions[0].toolCount, 4);
+  // The sample's AskUserQuestion lifecycle is a fifth closed tool pair.
+  assert.equal(sessions[0].toolCount, 5);
   assert.equal(sessions[0].status, "complete");
   assert.equal(sessions[0].duration, 9200);
 });
@@ -63,7 +123,7 @@ test("only marks explicitly ended or interrupted sessions as terminated", () => 
   assert.equal(sessions.find((session) => session.id === "new")?.status, "terminated");
 });
 
-test("classifies permission and rate-limit hooks as waiting", () => {
+test("classifies question and rate-limit hooks as waiting, authorization as active", () => {
   const base = {
     source: "claude",
     workspaceId: "workspace",
@@ -89,7 +149,14 @@ test("classifies permission and rate-limit hooks as waiting", () => {
   const sessions = buildSessions([
     ...session("permission", {
       eventName: "PermissionRequest",
-      payload: { tool_name: "Bash" },
+      payload: {
+        tool_name: "AskUserQuestion",
+        tool_input: { questions: [{ question: "A or B?" }] },
+      },
+    }),
+    ...session("authorization", {
+      eventName: "PermissionRequest",
+      payload: { tool_name: "Bash", tool_input: { command: "ls" } },
     }),
     ...session("rate-limit", {
       eventName: "StopFailure",
@@ -106,6 +173,10 @@ test("classifies permission and rate-limit hooks as waiting", () => {
   assert.equal(
     sessions.find((item) => item.id === "permission")?.status,
     "waiting",
+  );
+  assert.equal(
+    sessions.find((item) => item.id === "authorization")?.status,
+    "active",
   );
   assert.equal(
     sessions.find((item) => item.id === "rate-limit")?.status,
@@ -532,19 +603,23 @@ test("prompt runs without a recorded model show none", () => {
       ])[0],
     )[0]?.model;
 
-  // Clients that do not report a model (claude/codex hooks) leave it out.
+  // Clients that do not report a model (claude/chatgpt hooks) leave it out.
   assert.equal(runModel({ message: "done" }), undefined);
   // An "unknown" placeholder is the same as nothing recorded.
   assert.equal(runModel({ message: "step started (unknown)" }), undefined);
   assert.equal(extractRunModel([]), undefined);
 });
 
-test("formats run durations with second, minute, and hour precision", () => {
-  assert.equal(formatDuration(8_600), "9s");
-  assert.equal(formatDuration(125_000), "2m 5s");
-  assert.equal(formatDuration(3_725_000), "1h 2m 5s");
-  assert.equal(formatDuration(59_600), "1m 0s");
-  assert.equal(formatDuration(4_379_600), "1h 13m 0s");
+test("formats run durations with second, minute, hour, and day precision", () => {
+  // Sub-minute spans stay single-unit; from an hour up H/M/S are fixed-shape
+  // (always printed, two digits) and a day tier is prefixed only at 24h+.
+  assert.equal(formatDuration(8_600), "09s");
+  assert.equal(formatDuration(125_000), "02m 05s");
+  assert.equal(formatDuration(3_725_000), "01h 02m 05s");
+  assert.equal(formatDuration(59_600), "01m 00s");
+  assert.equal(formatDuration(4_379_600), "01h 13m 00s");
+  assert.equal(formatDuration(24 * 3_600_000), "1D 00h 00m 00s");
+  assert.equal(formatDuration(43 * 3_600_000 + 2 * 60_000 + 32_000), "1D 19h 02m 32s");
 });
 
 test("updates active and waiting session durations against the current time", () => {
@@ -654,6 +729,163 @@ test("shows the complete normalized command for paired tool events", () => {
   );
 });
 
+test("getToolCallCommand reports only captured commands", () => {
+  const events = createDemoEvents(2_000_000_000_000);
+  const start = events.find(
+    (event) =>
+      event.eventName === "PreToolUse" && event.toolUseId === "tool-test",
+  );
+  const end = events.find(
+    (event) =>
+      event.eventName === "PostToolUse" && event.toolUseId === "tool-test",
+  );
+
+  assert.equal(getToolCallCommand(end || null, start || null), "pnpm test && pnpm build");
+  assert.equal(getToolCallCommand(start || null), "pnpm test && pnpm build");
+  assert.equal(
+    getToolCallCommand(end || null),
+    null,
+    "a result event with no tool_input must not invent a command",
+  );
+  assert.equal(getToolCallCommand(null), null);
+
+  const withArray = { ...(start as NonNullable<typeof start>), payload: { command: ["pnpm", "test"] } };
+  assert.equal(getToolCallCommand(withArray), "pnpm test");
+});
+
+test("getToolCallInvocation keeps a shell command complete and builds structured invocations", () => {
+  const events = createDemoEvents(2_000_000_000_000);
+  const start = events.find(
+    (event) =>
+      event.eventName === "PreToolUse" && event.toolUseId === "tool-test",
+  );
+  const end = events.find(
+    (event) =>
+      event.eventName === "PostToolUse" && event.toolUseId === "tool-test",
+  );
+  // A captured shell command is the invocation, verbatim.
+  assert.equal(
+    getToolCallInvocation(end || null, start || null),
+    "pnpm test && pnpm build",
+  );
+  // A structured tool names itself and carries every short input field,
+  // with the diff-carrying old/new strings kept out of the line.
+  const editStart = {
+    ...(start as NonNullable<typeof start>),
+    toolName: "Edit",
+    payload: {
+      tool_input: {
+        file_path: "/tmp/project/file.test.tsx",
+        old_string: "const a = 1;\nconst b = 2;",
+        new_string: "const a = 2;\nconst b = 3;",
+        replace_all: false,
+      },
+    },
+  };
+  assert.equal(
+    getToolCallInvocation(null, editStart),
+    'Edit file_path=/tmp/project/file.test.tsx replace_all=false',
+  );
+  // A long value with no whitespace still reads as a bare assignment.
+  const readStart = {
+    ...(start as NonNullable<typeof start>),
+    toolName: "Read",
+    payload: { tool_input: { file_path: "/tmp/project/file.test.tsx", limit: 200 } },
+  };
+  assert.equal(
+    getToolCallInvocation(null, readStart),
+    "Read file_path=/tmp/project/file.test.tsx limit=200",
+  );
+  // No tool name and no input is no invocation, not a bare "Event".
+  assert.equal(getToolCallInvocation(null, { ...(end as NonNullable<typeof end>), toolName: undefined, payload: {} }), null);
+  assert.equal(getToolCallInvocation(null), null);
+});
+
+test("getToolCallInputs keeps each input separate instead of flattening field=value", () => {
+  const inputs = getToolCallInputs(null, {
+    toolName: "TaskCreate",
+    payload: {
+      tool_input: {
+        subject: "Hover shows data + click quick-jump",
+        description: "On hover show the data; on click jump.",
+        activeForm: "Adding hover data",
+        old_string: "kept out",
+        new_string: "kept out",
+      },
+    },
+  } as Parameters<typeof getToolCallInputs>[0]);
+  assert.ok(inputs);
+  assert.equal(inputs.command, null);
+  assert.equal(inputs.toolName, "TaskCreate");
+  // Readable values stay unquoted for the field list; the literal keeps the
+  // exact quoting the compact line needs. Diff-carrying fields never appear.
+  assert.deepEqual(inputs.fields, [
+    {
+      key: "subject",
+      value: "Hover shows data + click quick-jump",
+      literal: 'subject="Hover shows data + click quick-jump"',
+    },
+    {
+      key: "description",
+      value: "On hover show the data; on click jump.",
+      literal: 'description="On hover show the data; on click jump."',
+    },
+    { key: "activeForm", value: "Adding hover data", literal: 'activeForm="Adding hover data"' },
+  ]);
+  // A captured shell command stays verbatim and its raw `cmd` key is not
+  // listed twice as a field.
+  const shell = getToolCallInputs(null, {
+    toolName: "Bash",
+    payload: { tool_input: { cmd: "pnpm test", description: "run tests" } },
+  } as Parameters<typeof getToolCallInputs>[0]);
+  assert.equal(shell?.command, "pnpm test");
+  assert.deepEqual(shell?.fields, [
+    { key: "description", value: "run tests", literal: 'description="run tests"' },
+  ]);
+});
+
+test("an empty tool_input placeholder does not hide the camel toolInput command", () => {
+  // The recorder writes `tool_input: {}` when only the camel spelling exists;
+  // `??` would treat that empty object as the input and lose the real command.
+  const event = {
+    toolName: "Bash",
+    payload: {
+      tool_input: {},
+      toolInput: { command: "pnpm test", description: "run tests" },
+    },
+  } as Parameters<typeof getToolCallInputs>[0];
+  assert.equal(getToolCallCommand(event), "pnpm test");
+  const inputs = getToolCallInputs(event);
+  assert.equal(inputs?.command, "pnpm test");
+  assert.deepEqual(inputs?.fields, [
+    { key: "description", value: "run tests", literal: 'description="run tests"' },
+  ]);
+});
+
+test("reasoning summaries read the payload spellings real hooks write", () => {
+  const [sample] = createDemoEvents(2_000_000_000_000);
+  const reasoning = (payload: Record<string, unknown>) => ({
+    ...sample,
+    id: "reasoning-probe",
+    eventName: "Reasoning",
+    payload: { ...payload },
+  });
+
+  // opencode / pi write the thinking into `message`.
+  assert.equal(
+    getEventSummary(reasoning({ message: "用户让我审查一个 PR" })),
+    "用户让我审查一个 PR",
+  );
+  // ChatGPT rollouts carry a nested array of summary objects.
+  assert.equal(
+    getEventSummary(reasoning({ payload: { summary: [{ text: "nested thinking" }] } })),
+    "nested thinking",
+  );
+  // Older captures still use summary / text / content.
+  assert.equal(getEventSummary(reasoning({ summary: "legacy summary" })), "legacy summary");
+  assert.equal(getEventSummary(reasoning({})), "Reasoning update");
+});
+
 test("combines pre and post hook events into one tool node", () => {
   const events = createDemoEvents(2_000_000_000_000);
   const flow = buildFlow(events);
@@ -661,10 +893,194 @@ test("combines pre and post hook events into one tool node", () => {
     (node) => node.data.eventName === "PreToolUse",
   );
 
-  assert.equal(toolNodes.length, 4);
+  assert.equal(toolNodes.length, 5);
   assert.ok(toolNodes.every((node) => node.data.endEvent));
   assert.ok(toolNodes.every((node) => node.data.duration > 0));
   assert.equal(flow.edges.length, flow.nodes.length - 1);
+});
+
+test("counts only closed pairs in buildPairDurations", () => {
+  const events = createDemoEvents(2_000_000_000_000);
+  const durations = buildPairDurations(events);
+
+  // A closed tool pair maps both its start and end ids to the same span.
+  const start = events.find(
+    (event) =>
+      event.eventName === "PreToolUse" && event.toolUseId === "tool-test",
+  )!;
+  const end = events.find(
+    (event) =>
+      event.eventName === "PostToolUse" && event.toolUseId === "tool-test",
+  )!;
+  const span =
+    Date.parse(end.capturedAt) - Date.parse(start.capturedAt);
+  assert.equal(durations.get(start.id), span);
+  assert.equal(durations.get(end.id), span);
+
+  // An unpaired event (no closing result) is absent from the map, so it is
+  // never counted. A lone `Reasoning` has no pair and no entry.
+  const reasoning = events.find(
+    (event) => event.eventName === "Reasoning",
+  );
+  if (reasoning) {
+    assert.equal(durations.has(reasoning.id), false);
+  }
+
+  // An open tool (start with no matching result in the dataset) is skipped.
+  const openStarts = events.filter(
+    (event) =>
+      event.eventName === "PreToolUse" &&
+      !events.some(
+        (candidate) =>
+          (candidate.eventName === "PostToolUse" ||
+            candidate.eventName === "PostToolUseFailure") &&
+          candidate.toolUseId === event.toolUseId,
+      ),
+  );
+  for (const open of openStarts) {
+    assert.equal(durations.has(open.id), false);
+  }
+});
+
+test("labels each pair half with the other half's LOG row number", () => {
+  const events = createDemoEvents(2_000_000_000_000);
+  const turns = buildTraceTurnIndex(events);
+  const links = buildPairLinks(events, turns);
+  const start = events.find(
+    (event) =>
+      event.eventName === "PreToolUse" && event.toolUseId === "tool-test",
+  )!;
+  const end = events.find(
+    (event) =>
+      event.eventName === "PostToolUse" && event.toolUseId === "tool-test",
+  )!;
+  const startLink = links.get(start.id)!;
+  const endLink = links.get(end.id)!;
+  const pairTurn = turns.get(start.id);
+  const startIndex = events.indexOf(start) + 1;
+  const endIndex = events.indexOf(end) + 1;
+  const startRow = formatLogSequence(startIndex);
+  const endRow = formatLogSequence(endIndex);
+
+  // The chip on each row names the *other* half's LOG row: from `#029` a
+  // reader sees `T7·#027` and knows exactly which row belongs to this pair
+  // (and where a click will jump). `rows` names both halves for the tooltip
+  // and hover card; the ordinal is display context only, never the chip.
+  const shared = {
+    pairId: endLink.pairId,
+    turn: pairTurn,
+    ordinal: startLink.ordinal,
+    startIndex,
+    endIndex,
+    rows: `${startRow} ↔ ${endRow}`,
+  };
+  assert.deepEqual(startLink, {
+    ...shared,
+    partnerId: end.id,
+    role: "start",
+    partnerIndex: endIndex,
+    label: `T${pairTurn}·${endRow}`,
+  });
+  assert.deepEqual(endLink, {
+    ...shared,
+    partnerId: start.id,
+    role: "end",
+    partnerIndex: startIndex,
+    label: `T${pairTurn}·${startRow}`,
+  });
+  // The pair's internal identity is the start event id itself: no hash to
+  // collide, and both halves share it.
+  assert.equal(startLink.pairId, start.id);
+  assert.equal(endLink.pairId, start.id);
+  assert.match(startLink.label, /^T\d+·#\d+$/);
+  // The question pair opens turn 3 first, so the test pair is its second.
+  assert.equal(startLink.ordinal, 2);
+  assert.ok(startIndex < endIndex);
+  assert.equal(startLink.partnerIndex, endIndex);
+  assert.equal(endLink.partnerIndex, startIndex);
+  assert.equal(startLink.rows, endLink.rows);
+  assert.equal(links.get(startLink.partnerId)?.partnerIndex, startIndex);
+  assert.equal(links.get(endLink.partnerId)?.partnerIndex, endIndex);
+
+  // Ordinals run 1..n inside each turn in LOG order, and a pair in a later
+  // turn names that turn — the prefix is a locator, not decoration. Both
+  // halves cross-reference each other's printed LOG row number.
+  const starts = [...links.entries()]
+    .filter(([, link]) => link.role === "start")
+    .map(([eventId, link]) => ({ eventId, link }))
+    .sort(
+      (left, right) =>
+        left.link.turn - right.link.turn ||
+        left.link.startIndex - right.link.startIndex,
+    );
+  const seen = new Map<number, number>();
+  for (const { eventId, link } of starts) {
+    const expected = (seen.get(link.turn) ?? 0) + 1;
+    assert.equal(link.ordinal, expected);
+    assert.equal(link.turn, turns.get(eventId));
+    assert.equal(link.label, `T${link.turn}·${formatLogSequence(link.endIndex)}`);
+    const partner = links.get(link.partnerId)!;
+    assert.equal(
+      partner.label,
+      `T${link.turn}·${formatLogSequence(link.startIndex)}`,
+    );
+    assert.equal(partner.rows, link.rows);
+    assert.equal(partner.partnerIndex, link.startIndex);
+    seen.set(link.turn, expected);
+  }
+  assert.ok(seen.size > 1);
+
+  // The marker set is exactly the duration set: a row never shows a link
+  // marker without the paired duration badge (and vice versa).
+  const durations = buildPairDurations(events);
+  assert.deepEqual([...links.keys()].sort(), [...durations.keys()].sort());
+
+  // The internal grouping key still comes from the start id, so replaying a
+  // shorter prefix never changes it or the jump target. Row numbers follow the
+  // LOG rows of that window, so the label always names the row actually shown.
+  const prefix = events.slice(0, events.indexOf(end) + 1);
+  const prefixLink = buildPairLinks(
+    prefix,
+    buildTraceTurnIndex(prefix),
+  ).get(start.id)!;
+  assert.equal(prefixLink.pairId, startLink.pairId);
+  assert.equal(prefixLink.pairId, start.id);
+  assert.equal(prefixLink.partnerId, end.id);
+  assert.equal(prefixLink.partnerIndex, endIndex);
+  assert.equal(
+    prefixLink.label,
+    `T${prefixLink.turn}·${formatLogSequence(prefixLink.partnerIndex)}`,
+  );
+});
+
+test("pair marker withheld until the partner is inside the displayed window", () => {
+  // The pair artifacts come from the full event list, but a replay/delivery
+  // window can end before the result lands. #475 must not pre-spend #477.
+  const start = {
+    id: "s",
+    eventName: "PreToolUse",
+    capturedAt: "2026-12-16T16:54:18.056Z",
+    toolUseId: "tu-1",
+    payload: {},
+  };
+  const end = {
+    id: "e",
+    eventName: "PostToolUse",
+    capturedAt: "2026-12-16T16:54:33.056Z",
+    toolUseId: "tu-1",
+    payload: {},
+  };
+  const events = [start, end];
+  const turns = buildTraceTurnIndex(events);
+  const link = buildPairLinks(events, turns).get(start.id)!;
+  assert.equal(link.role, "start");
+  assert.equal(link.partnerIndex, 2);
+  // Window stops at #475 (one event): future partner #477 is not shown.
+  assert.equal(isPairLinkInWindow(link, 1), false);
+  // Window reaches the partner: both halves may show the marker.
+  assert.equal(isPairLinkInWindow(link, 2), true);
+  // No link (unpaired row) is never in window.
+  assert.equal(isPairLinkInWindow(null, 2), false);
 });
 
 test("parses JSONL hook payloads and normalized trace events", () => {
@@ -699,11 +1115,31 @@ test("keeps identical native session IDs separate across sources", () => {
   };
   const sessions = buildSessions([
     { ...base, id: "claude-event", source: "claude" },
-    { ...base, id: "codex-event", source: "codex" },
+    { ...base, id: "chatgpt-event", source: "chatgpt" },
   ]);
 
   assert.equal(sessions.length, 2);
   assert.notEqual(sessions[0].key, sessions[1].key);
+});
+
+test("resolves the pre-rename Codex source to the ChatGPT platform", () => {
+  // Traces recorded before the Codex -> ChatGPT rename still carry
+  // `source: "codex"`. The read path re-normalizes every event, so that
+  // legacy spelling must keep mapping to the chatgpt platform instead of
+  // falling through to the generic bucket (which would strand the run in
+  // "Others" and drop its platform icon / waiting-signal config).
+  const legacy = buildSessions([
+    {
+      id: "legacy-codex",
+      capturedAt: "2026-09-07T00:00:00.000Z",
+      source: "codex",
+      sessionId: "codex-1",
+      workspaceId: "workspace",
+      eventName: "SessionStart",
+      payload: {},
+    },
+  ]);
+  assert.equal(legacy[0].source, "chatgpt");
 });
 
 test("searches nested payload content and returns an atomic event match", () => {
@@ -712,7 +1148,7 @@ test("searches nested payload content and returns an atomic event match", () => 
 
   assert.equal(results.length, 1);
   assert.equal(results[0].path, "payload.tool_response.changedLines");
-  assert.match(results[0].locator, /^trace:\/\/codex\//);
+  assert.match(results[0].locator, /^trace:\/\/chatgpt\//);
 });
 
 test("maps a tool result back to its paired flow node", () => {
@@ -832,29 +1268,31 @@ test("does not count child tool events as main-agent tool calls", () => {
   const flow = buildHarnessFlow([...events, start, childTool]);
   const mainTool = flow.nodes.find((node) => node.data.key === "tool.call");
 
+  // AskUserQuestion binds to the user.question atom, not the tool.call atom,
+  // but it is still a captured tool lifecycle in the session's tool count.
   assert.equal(mainTool.data.count, 4);
-  assert.equal(flow.meta.toolCount, 4);
+  assert.equal(flow.meta.toolCount, 5);
 });
 
 test("keeps atom semantics stable across platform configurations", () => {
   const events = createDemoEvents(2_000_000_000_000);
-  const codex = buildHarnessFlow(events, "codex");
+  const chatgpt = buildHarnessFlow(events, "chatgpt");
   const claude = buildHarnessFlow(events, "claude");
   const deepseek = buildHarnessFlow(events, "deepseek");
   const trae = buildHarnessFlow(events, "trae");
   const workbuddy = buildHarnessFlow(events, "workbuddy");
   const labels = (flow) => flow.nodes.map((node) => node.data.label);
 
-  assert.deepEqual(labels(codex), labels(claude));
-  assert.deepEqual(labels(codex), labels(deepseek));
-  assert.deepEqual(labels(codex), labels(trae));
-  assert.deepEqual(labels(codex), labels(workbuddy));
-  assert.equal(codex.platform.id, "codex");
+  assert.deepEqual(labels(chatgpt), labels(claude));
+  assert.deepEqual(labels(chatgpt), labels(deepseek));
+  assert.deepEqual(labels(chatgpt), labels(trae));
+  assert.deepEqual(labels(chatgpt), labels(workbuddy));
+  assert.equal(chatgpt.platform.id, "chatgpt");
   assert.equal(claude.platform.id, "claude");
   assert.equal(deepseek.platform.id, "deepseek");
   assert.equal(trae.platform.id, "trae");
   assert.equal(workbuddy.platform.id, "workbuddy");
-  assert.ok(codex.edges.every((edge) => edge.data.active === false));
+  assert.ok(chatgpt.edges.every((edge) => edge.data.active === false));
   assert.ok(claude.nodes.every((node) => node.data.platform === "claude"));
   assert.ok(
     deepseek.nodes.every((node) => node.data.platform === "deepseek"),
@@ -902,6 +1340,342 @@ test("a stop-level failure stays failed when progress noise follows it", () => {
   assert.equal(promptRun.status, "failed");
   // The prompt window truncates at the stop-level failure event.
   assert.equal(promptRun.events.at(-1)?.eventName, "StopFailure");
+});
+
+test("a transient network failure revives the run when progress resumes", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const prompt = {
+    ...base,
+    id: "prompt",
+    sessionId: "s-transient",
+    eventName: "UserPromptSubmit",
+    capturedAt: "2026-09-08T08:00:00.000Z",
+    payload: { prompt: "Run the task" },
+  };
+  // A transient socket drop reports a *recoverable* waiting, not a terminal
+  // failure, so the very next execution-progress event revives the run and the
+  // marker records that it had earlier failed.
+  const events = [
+    prompt,
+    {
+      ...base,
+      id: "blip",
+      sessionId: "s-transient",
+      eventName: "StopFailure",
+      capturedAt: "2026-09-08T08:00:10.000Z",
+      payload: { error_message: "Connection error.: other side closed (UND_ERR_SOCKET)" },
+    },
+    {
+      ...base,
+      id: "progress",
+      sessionId: "s-transient",
+      eventName: "AgentMessage",
+      capturedAt: "2026-09-08T08:00:14.000Z",
+      payload: { message: "Resuming after the connection blip" },
+    },
+  ];
+  const [session] = buildSessions(events);
+  assert.equal(session.status, "active");
+  // A transient network blip is a recoverable `waiting` revival, not a failed
+  // recovery, so it does not carry the RESUMED marker (same treatment as a
+  // throttled run) — the point is the run is no longer frozen at `failed`.
+  assert.equal(session.resumedFromFailure, false);
+
+  const [promptRun] = buildSessionPromptRuns(session);
+  // The transient failure must not truncate the prompt window — the later
+  // progress is still part of the same running message.
+  assert.equal(promptRun.status, "active");
+  assert.equal(promptRun.events.at(-1)?.eventName, "AgentMessage");
+  assert.equal(promptRun.resumedFromFailure, false);
+
+  // A normal Stop after the blip closes the run cleanly as complete.
+  const completed = buildSessions([
+    ...events,
+    {
+      ...base,
+      id: "stop",
+      sessionId: "s-transient",
+      eventName: "Stop",
+      capturedAt: "2026-09-08T08:00:30.000Z",
+    },
+  ])[0];
+  assert.equal(completed.status, "complete");
+});
+
+test("waiting signals from in-flight sub-agents do not revive a failed run", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const mk = (waitingEvent: Record<string, unknown>) =>
+    buildSessions(
+      [
+        {
+          ...base,
+          id: "prompt",
+          sessionId: "s-wait",
+          eventName: "UserPromptSubmit",
+          capturedAt: "2026-09-08T08:00:00.000Z",
+          payload: { prompt: "Run the task" },
+        },
+        {
+          ...base,
+          id: "fail",
+          sessionId: "s-wait",
+          eventName: "StopFailure",
+          capturedAt: "2026-09-08T08:00:10.000Z",
+        },
+        {
+          ...base,
+          sessionId: "s-wait",
+          capturedAt: "2026-09-08T08:00:12.000Z",
+          ...waitingEvent,
+        },
+      ],
+    )[0];
+
+  // A sub-agent that was already in flight answers its own waiting signal
+  // (a retried request, a permission prompt) after the turn failed. Those
+  // signals describe the sub-agent, not the dead run: the status must stay
+  // `failed` instead of flipping back to a live `waiting` row.
+  const retried = mk({
+    id: "retry",
+    eventName: "Notification",
+    payload: {
+      notification_type: "retry",
+      message: "rate limited, retrying in 30s",
+    },
+  });
+  assert.equal(retried.status, "failed");
+
+  const prompted = mk({
+    id: "sub-prompt",
+    eventName: "PermissionRequest",
+    payload: { questions: [{ question: "may I continue?" }] },
+  });
+  assert.equal(prompted.status, "failed");
+
+  // The folded Stop variant (ChatGPT) is equally terminal.
+  const folded = buildSessions(
+    [
+      {
+        ...base,
+        id: "prompt-2",
+        sessionId: "s-wait-2",
+        eventName: "UserPromptSubmit",
+        capturedAt: "2026-09-08T08:00:00.000Z",
+        payload: { prompt: "Run the task" },
+      },
+      {
+        ...base,
+        id: "fail-2",
+        sessionId: "s-wait-2",
+        eventName: "Stop",
+        status: "failed",
+        payload: { reason: "server_error" },
+        capturedAt: "2026-09-08T08:00:10.000Z",
+      },
+      {
+        ...base,
+        id: "retry-2",
+        sessionId: "s-wait-2",
+        eventName: "Notification",
+        payload: { notification_type: "retry", message: "backoff" },
+        capturedAt: "2026-09-08T08:00:12.000Z",
+      },
+    ],
+  )[0];
+  assert.equal(folded.status, "failed");
+});
+
+test("a recoverable failure or a live run still revives on waiting signals", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const prompt = {
+    ...base,
+    id: "prompt",
+    sessionId: "s-wait-live",
+    eventName: "UserPromptSubmit",
+    capturedAt: "2026-09-08T08:00:00.000Z",
+    payload: { prompt: "Run the task" },
+  };
+  // An in-flight run that hits a blocking prompt waits — the gate is only
+  // meaningful once a terminal failure froze the run.
+  const liveWaiting = buildSessions([
+    prompt,
+    {
+      ...base,
+      id: "prompt-req",
+      sessionId: "s-wait-live",
+      eventName: "PermissionRequest",
+      payload: { questions: [{ question: "proceed?" }] },
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+  ])[0];
+  assert.equal(liveWaiting.status, "waiting");
+
+  // A tool-scoped failure never ends the run, so a later waiting signal
+  // still parks it in `waiting`.
+  const recoverable = buildSessions([
+    { ...prompt, sessionId: "s-wait-recover", id: "prompt-r" },
+    {
+      ...base,
+      id: "tool-fail",
+      sessionId: "s-wait-recover",
+      eventName: "PostToolUseFailure",
+      payload: { tool_response: { error: "boom" } },
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+    {
+      ...base,
+      id: "retry-sig",
+      sessionId: "s-wait-recover",
+      eventName: "Notification",
+      payload: { notification_type: "retry", message: "rate limit, backoff" },
+      capturedAt: "2026-09-08T08:00:06.000Z",
+    },
+  ])[0];
+  assert.equal(recoverable.status, "waiting");
+});
+
+test("marks a run that failed and was re-awoken as resumed-from-failure", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const reviveTo = (terminal: boolean) =>
+    buildSessions([
+      {
+        ...base,
+        id: "prompt",
+        sessionId: "s-resume",
+        eventName: "UserPromptSubmit",
+        capturedAt: "2026-09-08T08:00:00.000Z",
+        payload: { prompt: "Run" },
+      },
+      {
+        ...base,
+        id: "denied",
+        sessionId: "s-resume",
+        eventName: "PermissionDenied",
+        capturedAt: "2026-09-08T08:00:05.000Z",
+      },
+      // Progress revives the recoverable failure.
+      {
+        ...base,
+        id: "progress",
+        sessionId: "s-resume",
+        eventName: "PostToolUse",
+        capturedAt: "2026-09-08T08:00:08.000Z",
+      },
+      ...(terminal
+        ? [
+            {
+              ...base,
+              id: "stop",
+              sessionId: "s-resume",
+              eventName: "Stop",
+              capturedAt: "2026-09-08T08:00:10.000Z",
+            },
+          ]
+        : []),
+    ])[0];
+
+  // A run that failed (rejection) and was re-awoken, then completed, carries
+  // the sticky marker so it is not mistaken for a clean run.
+  const revived = reviveTo(true);
+  assert.equal(revived.status, "complete");
+  assert.equal(revived.resumedFromFailure, true);
+  const [revivedRun] = buildSessionPromptRuns(revived);
+  assert.equal(revivedRun?.resumedFromFailure, true);
+
+  // Same history, still live (no terminal event yet): the marker is set even
+  // though the status reads `active` again.
+  const stillLive = buildSessions([
+    {
+      ...base,
+      id: "prompt-2",
+      sessionId: "s-resume-live",
+      eventName: "UserPromptSubmit",
+      capturedAt: "2026-09-08T08:00:00.000Z",
+      payload: { prompt: "Run" },
+    },
+    {
+      ...base,
+      id: "denied-2",
+      sessionId: "s-resume-live",
+      eventName: "PermissionDenied",
+      capturedAt: "2026-09-08T08:00:05.000Z",
+    },
+    {
+      ...base,
+      id: "progress-2",
+      sessionId: "s-resume-live",
+      eventName: "AgentMessage",
+      capturedAt: "2026-09-08T08:00:08.000Z",
+    },
+  ])[0];
+  assert.equal(stillLive.status, "active");
+  assert.equal(stillLive.resumedFromFailure, true);
+});
+
+test("a clean or terminally-failed run does not mark resumed-from-failure", () => {
+  const base = {
+    source: "workbuddy",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const mk = (sessionId: string, events: Array<Record<string, unknown>>) =>
+    buildSessions(
+      [
+        {
+          ...base,
+          id: `${sessionId}-prompt`,
+          sessionId,
+          eventName: "UserPromptSubmit",
+          capturedAt: "2026-09-08T08:00:00.000Z",
+          payload: { prompt: "Run" },
+        },
+        ...events.map((event, index) => ({
+          ...base,
+          sessionId,
+          ...event,
+          capturedAt: `2026-09-08T08:00:0${index + 1}.000Z`,
+        })),
+      ],
+    )[0];
+
+  // A clean run never failed: no marker.
+  const clean = mk("s-clean", [{ id: "stop", eventName: "Stop" }]);
+  assert.equal(clean.status, "complete");
+  assert.equal(clean.resumedFromFailure, false);
+
+  // A terminal turn failure stays failed; it was never re-awoken, so no marker.
+  const failed = mk("s-fail", [{ id: "stop-failure", eventName: "StopFailure" }]);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.resumedFromFailure, false);
+
+  // A pure waiting revival (the user just answered) is not a failure recovery.
+  const waiting = mk("s-wait", [
+    { id: "elicit", eventName: "Elicitation" },
+    { id: "answer", eventName: "ElicitationResult" },
+  ]);
+  assert.equal(waiting.status, "active");
+  assert.equal(waiting.resumedFromFailure, false);
 });
 
 test("a mid-run tool failure still recovers to complete after progress", () => {
@@ -1029,4 +1803,24 @@ test("the session title falls back to the workspace when no prompt has input", (
 
   assert.equal(getSessionTitle(events), "astro-workspace");
   assert.equal(buildSessions(events)[0].title, "astro-workspace");
+});
+
+test("closing a pair does not mutate edges handed out by an earlier flow result", () => {
+  const events = createDemoEvents(Date.parse("2026-11-23T10:00:00.000Z"));
+  // At index 16 the tool-test pair closes; before it the start is still running
+  // and its incoming edge is animated.
+  const open = buildFlow(events.slice(0, 16));
+  const frozen = open.edges.map((edge) => ({
+    ...edge,
+    style: { ...edge.style },
+  }));
+  const animatedCount = frozen.filter((edge) => edge.animated).length;
+  assert.ok(animatedCount > 0, "the open pair's incoming edge should animate");
+
+  buildFlow(events.slice(0, 17));
+  assert.deepEqual(
+    open.edges,
+    frozen,
+    "a later pair close must not rewrite an earlier result's edges",
+  );
 });

@@ -1,6 +1,6 @@
 {
   "name": "dsh-astro-plugin",
-  "version": "0.0.4",
+  "version": "0.1.0-2026-12-30_12:17:54",
   "description": "ASTRO local trace capture for DeepSeek Harness sessions.",
   "type": "module",
   "main": "index.js",
@@ -12,7 +12,7 @@
     "dist",
     "README.md"
   ],
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

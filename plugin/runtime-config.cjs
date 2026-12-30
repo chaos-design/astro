@@ -480,10 +480,10 @@ const fields = [
     normalize: nullableStringValue,
   },
   {
-    path: ["clients", "codex", "home"],
-    environment: "CODEX_HOME",
+    path: ["clients", "chatgpt", "home"],
+    environment: "CHATGPT_HOME",
     legacy: [],
-    defaultValue: "~/.codex",
+    defaultValue: "~/.chatgpt",
     normalize: stringValue,
   },
   {
@@ -524,12 +524,13 @@ const fields = [
 ];
 
 const allowedKeys = new Map([
-  ["", new Set(["version", "server", "runtime", "storage", "clients", "integrations"])],
+  ["", new Set(["version", "server", "runtime", "storage", "clients", "integrations", "mapping"])],
   ["server", new Set(["host", "port", "maxBodyBytes", "corsOrigins"])],
+  ["mapping", new Set(["rulesFile", "applyOnCapture", "remote", "remoteOrigins"])],
   ["runtime", new Set(["autoOpen"])],
   ["storage", new Set(["traceDir", "projectDir"])],
-  ["clients", new Set(["codex", "claude", "deepseek", "workbuddy"])],
-  ["clients.codex", new Set(["home"])],
+  ["clients", new Set(["chatgpt", "claude", "deepseek", "workbuddy"])],
+  ["clients.chatgpt", new Set(["home"])],
   ["clients.claude", new Set(["home"])],
   ["clients.deepseek", new Set(["home", "command"])],
   ["clients.workbuddy", new Set(["home", "command"])],
@@ -756,6 +757,18 @@ function prepareRawConfig(
       "Configuration section must be a mapping.",
     );
   }
+  if (
+    Object.hasOwn(rawConfig, "mapping") &&
+    !isRecord(rawConfig.mapping)
+  ) {
+    addDiagnostic(
+      diagnostics,
+      "CONFIG_SECTION_INVALID",
+      paths.configFile,
+      "mapping",
+      "Configuration section must be a mapping.",
+    );
+  }
   return rawConfig;
 }
 
@@ -766,7 +779,7 @@ function createResolvedConfig(rawConfig) {
     runtime: {},
     storage: {},
     clients: {
-      codex: {},
+      chatgpt: {},
       claude: {},
       deepseek: {},
       workbuddy: {},
@@ -774,6 +787,9 @@ function createResolvedConfig(rawConfig) {
     integrations: isRecord(rawConfig.integrations)
       ? rawConfig.integrations
       : {},
+    // Atomic mapping rules (issue #40). Read directly by the service loader;
+    // env overrides (ASTRO_MAPPING_*) are applied there, not here.
+    mapping: isRecord(rawConfig.mapping) ? rawConfig.mapping : {},
   };
 }
 

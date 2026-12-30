@@ -7,7 +7,16 @@ import type {
   PlatformId,
   TraceEvent,
 } from "@/types/trace";
-import { isUserQuestionEvent } from "../lib/trace-event-kind.ts";
+import {
+  isBlockingUserQuestionStartEvent,
+  isUserQuestionEvent,
+  isUserQuestionStartEvent,
+} from "../lib/trace-event-kind.ts";
+// The canonical event→atom table has ONE definition: the mapping-rules engine.
+// Importing it here means the canvas and the rule engine can never drift into
+// two hand-written copies (issue #40, G4).
+// @ts-ignore - CJS module shared with the service and hooks.
+import mappingRules from "../../shared/mapping-rules.cjs";
 
 export const topologyGeometry = {
   nodeWidth: 180,
@@ -528,33 +537,17 @@ const edges: EdgeDefinition[] = [
   ["trace-append", "trajectory-project", "", "record", "source-right", "target-left"],
 ];
 
-const defaultEventAtomMap: Record<string, string> = {
-  SessionStart: "session-resume",
-  UserPromptSubmit: "run",
-  Reasoning: "model-invoke",
-  PreToolUse: "tool-call",
-  PostToolUse: "tool-result",
-  PostToolUseFailure: "tool-result",
-  PermissionRequest: "user-question",
-  PermissionDenied: "user-question",
-  Elicitation: "user-question",
-  ElicitationResult: "user-question",
-  PreCompact: "trace-append",
-  PostCompact: "trace-append",
-  Notification: "trace-append",
-  SubagentStart: "handoff",
-  SubagentStop: "agent-result",
-  AgentMessage: "final-reply",
-  Stop: "output-commit",
-  StopFailure: "model-invoke",
-  SessionEnd: "stage-finish",
-};
+// Single source of truth: the engine exports the exact same table that used to
+// be written here. The comment in the engine records why PermissionRequest and
+// the question events route the way they do; `getAtomIdForEvent` below keeps
+// the user-question redirect that does not belong in a static table.
+const defaultEventAtomMap: Record<string, string> = mappingRules.builtinEventAtomMap();
 
 const platformDefinitions: Record<PlatformId, PlatformDefinition> = {
-  codex: {
-    id: "codex",
-    label: "Codex",
-    source: "codex",
+  chatgpt: {
+    id: "chatgpt",
+    label: "ChatGPT",
+    source: "chatgpt",
     runtime: "OpenAI coding runtime",
     eventAtomMap: defaultEventAtomMap,
   },
@@ -682,7 +675,7 @@ export const atomPlatformOptions = Object.values(platformDefinitions);
  */
 const pinnedAgentOrder: readonly PlatformId[] = [
   "claude",
-  "codex",
+  "chatgpt",
   "deepseek",
   "workbuddy",
   "zcode",
@@ -714,11 +707,11 @@ export function getWaitingEventsForSource(
 }
 
 function resolvePlatform(platformId: string): PlatformDefinition {
-  return platformDefinitions[platformId as PlatformId] || platformDefinitions.codex;
+  return platformDefinitions[platformId as PlatformId] || platformDefinitions.chatgpt;
 }
 
 export function getAtomPlatformConfig(
-  platformId: string = "codex",
+  platformId: string = "chatgpt",
 ): PlatformConfig {
   const platform = resolvePlatform(platformId);
   return {
@@ -729,15 +722,38 @@ export function getAtomPlatformConfig(
   };
 }
 
+/**
+ * Read-time projection overlay (issue #40). The rule engine produces an
+ * effective event→atom table from the built-in map + local/remote rules; App
+ * installs it once when rules load. It changes only which atom a canonical
+ * event lands on — never run state, exception classification or liveness.
+ */
+let effectiveAtomMap: Record<string, string> | null = null;
+
+export function setEffectiveEventAtomMap(map: Record<string, string> | null) {
+  effectiveAtomMap = map;
+}
+
 export function getAtomIdForEvent(
   event: TraceEvent | null,
-  platformId: string = "codex",
+  platformId: string = "chatgpt",
 ) {
   if (!event) return "";
   if (isUserQuestionEvent(event)) {
-    return "harness-user-question";
+    // Only a bare PermissionRequest (a system authorization for an ordinary
+    // tool) routes to Action Gate. A WorkBuddy permission notification naming
+    // a question tool stays on the question atom so the canvas is already at
+    // User Question when the real `questions` arrive; it still never blocks.
+    return isUserQuestionStartEvent(event) &&
+      !isBlockingUserQuestionStartEvent(event) &&
+      event.eventName === "PermissionRequest"
+      ? "harness-action-gate"
+      : "harness-user-question";
   }
   const platform = resolvePlatform(platformId);
-  const atomId = platform.eventAtomMap[event.eventName] || "trace-append";
+  // Rule overlay wins over the built-in table; unknown events still fall back
+  // to trace-append exactly as before.
+  const sourceMap = effectiveAtomMap || platform.eventAtomMap;
+  const atomId = sourceMap[event.eventName] || "trace-append";
   return `harness-${atomId}`;
 }

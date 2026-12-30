@@ -6,13 +6,30 @@
 
 ASTRO expands to **Agent State Trace & Runtime Observations**.
 
-ASTRO is a local-first runtime observability platform for coding agents. It normalizes heterogeneous events from Trae, Claude Code, Codex, DeepSeek Harness, WorkBuddy / CodeBuddy Code, browser extensions, and custom clients into a versioned trace envelope, persists those events in local JSONL, and provides live inspection, search, and historical replay.
+ASTRO is a local-first runtime observability platform for coding agents. It normalizes heterogeneous events from Trae, Claude Code, ZCode, OpenCode, Pi, ChatGPT, DeepSeek Harness, WorkBuddy / CodeBuddy Code, browser extensions, and custom clients into a versioned trace envelope, persists those events in local JSONL, and provides live inspection, search, and historical replay.
 
 The system has three explicit boundaries:
 
 - It observes agent execution; it does not invoke models, schedule tools, or alter agent decisions.
 - Raw trace events are the source of truth. Atoms are semantic projections used for visualization.
 - Data remains on the host by default, with no remote database or CDN dependency.
+
+An optional decision hook can auto-approve `AskUserQuestion` / `ExitPlanMode`
+in the host, but it is a separate, off-by-default handler that is never part of
+the capture chain. Recorders keep their fail-open, read-only stdout contract;
+see "Optional: auto-approve user questions" in `docs/plugin-installation.md`.
+
+There are now three distinct host channels: the **observation channel**
+(`plugin/trace-recorder.cjs` and its client mirrors, plus
+`plugin/zcode-adapter.cjs`) is read-only and fail-open, with stdout fixed to
+`{"continue":true}` (empty in quiet mode); the **decision channel**
+(`scripts/auto-approve-question-hook.mjs`) and the **interaction channel**
+(`scripts/interaction-hook.mjs` + `/api/interactions`) are opt-in on the host,
+off by default, write no TraceEvent, and never change the capture chain. The
+interaction contract lives in `docs/interaction-hooks-en.md`; F3 host
+acceptance currently covers only the clean ZCode session log item, while
+Claude `/hooks` visibility and the interaction closed loop remain unverified
+in a real host and must not be described as accepted.
 
 ## 2. System Context
 
@@ -21,9 +38,12 @@ flowchart LR
   subgraph Sources["Event Sources"]
     T["Trae Hooks"]
     C["Claude Code Hooks"]
-    X["Codex Hooks / Rollout JSONL"]
+    X["ChatGPT Hooks / Rollout JSONL"]
     D["DeepSeek Harness Bundle"]
     W["WorkBuddy / CodeBuddy Hooks"]
+    Z["ZCode Hooks"]
+    O["OpenCode Adapter"]
+    PI["Pi Extension"]
     B["Browser SDK"]
     H["Custom HTTP Client"]
   end
@@ -42,6 +62,9 @@ flowchart LR
   X --> N
   D --> N
   W --> N
+  Z --> N
+  O --> N
+  PI --> N
   B --> API
   H --> API
   API --> N
@@ -58,7 +81,7 @@ flowchart LR
 flowchart TB
   subgraph Capture["01 Capture"]
     IR["trace-recorder.cjs<br/>normalize, redact, persist"]
-    CA["codex-adapter.cjs<br/>Codex history adapter"]
+    CA["chatgpt-adapter.cjs<br/>ChatGPT history adapter"]
     BC["browser-client.js<br/>browser SDK"]
     IN["install-plugins.mjs<br/>hook configuration merge"]
     CLI["astro-trace CLI"]
@@ -141,9 +164,9 @@ The persisted protocol is `schemaVersion: 2`. The frontend also accepts earlier 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schemaVersion` | number | Recorder currently writes `2` |
-| `id` | string | Global event ID; Codex history uses deterministic hashes |
+| `id` | string | Global event ID; ChatGPT history uses deterministic hashes |
 | `capturedAt` | ISO 8601 string | Capture timestamp |
-| `source` | string | Normalized source, such as `trae`, `claude`, `codex`, `workbuddy`, or `browser` |
+| `source` | string | Normalized source, such as `trae`, `claude`, `chatgpt`, `workbuddy`, or `browser` |
 | `sourceVersion` | string \| null | Source client version |
 | `workspaceId` | string | Workspace identity; defaults to the first 12 SHA-256 characters of absolute `cwd` |
 | `sessionId` | string | Native source session ID |
@@ -168,7 +191,16 @@ The model recognizes 17 canonical types:
 `PermissionRequest`, `Elicitation`, `ElicitationResult`, `Notification`,
 `SubagentStart`, `SubagentStop`, `Stop`, and `StopFailure`. The event log labels
 `Notification` as `user.question` (`AskUserQuestion`) without rewriting the
-persisted event.
+persisted event. Whether a named event blocks depends on answerable parameters
+(`questions` / `plan`): a question with parameters enters `user.question`, the
+waiting state and the Flow answer box. A parameterless `PermissionRequest` or
+`permission_prompt` notification is a host system authorization instead: it
+displays as `permission.request` and neither blocks nor offers an answer. A bare
+`PermissionRequest(Bash/Edit)` projects onto Action Gate; WorkBuddy's permission
+notification naming `AskUserQuestion` stays on the User Question atom in the
+`delta` phase, so the canvas is already there when its real `questions` arrive
+with a later `PreToolUse`. Every other `Notification` stays a display-only
+signal.
 
 Unknown event names are retained and presented as `Unknown`.
 
@@ -181,7 +213,7 @@ the original session file.
 The session key is:
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
 This prevents collisions when different agent platforms use the same native session ID.
@@ -194,7 +226,7 @@ This prevents collisions when different agent platforms use the same native sess
 
 - Trae: `<workspace>/.trae/hooks.json`
 - Claude Code: `<workspace>/.claude/settings.local.json`
-- Codex: `$CODEX_HOME/hooks.json`, normally `~/.codex/hooks.json`
+- ChatGPT: `$CHATGPT_HOME/hooks.json`, normally `~/.chatgpt/hooks.json`
 - WorkBuddy: `<workspace>/.codebuddy/settings.json` or
   `$CODEBUDDY_HOME/settings.json`
 
@@ -202,8 +234,8 @@ Hooks pass native events through standard input to `plugin/trace-recorder.cjs`.
 Parse or persistence failures still exit successfully, so observability cannot
 interrupt the agent execution path, while a persistence or dashboard diagnostic
 is written to stderr instead of being silently discarded. Claude Code, Trae,
-and WorkBuddy receive `{"continue":true}`; Codex uses quiet mode to keep stdout empty because
-some Codex hook events do not accept a control object. All clients use the same
+and WorkBuddy receive `{"continue":true}`; ChatGPT uses quiet mode to keep stdout empty because
+some ChatGPT hook events do not accept a control object. All clients use the same
 user-level `~/.astrox` data and runtime root.
 
 On `SessionStart` or `UserPromptSubmit`, the recorder also checks
@@ -220,9 +252,9 @@ the moment a console page attaches to `/api/stream`. The server completes port
 fallback before opening the actual URL. Launch or browser-open failures remain
 isolated from the hook result.
 
-### 6.2 Codex History
+### 6.2 ChatGPT History
 
-`plugin/codex-adapter.cjs` imports rollout JSONL from `sessions` and `archived_sessions`. IDs are derived from the file path, row index, timestamp, type, and call ID. Re-importing unchanged files is idempotent.
+`plugin/chatgpt-adapter.cjs` imports rollout JSONL from `sessions` and `archived_sessions`. IDs are derived from the file path, row index, timestamp, type, and call ID. Re-importing unchanged files is idempotent.
 
 ### 6.3 DeepSeek Harness Bundle
 
@@ -255,6 +287,45 @@ The dependency-free browser ES module provides:
 
 Generic clients may send one event, an event array, or `{ "events": [...] }` to `POST /api/events`.
 
+### 6.6 ZCode
+
+`zcode-plugin/` is a portable plugin and local marketplace catalog;
+`plugin/zcode-adapter.cjs` normalizes ZCode's camelCase payload into canonical
+event names and fields (`toolCallId→toolUseId`, `toolInput→tool_input`,
+`toolResponse→tool_response`) for the seven hook events the host actually
+supports. The hook payloads carry no thinking and no intermediate reply, and
+ZCode's own `transcript_path` is a short-lived temp file already gone when the
+hook reads it, so the adapter recovers both levels itself before writing the
+host event: the transcript tail plus ZCode's durable record
+`~/.zcode/cli/rollout/model-io-<session>.jsonl` (`plugin/zcode-rollout.cjs`,
+incremental, idempotent, fail open), emitting canonical `Reasoning` /
+`AgentMessage` steps. The recorder's stdout contract is unchanged. `hook.run.failed` in the
+host log is the acceptance signal; only the clean-session log item is currently
+verified, not the interaction closed loop.
+
+### 6.7 OpenCode
+
+`opencode-plugin/` is a zero-dependency globally installed plugin:
+`mapping.ts` maps OpenCode server events to canonical names and `claim.ts`
+keeps one recorder per session. Durable events carry no location envelope, so
+`opencodeEventDirectory` preserves every host spelling and remembers the
+directory per session to avoid losing text. `session.text.delta` accumulates
+into `AgentMessage` snapshots carrying a `messageId`, and the final message
+writes the same id (plugin 0.0.8).
+
+### 6.8 Pi
+
+`pi-plugin/` is a zero-dependency extension: `mapping.ts` maps its events and
+`claim.ts` persists the owning pid so resumable sessions keep recording across
+Pi restarts — a claim naming this process is taken over as well, because
+`/reload` re-runs the extension in place. Terminal dedup is scoped to a prompt:
+a new `UserPromptSubmit` clears it so each turn emits its own `Stop`.
+`readPiLiveText().messageId` is written to both throttled snapshots and the
+`message_end` final message (plugin 0.0.8); only `text_delta` feeds a reply's
+live text, never a thinking or tool-call delta. Both long-lived
+adapters stamp their own `package.json` version into `payload.captureVersion`;
+drift detection is described in §7.1.
+
 ## 7. Local Storage and Live Service
 
 The default root is `ASTRO_HOME=~/.astrox` for every client:
@@ -263,7 +334,7 @@ The default root is `ASTRO_HOME=~/.astrox` for every client:
 ~/.astrox/
   plugins/astro/
   claude/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
-  codex/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
+  chatgpt/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
   deepseek/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
   trae/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
   workbuddy/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl
@@ -296,15 +367,24 @@ process memory. New trace discovery and file truncation produce a complete
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | Status, event count, and trace file path |
+| `GET` | `/api/health` | Status, event count, trace file path, and per-source `captureVersions` (including `stale`) |
 | `GET` | `/api/events` | Events with optional `source` and `session` filters |
 | `GET` | `/api/events/:eventId` | Exact lookup |
 | `POST` | `/api/events` | Single or batch ingestion |
 | `DELETE` | `/api/events` | Clear local server events |
+| `GET` | `/api/sessions` | Session list and state summary |
 | `GET` | `/api/search?q=` | Nested-field search with optional filters |
-| `GET` | `/api/stream` | `ready`, `trace`, `reset`, and `resume` SSE events |
+| `GET` | `/api/demo-events` | Sample dataset (production build requires the `?demo=1` gate) |
+| `GET` | `/api/interactions/:id` | One interaction request snapshot |
+| `POST` | `/api/interactions` | Create an interaction request |
+| `POST` | `/api/interactions/:id/events` | Append an interaction event, idempotent by seq |
+| `POST` | `/api/interactions/:id/close` | Close an interaction and produce its result |
+| `GET` | `/api/git` | Repository information |
+| `POST` | `/api/config/data-root` | Change the service data root |
+| `POST` | `/api/restart` | Restart the service |
+| `GET` | `/api/stream` | `ready`, `trace`, `reset`, `resume` and `interaction.open/update/close` SSE frames |
 
-Only ingestion exposes browser CORS preflight. Reads, search, and SSE remain same-origin. The default request body limit is `5 MiB`.
+Only ingestion exposes browser CORS preflight. Reads, search, and SSE remain same-origin. The default request body limit is `5 MiB`. The single source of truth for `captureVersions` is each adapter's own manifest; unstamped events are bucketed separately and `stale` is derived from event timestamps rather than wall-clock freshness. Interaction frames are pushed on the live connection only, never replayed with the snapshot; interaction routes listen on loopback by default.
 
 ## 8. Frontend Domain Model
 
@@ -416,13 +496,27 @@ failure > stop > recovery**):
 
 | Scope | Event or condition | Status | Notes |
 | --- | --- | --- | --- |
-| Turn | `StopFailure` | `failed` | stop-level failure ends the run; progress noise afterwards (e.g. `SubagentStop`) never resurrects the status to `active` |
-| Turn | `Stop` + `status=failed` | `failed` | client folds the failure (Codex `turn.failed`); also terminal |
+| Turn | `StopFailure` | `failed` | a stop-level failure ends the run; progress noise afterwards (e.g. `SubagentStop`) never resurrects the status to `active`, and a waiting signal from an in-flight sub-agent or already-dispatched request (a retried `Notification`, a sub-agent `PermissionRequest`) never flips it back to a live `waiting` either. **Exception:** a `StopFailure` that carries transient-network or throttle evidence is recoverable, not terminal — it parks as `waiting` and the following execution progress revives the run (the `buildSessionPromptRuns` window therefore does *not* truncate at a recoverable `StopFailure`) |
+| Turn | `Stop` + `status=failed` | `failed` | client folds the failure (ChatGPT `turn.failed`); also terminal |
 | Tool | `PostToolUseFailure`, `PostToolUse` with `tool_response.error` / non-zero `exitCode` | `failed` | mid-run failure; if execution progress follows, the run is considered recoverable and returns to `active` |
 | Interaction | `PermissionDenied` | `failed` | user decision, recoverable; `waiting` when `payload.retry=true` |
 | Turn | `Stop` | `complete` | normal completion; a `failed` status takes precedence |
 | Session/Turn | `SessionEnd` / `Interrupt` / abort-style `status` | `terminated` | termination outranks failure and closes the run |
-| Turn | `StopFailure` carrying rate-limit, backoff, or `retry_after` evidence | `waiting` | throttling is not a failure |
+| Turn | `StopFailure` carrying rate-limit, backoff, `retry_after`, or transient-network evidence (a dropped/reset socket, `UND_ERR_*`, `ECONNRESET`, a fetch that timed out, "other side closed") | `waiting` | a throttled or infrastructure-blip turn is recoverable, not a failure: it parks as live `waiting` so the next execution progress revives the run to `active` (and a normal `Stop` then to `complete`); only a `StopFailure` with no such evidence (e.g. a genuine `server_error`) stays terminal |
+
+A *recoverable* failure (Tool / Interaction rows) that is later re-awoken by
+execution progress flips the run back to `active` and, if it eventually
+completes, to `complete`. That recovery is not invisible: the run state fold
+carries a sticky `resumedFromFailure` flag, set the first time a progress event
+revives a `failed` run and preserved across the run's later `waiting` and
+terminal transitions. It is **false** for a clean run that never failed and for
+a run that failed terminally (a `StopFailure` without transient-network or
+throttle evidence is `terminal` and never revives), and for a pure `waiting`
+revival (the user simply answered a blocking prompt — that was never a failure). The flag propagates to the
+session and to each Prompt run, and RUN HISTORY renders it as a `RESUMED` chip
+on the row plus a note in the hover card, so a run that failed and got
+re-awoken is not mistaken for a clean one. The recorded `status` and
+`terminalReason` are untouched — the marker is presentation-only.
 
 Additional rules:
 
@@ -434,7 +528,9 @@ Additional rules:
   `interrupted` (`Interrupt`) from the canonical event name.
 - The Prompt event window is truncated at the first stop-level event
   (`Stop`, `StopFailure`, `SessionEnd`, `Interrupt`); noise after that point
-  does not participate in the run's status derivation.
+  does not participate in the run's status derivation. A *recoverable*
+  `StopFailure` (one carrying transient-network / throttle evidence, as above)
+  does not close the window: it stays open until the following progress event.
 - When the message stream goes silent without any terminal event, both
   `active` and `waiting` runs are capped at `activeRunTimeoutMs` and derive
   `terminated`; the displayed duration stops advancing.
@@ -448,11 +544,11 @@ Additional rules:
 source events; neither rewrites the original events, and status and duration are
 derived at read time.
 
-`TraceSession` (aggregated by `source::workspaceId::sessionId`):
+`TraceSession` (aggregated by `source::sessionId`):
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `key` | `string` | composite key `source::workspaceId::sessionId`, avoiding cross-platform collisions |
+| `key` | `string` | composite key `source::sessionId`, avoiding cross-platform collisions |
 | `id` | `string` | native session ID |
 | `source` | `string` | platform source id |
 | `workspaceId` | `string` | workspace identifier |
@@ -640,7 +736,7 @@ Long-running, multi-workspace, or team deployments would require paged or stream
 | Worker unavailable | Use main-thread layout |
 | Routing cannot reach optimum | Return diagnostics and fallback routes where possible |
 | No events | Development/test can show Demo; production preserves the real empty state |
-| Hook parse/write failure | Report on stderr and exit successfully; Codex quiet mode preserves stdout compatibility |
+| Hook parse/write failure | Report on stderr and exit successfully; ChatGPT quiet mode preserves stdout compatibility |
 | localStorage unavailable or invalid | Fall back to responsive defaults without affecting trace data |
 | Advancing run reaches the configured timeout | Derive a capped `terminated` display, stop the shared clock when nothing else advances, and preserve persisted events |
 
@@ -651,7 +747,7 @@ Long-running, multi-workspace, or team deployments would require paged or stream
 | HTTP, SSE, static hosting | `server/server.mjs` |
 | JSONL store and tailing | `server/trace-store.mjs` |
 | Capture, normalization, redaction | `plugin/trace-recorder.cjs` |
-| Codex history adapter | `plugin/codex-adapter.cjs` |
+| ChatGPT history adapter | `plugin/chatgpt-adapter.cjs` |
 | Browser SDK | `plugin/browser-client.js` |
 | CLI | `bin/astro.mjs` |
 | Hook installation | `scripts/install-plugins.mjs` |
@@ -675,7 +771,7 @@ The current automated suite covers:
 
 - redaction and event normalization;
 - non-destructive hook configuration merge;
-- Codex history adaptation and deterministic deduplication;
+- ChatGPT history adaptation and deterministic deduplication;
 - session isolation, paired tool spans, and nested search;
 - dynamic subagent execution layers;
 - strictly ordered atomic projection and fold state;
@@ -688,9 +784,17 @@ The current automated suite covers:
 - exact pre-threshold, at-threshold, post-threshold, waiting, and preserved
   terminal-duration cases;
 - `ASTROX_` preference keys, legacy migration, and invalid-value fallback;
-- production Demo exclusion and Vite proxy environment resolution.
+- production Demo exclusion and Vite proxy environment resolution;
+- capture manifest stamping, `/api/health.captureVersions` aggregation, and
+  drift detection;
+- interaction contract, atomic store writes and SSE frames, installer dry-run
+  and fail-open negatives;
+- ZCode adaptation, OpenCode / Pi long-lived mappings and `messageId` writes;
+- Agent view snapshot merging and prefix-break fallback, real paired-tool
+  command reads, and thinking field compatibility.
 
-The current suite contains 182 tests.
+The test count grows with the suite; use the pass count printed by `pnpm test`
+as the current number.
 
 Run:
 
@@ -714,3 +818,27 @@ The shared plugin-owned `config.yaml` and `.env` model is implemented across
 the recorder, CLI, service, installer, DeepSeek adapter, Vite proxy, and native
 plugin packages. The installer creates both files under
 `<ASTRO_HOME>/plugins/astro` and preserves user changes during upgrades.
+
+## 18. Known Architecture Issues and Boundaries (from the current code)
+
+- **Uneven capture coverage**: ZCode and WorkBuddy / CodeBuddy hook allowlists
+  have no `Reasoning`, so the hooks themselves produce no thinking events; ZCode
+  gets its thinking back through the adapter's recovery of the host's durable
+  rollout file (`plugin/zcode-rollout.cjs`), while WorkBuddy / CodeBuddy
+  still has none; opencode /
+  pi write thinking into `payload.message`, and ChatGPT rollouts into a nested
+  `payload.payload.summary` array. The read side folds every spelling through
+  `extractText` in `src/lib/trace-model.ts` rather than growing a second parser
+  per client.
+- **Tool commands are derived reads**: the command lives on the paired
+  `PreToolUse` `tool_input`, while result events usually carry none. The Agent
+  view reads it through `getToolCallCommand` without mutating `TraceEvent` or
+  inventing a value from the tool name.
+- **Host channel boundaries**: observation stays fail-open; decision and
+  interaction hooks are off by default and must be installed explicitly. F3
+  has not verified Claude `/hooks` visibility or the interaction closed loop,
+  so the docs must not claim host acceptance.
+- **Version drift is not wall-clock freshness**: `captureVersions` relies on the
+  event's `captureVersion` and event timestamps; unstamped events from an old
+  process are bucketed separately. `stale` means either two stamped generations
+  or an unstamped event at/after the newest stamped one.

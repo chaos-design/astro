@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>ASTRO · 性能优化一页说明（拓扑 O(n) 消除）</title>
+  <style>
+    :root {
+      --bg: #070a0f;
+      --surface: #0c1118;
+      --surface-2: #111821;
+      --line: #243140;
+      --line-soft: #17212d;
+      --text: #e9f0f8;
+      --muted: #8695a8;
+      --cyan: #27d7e7;
+      --green: #51e3a5;
+      --violet: #a78bfa;
+      --amber: #f6b94a;
+      --rose: #ff6b8a;
+      --blue: #62a7ff;
+      font-family: "Avenir Next", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); }
+    body {
+      min-height: 100vh;
+      padding: 32px 20px 56px;
+      letter-spacing: 0;
+    }
+    .page {
+      max-width: 860px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    header {
+      padding: 22px 26px;
+      background: linear-gradient(120deg, #0d1320, #0c1118 60%);
+      border-bottom: 1px solid var(--line);
+    }
+    .kicker {
+      font-size: 12px;
+      letter-spacing: 2px;
+      color: var(--cyan);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    h1 {
+      font-size: 24px;
+      margin: 0 0 8px;
+      line-height: 1.3;
+    }
+    .lede {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.7;
+      margin: 0;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .chip {
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 4px 10px;
+    }
+    .chip b { color: var(--text); font-weight: 600; }
+    main { padding: 22px 26px 8px; }
+    section { margin-bottom: 26px; }
+    h2 {
+      font-size: 15px;
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    h2 .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      color: var(--cyan);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    p { font-size: 14px; line-height: 1.75; color: #c7d3e0; margin: 0 0 10px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .card .t {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 8px;
+    }
+    .card .v { font-size: 20px; font-weight: 700; }
+    .card .d { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+    .v.good { color: var(--green); }
+    .v.bad { color: var(--rose); }
+    .v.mid { color: var(--amber); }
+    .v.accent { color: var(--cyan); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin: 4px 0 8px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line-soft);
+      vertical-align: top;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    td.num { font-variant-numeric: tabular-nums; }
+    .delta-up { color: var(--rose); font-weight: 700; }
+    .delta-down { color: var(--green); font-weight: 700; }
+    code {
+      background: #0a1018;
+      border: 1px solid var(--line-soft);
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 12.5px;
+      color: var(--cyan);
+      font-family: "SFMono-Regular", "JetBrains Mono", Consolas, monospace;
+    }
+    pre {
+      background: #0a1018;
+      border: 1px solid var(--line-soft);
+      border-radius: 8px;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-size: 12.5px;
+      line-height: 1.6;
+      margin: 10px 0;
+    }
+    pre code { background: none; border: none; padding: 0; color: #c7d3e0; }
+    ul { margin: 6px 0; padding-left: 18px; }
+    li { font-size: 14px; line-height: 1.7; color: #c7d3e0; margin-bottom: 6px; }
+    li::marker { color: var(--cyan); }
+    .note {
+      border-left: 3px solid var(--amber);
+      background: rgba(246, 185, 74, 0.07);
+      border-radius: 0 8px 8px 0;
+      padding: 10px 14px;
+      font-size: 13px;
+      color: #d8c9a6;
+      line-height: 1.65;
+      margin: 12px 0;
+    }
+    .ok {
+      border-left: 3px solid var(--green);
+      background: rgba(81, 227, 165, 0.07);
+      border-radius: 0 8px 8px 0;
+      padding: 10px 14px;
+      font-size: 13px;
+      color: #b7e7d0;
+      line-height: 1.65;
+      margin: 12px 0;
+    }
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 14px 26px;
+      color: var(--muted);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    footer code { color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div class="kicker">ASTRO · Performance Note</div>
+      <h1>消除拓扑派生中的 O(n) 重映射<br>长会话 / 多 turn / 大消息场景每批成本收敛</h1>
+      <p class="lede">
+        针对「长时间加载、turn 多、执行时间长、内容较多的消息」定位并消除了
+        <b>唯一随事件数无界增长</b> 的每批派生成本。画布拓扑（<code>buildHarnessFlow</code>）
+        在节点构建时对每个原子（atom）的完整 <code>matching</code> 列表做
+        <code>eventIds</code> 重映射，是 O(n)/批 —— 修复后随规模增长从 137ms/批 降到 16ms/批。
+      </p>
+      <div class="meta">
+        <span class="chip">commit <b>30a299c</b></span>
+        <span class="chip">文件 <b>src/lib/execution-topology.ts</b></span>
+        <span class="chip">类型 <b>行为等价（content-identical）</b></span>
+        <span class="chip">验证 <b>160 项测试全绿</b></span>
+      </div>
+    </header>
+
+    <main>
+      <section>
+        <h2><span class="num">1</span> 问题现象</h2>
+        <p>
+          会话越长、turn 越多、单条消息内容越大，实时控制台每来一批流式事件（约几百 ms 一次）
+          派生管线越慢，最终表现为帧率掉到个位数、UI 卡顿。需要找出
+          <b>不随「执行时长」收敛</b> 的成本项。
+        </p>
+        <p>
+          用 <code>scripts/perf-fixture.mjs</code> + <code>perf-derive-bench.mjs</code>
+          构造 32k 事件、单活跃会话 20k 事件的基准，并放大到 300k / 450k 事件量级做稳态测量：
+        </p>
+        <div class="grid">
+          <div class="card">
+            <div class="t">唯一无界增长项</div>
+            <div class="v bad">buildHarnessFlow</div>
+            <div class="d">拓扑节点构建每批 O(n)，随事件数线性上升，其余派生已增量折叠。</div>
+          </div>
+          <div class="card">
+            <div class="t">其余派生（同数组稳态）</div>
+            <div class="v good">0.01 ms/批</div>
+            <div class="d">flow / atomic / agent-view / prompt-runs 命中前缀增量折叠，成本可忽略。</div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2><span class="num">2</span> 根因</h2>
+        <p>
+          <code>buildExecutionTopology</code> 的 fold 缓存（增量折叠）已经命中，
+          但节点构建 <code>buildAtomNodes</code> 在每批对<b>每个</b>原子的完整
+          <code>state.matching</code> 列表重新执行一次 <code>map</code>：
+        </p>
+<pre><code>eventIds: matchingEvents.map((candidate) => candidate.id)</code></pre>
+        <p>
+          <code>matching</code> 是只增不减的匹配事件列表，随会话变长而变大；
+          每个原子每批都要把它整体 <code>.map</code> 一遍 —— 这正是 O(n)/批 的来源。
+          该 <code>eventIds</code> 仅被拓扑折叠测试读取，<b>没有任何 UI 消费</b>，
+          因此改为增量维护是行为等价的。
+        </p>
+      </section>
+
+      <section>
+        <h2><span class="num">3</span> 修复</h2>
+        <p>给 <code>TopologyAtomState</code> 增加一个与 <code>matching</code> 并行的
+          <code>matchingIds</code> 数组：折叠时 push 事件的同时 push 其 id，
+          节点构建直接读 <code>state.matchingIds</code>，不再重映射。</p>
+<pre><code>type TopologyAtomState = {
+  ...
+  matching: TraceEvent[];
+  matchingIds: string[];   // 与 matching 同步增长，节点构建直接读
+  ...
+};
+// foldAtomEvents：命中时同步 push
+state.matching.push(event);
+state.matchingIds.push(event.id);
+// buildAtomNodes：读取预折叠数组
+eventIds: state.matchingIds,</code></pre>
+        <div class="note">
+          内容完全等价（<code>matchingIds</code> 恒等于
+          <code>matching.map(e=&gt;e.id)</code>），只是把 O(n) 的重映射从
+          「每批」挪到了「折叠时 push 一次」。不改任何运行状态、异常分类或窗口语义。
+        </div>
+      </section>
+
+      <section>
+        <h2><span class="num">4</span> 结果</h2>
+        <p>同数组稳态（fold 缓存命中）下各规模 <code>buildHarnessFlow</code> 成本：</p>
+        <table>
+          <thead>
+            <tr><th>事件规模</th><th>修复前</th><th>修复后</th><th>收益</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>~20k</td><td class="num">~5 ms/批</td><td class="num"><b>1.4 ms/批</b></td><td class="delta-down">↓ ~70%</td></tr>
+            <tr><td>~140k</td><td class="num">—</td><td class="num"><b>9.3 ms/批</b></td><td class="delta-down">线性可控</td></tr>
+            <tr><td>~300k</td><td class="num"><span class="delta-up">137 ms/批</span></td><td class="num"><b>16 ms/批</b></td><td class="delta-down">↓ 88%</td></tr>
+          </tbody>
+        </table>
+        <p>
+          派生 bench（<code>perf-derive-bench</code>）中 <code>topology</code> 项
+          由 <b>~20 ms/批 → 0.7 ms/批</b>。长会话 / 多 turn / 大消息场景下，
+          每批派生不再随事件数无界增长，帧率与交互延迟恢复到可接受范围。
+        </p>
+      </section>
+
+      <section>
+        <h2><span class="num">5</span> 验证与取舍</h2>
+        <ul>
+          <li>
+            <code>topology-fold / trace-model / flow-layout-cache / atomic-topology /
+            trajectory / agent-view</code> 等 160 项测试全部通过，节点 shape（含
+            <code>eventIds</code>）与全量重建结果一致。
+          </li>
+          <li>
+            <code>tsc --noEmit</code>、<code>vite build</code>、
+            <code>verify-console-build</code> 通过。
+          </li>
+          <li>
+            <b>曾尝试</b>给 <code>buildSessionPromptRuns</code> 的开放 run 做跨批
+            carry（fold / toolCount / model 增量）。该项涉及 run-state 折叠语义
+            （status / reason 的边界判定），存在偏差风险，违反「规则不改运行状态」
+            硬约束，<b>已回退</b>、未纳入。其稳态成本（90k 开放窗口 ~4ms/批）
+            不在本次优化范围。
+          </li>
+        </ul>
+        <div class="ok">
+          结论：拓扑 O(n) 重映射是本次性能痛点里<b>唯一真正无界</b>的每批成本项，
+          已用内容等价的增量数组消除；其余派生已有前缀增量折叠，无需改动。
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>ASTRO · local-first observability</span>
+      <span>commit <code>30a299c</code> · <code>src/lib/execution-topology.ts</code></span>
+    </footer>
+  </div>
+</body>
+</html>

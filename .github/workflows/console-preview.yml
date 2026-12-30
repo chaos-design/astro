@@ -10,9 +10,10 @@
 #
 # Triggers:
 #   - push to `main`             -> build + verify + upload + deploy to Pages
-#   - push to the rolling-preview feature branch -> build + verify + upload
-#     + deploy to Pages (live preview of the in-flight branch without merging;
-#     remove it from the list once the branch is merged/deleted)
+#   - push to a `feat/**`, `feature/**`, `fix/**` or `hotfix/**` branch ->
+#     build + verify + upload +
+#     deploy to Pages (live preview of every in-flight branch without merging;
+#     the Pages site is a single rolling target, so the newest push wins)
 #   - pull request to `main`     -> build + verify + upload (no deploy)
 #   - workflow_dispatch (any branch) -> build + verify + upload + deploy to
 #     Pages from that branch's tip (manual override, e.g. to re-publish a
@@ -28,15 +29,30 @@ name: Build console preview
 
 on:
   push:
-    # `main` is the formal release. The feature branch is the rolling-preview
-    # test target for the in-flight work; delete it when that branch merges.
-    branches: [main, feat/demo-dataset-from-local-service]
+    # `main` is the formal release. The branch filters are globs, so a new
+    # `feat/*`, `feature/*`, `fix/*` or `hotfix/*` branch publishes without
+    # editing this file.
+    branches: [main, "feat/**", "feature/**", "fix/**", "hotfix/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
+# CI race: a newly triggered run cancels every in-flight run of this workflow
+# across *all* branches — not just same-ref ones — so a slower, older build can
+# no longer overtake a fresher result.
+#
+# The group is ref-agnostic on purpose: with `cancel-in-progress: true` the
+# superseded run is terminated the moment a newer one enqueues. A per-ref group
+# (`${{ github.ref }}`) would only cancel runs on the *same* ref, leaving
+# cross-branch builds racing into the one shared Pages site.
+#
+# PR builds sit in their own `pr` lane so they never cancel the
+# deploy-triggering push/dispatch runs: a feature branch that has an open PR
+# would otherwise lose its Pages preview, because the PR run (which never
+# deploys) enqueues just after the push run and cancels it. Push and manual
+# dispatches share the `run` lane, where the newest trigger wins.
 concurrency:
-  group: console-preview-${{ github.ref }}
+  group: console-preview-ci-${{ github.event_name == 'pull_request' && 'pr' || 'run' }}
   cancel-in-progress: true
 
 permissions:
@@ -64,6 +80,10 @@ jobs:
 
       - name: Build console
         run: pnpm build
+        # The build stamps v0.x.y-<YYYY-MM-DD_HH:mm:ss> into the package
+        # manifests (prebuild hook); with no ASTRO_VERSION override the
+        # suffix is the CI build time — i.e. the moment this deployment is
+        # produced, with the v0.x.y release base unchanged.
 
       - name: Verify build output
         run: |
@@ -84,16 +104,35 @@ jobs:
   deploy-pages:
     name: Deploy console preview to GitHub Pages
     needs: build
-    # Publishing happens on push to the production branch (`main`) and on push
-    # to the rolling-preview feature branch, plus a manual dispatch from any
-    # branch. The Pages site is a single rolling target: the most recent
-    # qualifying build wins, so a feature branch gets a live preview URL
-    # without merging to main.
+    # Publishing happens on push to the production branch (`main`), on push to
+    # any `feat/**`, `feature/**`, `fix/**` or `hotfix/**` branch, plus a manual
+    # dispatch from any branch.
+    # The Pages site is a single rolling target: the most recent qualifying
+    # build wins, so a feature or fix branch gets a live preview URL without
+    # merging to main. Prefix matching (`startsWith`) mirrors the `branches`
+    # globs above so a new branch needs no workflow edit.
+    #
+    # Concurrency has two layers. The workflow-level group (above) is
+    # ref-agnostic, so a newly triggered run cancels *every* in-flight run of
+    # this workflow across all branches — the CI race: the newest trigger
+    # wins and no slower, older build can outlive it. PR builds sit in their
+    # own lane (the group ends in `-pr`), so they verify without racing the
+    # deploy-triggering push/dispatch runs that share the `-run` lane. The
+    # job-level group below is a second, deploy-only belt: even if two deploys
+    # ever reach the queue, they serialize against one another and a
+    # superseded one is cancelled, so a stale build must not overwrite a newer
+    # Pages page.
+    concurrency:
+      group: console-preview-pages
+      cancel-in-progress: true
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
         (github.ref == 'refs/heads/main' ||
-         github.ref == 'refs/heads/feat/demo-dataset-from-local-service'))
+         startsWith(github.ref, 'refs/heads/feat/') ||
+         startsWith(github.ref, 'refs/heads/feature/') ||
+         startsWith(github.ref, 'refs/heads/fix/') ||
+         startsWith(github.ref, 'refs/heads/hotfix/')))
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -111,10 +150,78 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      # A deploy that fails after uploading (a transient artifact-metadata
+      # hiccup) leaves its `github-pages` artifact behind, and re-running the
+      # job uploads a second one — deploy-pages refuses ambiguity ("Multiple
+      # artifacts named github-pages") and every later rerun keeps failing on
+      # it. Clear the run's stale Pages artifacts first so a rerun is
+      # self-healing: exactly one upload survives for deploy-pages to find.
+      - name: Remove stale Pages artifacts from earlier attempts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "github-pages") | .id')"
+          for id in $ids; do
+            echo "Deleting stale github-pages artifact $id"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
+      # The upload returns once the artifact is finalized, but the
+      # ListArtifacts metadata that deploy-pages reads is eventually
+      # consistent, and the GitHub API itself is occasionally transiently
+      # unreachable. Two observed failure modes for the same symptom
+      # ("No artifacts named github-pages were found" / "Fetching artifact
+      # metadata failed"):
+      #   - a fresh upload whose listing is not yet visible when
+      #     deploy-pages queries (on 2026-11-23 the upload succeeded and,
+      #     ~400 ms later, deploy-pages saw only `console-dist`), and
+      #   - a transient GitHub Pages / Actions API outage (2026-11-24:
+      #     "Is githubstatus.com reporting issues … re-run the deployment").
+      # The cleanup above makes any `github-pages` artifact in this run the
+      # one just uploaded, so the only thing left to wait for is the listing
+      # settling. Poll the *same* endpoint deploy-pages reads, with backoff,
+      # and require **two consecutive clean, non-empty reads** before
+      # returning: one success can be the tail of a transient error window,
+      # and a `gh api` failure is swallowed (`|| true`) so it reads as "not
+      # visible yet" and retries instead of aborting. A genuinely missing
+      # upload still fails loudly after the budget instead of hanging.
+      - name: Wait for Pages artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          seen_successive=0
+          # 24 attempts, 5s then 10s then capped at 20s backoff: ~6 minutes.
+          for attempt in $(seq 1 24); do
+            ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq '.artifacts[] | select(.name == "github-pages") | .id' 2>/dev/null || true)"
+            if [ -n "$ids" ]; then
+              seen_successive=$((seen_successive + 1))
+              echo "Pages artifact metadata visible (id $ids, ${seen_successive}/2 consecutive)"
+              if [ "$seen_successive" -ge 2 ]; then
+                echo "Stable read confirmed; proceeding to deploy"
+                exit 0
+              fi
+            else
+              # A transient API error reads as "not visible": reset the
+              # consecutive counter so we never leave on a single flaky hit.
+              seen_successive=0
+              echo "Pages artifact metadata not visible ($attempt/24), retrying"
+            fi
+            case "$attempt" in
+              1 | 2 | 3 | 4 | 5) sleep 5 ;;
+              6 | 7 | 8 | 9 | 10) sleep 10 ;;
+              *) sleep 20 ;;
+            esac
+          done
+          echo "Pages artifact never reached a stable read in the run metadata" >&2
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deployment

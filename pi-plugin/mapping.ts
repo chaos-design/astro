@@ -25,6 +25,62 @@ function joinBlocks(content: unknown, blockType: string, field: string): string 
     .join("\n");
 }
 
+/** The assistant text carried by a live `message_update`, plus its identity. */
+export type PiLiveText = {
+  messageId: string;
+  /** Authoritative accumulated text, when Pi carries the full message. */
+  text: string | null;
+  /** Incremental fragment, used only when no accumulated text is available. */
+  delta: string;
+};
+
+/**
+ * Read the text a `message_update` / `message_start` / `message_end` carries.
+ *
+ * Pi's update event reports either the full accumulated assistant message or
+ * an incremental delta, depending on the event subtype and build. Reading the
+ * accumulated text first is what keeps every throttled snapshot a prefix of
+ * the final `message_end` text: a re-fired, reordered or missed delta can then
+ * never drift the two apart. The message id scopes the accumulator so two
+ * messages of a resumed session cannot share one text buffer.
+ */
+export function readPiLiveText(event: AnyEvent, syntheticId = ""): PiLiveText {
+  const message = event?.message;
+  // Pi's AssistantMessage has no id (only an optional provider `responseId`
+  // that is absent while streaming), so the recorder supplies a synthesized
+  // reply id from `message_start`. Host fields stay as a compatibility read.
+  const messageId = syntheticId || String(
+    message?.id ??
+      message?.responseId ??
+      event?.assistantMessageEvent?.messageId ??
+      event?.messageId ??
+      event?.id ??
+      "",
+  );
+  if (message?.role === "assistant") {
+    const accumulated = joinBlocks(message.content, "text", "text");
+    if (accumulated) {
+      return { messageId, text: accumulated, delta: "" };
+    }
+  }
+  const live = event?.assistantMessageEvent;
+  const liveType = typeof live?.type === "string" ? live.type : "";
+  // Pi fires message_update for thinking and tool-call deltas too. Their
+  // `delta` is reasoning text or tool argument JSON, not assistant prose —
+  // folding either into a streamed reply breaks the "each snapshot is a
+  // prefix of the final text" rule and can leave a tool-only turn with an
+  // answer that never closes. Untyped producers still use the delta.
+  const candidate =
+    (live && (!liveType || liveType === "text_delta") ? live.delta : undefined) ??
+    event?.messageEvent?.delta ??
+    event?.delta;
+  return {
+    messageId,
+    text: null,
+    delta: typeof candidate === "string" ? candidate : "",
+  };
+}
+
 /** Image blocks carry base64 payloads that would bloat trace events. */
 function textOnlyContent(content: unknown): unknown {
   if (!Array.isArray(content)) {
@@ -50,6 +106,12 @@ export type PiMappingContext = {
    * non-agent inputs from creating prompt runs that never execute.
    */
   pendingPrompt?: string;
+  /**
+   * Reply id synthesized at `message_start` and reused for the throttled
+   * snapshots and the final AgentMessage, so the console can fold them into
+   * one reply even though Pi carries no per-message id of its own.
+   */
+  messageId?: string;
 };
 
 /**
@@ -97,9 +159,11 @@ export function mapPiEvent(
       }
       const text = joinBlocks(message.content, "text", "text");
       if (text) {
+        const messageId = readPiLiveText(event, context.messageId).messageId;
         payloads.push({
           eventName: "AgentMessage",
           message: text,
+          ...(messageId ? { messageId } : {}),
           model: message.model,
           provider: message.provider,
           usage: message.usage,

@@ -23,13 +23,26 @@ import {
 } from "./migrate-data.mjs";
 import recorder from "../plugin/trace-recorder.cjs";
 import runtimeConfig from "../plugin/runtime-config.cjs";
+import {
+  deepseekPluginPackage,
+  hasDeepseekPlugin,
+} from "../plugin/client-status.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const packageDir = resolve(scriptDir, "..");
 const require = createRequire(import.meta.url);
 const recorderFile = join(packageDir, "plugin", "trace-recorder.cjs");
+// The recorder requires this module for transcript recovery; the installed
+// runtime is a file-by-file copy (not the whole plugin directory), so a new
+// runtime module must be added here or the copy loads without it.
+const transcriptEnrichFile = join(
+  packageDir,
+  "plugin",
+  "transcript-enrich.cjs",
+);
 const runtimeConfigFile = join(packageDir, "plugin", "runtime-config.cjs");
 const storagePathsFile = join(packageDir, "plugin", "storage-paths.cjs");
+const interactionContractFile = join(packageDir, "plugin", "interaction-contract.mjs");
 const deepseekPluginSource = join(packageDir, "deepseek-plugin");
 const packageMetadata = JSON.parse(
   readFileSync(join(packageDir, "package.json"), "utf8"),
@@ -106,7 +119,7 @@ const eventDefinitions = {
     ["ElicitationResult"],
     ["SessionEnd"],
   ],
-  codex: [
+  chatgpt: [
     ["SessionStart"],
     ["SessionEnd"],
     ["UserPromptSubmit"],
@@ -163,7 +176,7 @@ export function getHookCommand(source, installedRecorderFile, astroHome, eventNa
     shellPath(installedRecorderFile),
     `--source=${source}`,
   ];
-  if (source === "codex") {
+  if (source === "chatgpt") {
     parts.push("--quiet");
   }
   // WorkBuddy runs command hooks without piping its event payload into
@@ -327,8 +340,13 @@ export function installPluginRuntime(astroHome) {
     templateDir: packageDir,
   });
   copyFileSync(recorderFile, runtime.recorderFile);
+  copyFileSync(
+    transcriptEnrichFile,
+    join(runtimePluginDir, "transcript-enrich.cjs"),
+  );
   copyFileSync(runtimeConfigFile, join(runtimePluginDir, "runtime-config.cjs"));
   copyFileSync(storagePathsFile, join(runtimePluginDir, "storage-paths.cjs"));
+  copyFileSync(interactionContractFile, join(runtimePluginDir, "interaction-contract.mjs"));
   copyRuntimeDependencies(runtimePluginDir);
   for (const directory of ["dist", "server"]) {
     const source = join(packageDir, directory);
@@ -396,8 +414,13 @@ export function updateInstalledPlugins({
     templateDir: packageDir,
   });
   copyFileSync(recorderFile, runtime.recorderFile);
+  copyFileSync(
+    transcriptEnrichFile,
+    join(runtimePluginDir, "transcript-enrich.cjs"),
+  );
   copyFileSync(runtimeConfigFile, join(runtimePluginDir, "runtime-config.cjs"));
   copyFileSync(storagePathsFile, join(runtimePluginDir, "storage-paths.cjs"));
+  copyFileSync(interactionContractFile, join(runtimePluginDir, "interaction-contract.mjs"));
   copyRuntimeDependencies(runtimePluginDir);
   for (const directory of ["dist", "server"]) {
     const source = join(packageDir, directory);
@@ -447,6 +470,42 @@ export function resolveHomePath(value, fallback) {
   return resolve(selected);
 }
 
+/**
+ * dsh composes its plugin tree only from the bundles declared in the active
+ * profile. A zero exit code from `dsh plugin add` is not proof of registration:
+ * pnpm can succeed while dsh's reconcile step skips the layer (a missing
+ * `dsh.bundle`, a failed platform check, or an unparsable patch), and a
+ * launcher from another install can write to a different DSH_HOME. Reporting
+ * success in those cases used to look exactly like "plugin installed, but no
+ * execution is captured", so verify the profile manifest before returning.
+ */
+function verifyDeepseekProfileRegistration({
+  dshHome,
+  profile,
+  profileFile,
+  pluginDirectory,
+  launcher,
+  usedFallback,
+}) {
+  if (hasDeepseekPlugin(dshHome, profile).installed) {
+    return;
+  }
+  const lines = [
+    `DeepSeek Harness profile registration did not take effect: ${profileFile} does not list "${deepseekPluginPackage}" in both "dependencies" and "dsh.profile.bundles".`,
+    `The bundle was copied to ${pluginDirectory}, but dsh loads only the bundles declared by the active profile, so no session events would be recorded.`,
+    `Launcher used: ${launcher}.`,
+  ];
+  if (usedFallback) {
+    lines.push(
+      '"dsh" was not on PATH, so the installer fell back to the npm-published launcher. A harness started from a local source checkout is a different build and may use a different DSH_HOME. Point DSH_COMMAND or --deepseek-command at a wrapper that runs that checkout, for example: `exec node --import tsx/esm /path/to/deepseek-harness/apps/cli/src/bin.ts "$@"`.',
+    );
+  }
+  lines.push(
+    `Check that --deepseek-profile matches the running profile, then run \`dsh --profile ${profile} --dump-config\` and confirm an \`# == ${deepseekPluginPackage}\` layer with an \`astro-trace\` entry is present. Restart the profile after a successful registration.`,
+  );
+  throw new Error(lines.join("\n"));
+}
+
 export function installDeepseekPlugin({
   runtime,
   profile = "web",
@@ -478,8 +537,10 @@ export function installDeepseekPlugin({
     stdio: "inherit",
   };
   let invokedCommand = command;
+  let usedFallback = false;
   let result = run(invokedCommand, pluginArguments, runOptions);
   if (result.error?.code === "ENOENT" && command === "dsh") {
+    usedFallback = true;
     invokedCommand = "npx";
     result = run(
       invokedCommand,
@@ -500,13 +561,27 @@ export function installDeepseekPlugin({
       `DeepSeek Harness plugin installation failed with exit code ${result.status}.`,
     );
   }
-  return join(resolvedDshHome, "profiles", profile, "package.json");
+  const profileFile = join(
+    resolvedDshHome,
+    "profiles",
+    profile,
+    "package.json",
+  );
+  verifyDeepseekProfileRegistration({
+    dshHome: resolvedDshHome,
+    profile,
+    profileFile,
+    pluginDirectory,
+    launcher: usedFallback ? "npx --yes @deepseek-ai/dsh" : invokedCommand,
+    usedFallback,
+  });
+  return profileFile;
 }
 
 export function installClients({
   targetDir = process.cwd(),
-  clients = ["trae", "claude", "codex"],
-  codexHome,
+  clients = ["trae", "claude", "chatgpt"],
+  chatgptHome,
   claudeHome,
   workbuddyHome,
   dshHome,
@@ -543,8 +618,8 @@ export function installClients({
     },
   });
   const effectiveEnvironment = loadedConfig.environment;
-  const resolvedCodexHome =
-    codexHome || effectiveEnvironment.CODEX_HOME || join(homedir(), ".codex");
+  const resolvedChatGPTHome =
+    chatgptHome || effectiveEnvironment.CHATGPT_HOME || join(homedir(), ".chatgpt");
   const resolvedClaudeHome =
     claudeHome ||
     effectiveEnvironment.CLAUDE_HOME ||
@@ -617,15 +692,15 @@ export function installClients({
       ),
     );
   }
-  if (clients.includes("codex")) {
+  if (clients.includes("chatgpt")) {
     installed.push(
       installHookConfig(
         join(
-          resolveHomePath(resolvedCodexHome, join(homedir(), ".codex")),
+          resolveHomePath(resolvedChatGPTHome, join(homedir(), ".chatgpt")),
           "hooks.json",
         ),
-        "codex",
-        getHookCommand("codex", sharedRuntime.recorderFile, resolvedAstroHome),
+        "chatgpt",
+        getHookCommand("chatgpt", sharedRuntime.recorderFile, resolvedAstroHome),
       ),
     );
   }
@@ -655,8 +730,8 @@ export function openInstalledDashboard({
 }) {
   const source = clients.includes("trae")
     ? "trae"
-    : clients.includes("codex")
-      ? "codex"
+    : clients.includes("chatgpt")
+      ? "chatgpt"
       : clients[0] || "generic";
   const sharedRuntimeHome = resolveAstroHome({
     ...environment,
@@ -708,11 +783,11 @@ function getOption(name) {
 const invokedFile = process.argv[1] ? realpathSync(process.argv[1]) : "";
 if (invokedFile === realpathSync(fileURLToPath(import.meta.url))) {
   const targetDir = getOption("target") || process.cwd();
-  const clients = (getOption("clients") || "trae,claude,codex")
+  const clients = (getOption("clients") || "trae,claude,chatgpt")
     .split(",")
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
-  const codexHome = getOption("codex-home") || undefined;
+  const chatgptHome = getOption("chatgpt-home") || undefined;
   const claudeHome = getOption("claude-home") || undefined;
   const workbuddyHome = getOption("workbuddy-home") || undefined;
   const dshHome = getOption("dsh-home") || undefined;
@@ -743,7 +818,7 @@ if (invokedFile === realpathSync(fileURLToPath(import.meta.url))) {
   const installed = installClients({
     targetDir,
     clients,
-    codexHome,
+    chatgptHome,
     claudeHome,
     workbuddyHome,
     dshHome,

@@ -3339,7 +3339,7 @@
             <div class="signal-board">
               <article class="signal"><small>normalized events</small><strong class="accent-green">17</strong><p>覆盖会话、消息、工具、权限、子智能体与停止信号。</p></article>
               <article class="signal"><small>semantic topology</small><strong class="accent-violet">27 / 28</strong><p>27 个基础原子与 28 条稳定定义连线。</p></article>
-              <article class="signal"><small>source families</small><strong class="accent-amber">6</strong><p>Trae、Claude Code、Codex、DeepSeek、Browser 与自定义客户端。</p></article>
+              <article class="signal"><small>source families</small><strong class="accent-amber">6</strong><p>Trae、Claude Code、ChatGPT、DeepSeek、Browser 与自定义客户端。</p></article>
               <article class="signal"><small>regression suite</small><strong class="accent-cyan">182</strong><p>协议、配置、存储、SSE、回放、布局和安装链路自动验证。</p></article>
             </div>
           </div>
@@ -3360,7 +3360,7 @@
               <span class="layer-id">01 / CAPTURE</span>
               <h3>多源采集</h3>
               <p>原生 Hook、Harness 插件、历史 Rollout、Browser SDK 与 HTTP 统一进入 Schema v2。</p>
-              <div class="arch-items"><span>trace-recorder.cjs</span><span>deepseek-plugin/index.js</span><span>codex-adapter.cjs</span><span>browser-client.js</span></div>
+              <div class="arch-items"><span>trace-recorder.cjs</span><span>deepseek-plugin/index.js</span><span>chatgpt-adapter.cjs</span><span>browser-client.js</span></div>
             </article>
             <span class="arch-arrow"><svg fill="none" stroke="currentColor" stroke-width="1.7"><use href="#icon-arrow"></use></svg></span>
             <article class="arch-layer" style="--layer-color: var(--amber)">
@@ -3718,10 +3718,10 @@
         <header class="question-bank__header">
           <div class="question-bank__title">
             <strong id="question-bank-title">ASTRO 面试题库</strong>
-            <small id="question-bank-subtitle">40 questions · evidence-backed answers · progressive follow-ups</small>
+            <small id="question-bank-subtitle">41 questions · evidence-backed answers · progressive follow-ups</small>
           </div>
           <div class="question-bank__stats" aria-live="polite">
-            <span class="question-bank__stat"><b id="question-visible-count">40</b><span>当前题目</span></span>
+            <span class="question-bank__stat"><b id="question-visible-count">41</b><span>当前题目</span></span>
             <span class="question-bank__stat"><b id="question-mastered-count">0</b><span>已掌握</span></span>
           </div>
           <div class="question-bank__tabs" role="tablist" aria-label="题库模式">
@@ -3845,7 +3845,7 @@
           lead: "ASTRO 是一个面向编码智能体的本地优先运行时可观测系统，它把分散在多种 Hook、日志和工具结果中的异构事件，统一为可追溯、可搜索、可确定性回放的执行证据。",
           answer: [
             ["问题背景", "不同编码智能体暴露的事件名称、载荷和会话标识并不一致。只看终端日志，很难回答某次失败前发生了什么、工具结果是否返回、后续 Prompt 是否仍属于同一会话。"],
-            ["核心方案", "采集层先把 Trae、Claude Code、Codex、DeepSeek Harness、Browser SDK 和自定义 HTTP 事件归一化为 Schema v2，再追加写入本地 JSONL。服务层持续跟随文件并通过 SSE 推送，前端从同一事实流构建会话、Prompt 子运行、轨迹和执行拓扑。"],
+            ["核心方案", "采集层先把 Trae、Claude Code、ChatGPT、DeepSeek Harness、Browser SDK 和自定义 HTTP 事件归一化为 Schema v2，再追加写入本地 JSONL。服务层持续跟随文件并通过 SSE 推送，前端从同一事实流构建会话、Prompt 子运行、轨迹和执行拓扑。"],
             ["可验证结果", "用户可以在一个界面中检查原始事件、语义原子、工具输入输出和运行顺序，也可以用事件前缀重建任意历史位置。连续问答、重连补偿、工具配对和稳定布局都有自动化回归覆盖。"],
             ["系统边界", "ASTRO 不调用模型、不调度工具，也不修改 Agent 决策。原始 Trace 是事实源，拓扑与轨迹只是可重建投影；默认数据只落在本机。"],
           ],
@@ -4105,14 +4105,14 @@
           guidance: "强调适配器把差异收敛在边界，不要只回答“统一 JSON”。说明原始字段保留和未知事件兼容。",
           lead: "平台差异集中在采集适配层，适配器输出统一的 Schema v2，后续服务和领域模型只依赖规范字段。",
           answer: [
-            ["来源识别", "source 被规范化为 trae、claude、codex、deepseek、browser 或文件系统安全的自定义名称。"],
-            ["事件映射", "Hook 直接提供事件名时执行标准化；Codex 根据外层 type、内层 payload.type 和 item 类型推断 Prompt、工具、消息与终止语义。"],
+            ["来源识别", "source 被规范化为 trae、claude、chatgpt、deepseek、browser 或文件系统安全的自定义名称。"],
+            ["事件映射", "Hook 直接提供事件名时执行标准化；ChatGPT 根据外层 type、内层 payload.type 和 item 类型推断 Prompt、工具、消息与终止语义。"],
             ["字段补全", "适配器从不同层级提取 sessionId、turnId、toolUseId、toolName、cwd、prompt、message、tool_input 和 tool_response。"],
             ["保真与兼容", "nativeEventName 和 payload 保留来源信息，无法识别的事件转为 Notification 或按原名展示，避免因映射表滞后而丢数据；事件日志把 Notification 归入 AskUserQuestion 的 user.question 标签。"],
           ],
           evidence: [
             ["plugin/trace-recorder.cjs · 归一化入口", "../plugin/trace-recorder.cjs"],
-            ["plugin/codex-adapter.cjs · Codex 历史适配", "../plugin/codex-adapter.cjs"],
+            ["plugin/chatgpt-adapter.cjs · ChatGPT 历史适配", "../plugin/chatgpt-adapter.cjs"],
           ],
           pitfalls: [
             "不要在 React 组件中判断每个平台的原生事件格式。",
@@ -4130,7 +4130,7 @@
           difficulty: "进阶",
           type: "幂等导入",
           minutes: 4,
-          question: "Codex 历史导入为什么使用确定性事件 ID？如何设计这个 ID？",
+          question: "ChatGPT 历史导入为什么使用确定性事件 ID？如何设计这个 ID？",
           guidance: "回答重复导入场景、哈希输入组成和稳定性边界，并主动说明移动文件或修改行会改变 ID。",
           lead: "历史文件可能被用户反复导入，确定性 ID 让同一条未变化记录每次得到相同身份，从而在 Repository 层自然去重。",
           answer: [
@@ -4140,8 +4140,8 @@
             ["稳定性边界", "移动文件、改变行顺序或内容会改变哈希，这是当前定义下的新事实。若希望跨路径稳定，应改用来源原生 ID或内容规范化哈希，并处理真正重复记录。"],
           ],
           evidence: [
-            ["plugin/codex-adapter.cjs · createStableEventId", "../plugin/codex-adapter.cjs"],
-            ["tests/codex-adapter.test.cjs · 重复导入测试", "../tests/codex-adapter.test.cjs"],
+            ["plugin/chatgpt-adapter.cjs · createStableEventId", "../plugin/chatgpt-adapter.cjs"],
+            ["tests/chatgpt-adapter.test.cjs · 重复导入测试", "../tests/chatgpt-adapter.test.cjs"],
           ],
           pitfalls: [
             "不要对实时相同文本事件做内容哈希去重，用户可能确实重复提问。",
@@ -4164,7 +4164,7 @@
           lead: "观测是旁路能力，不能成为主业务单点；但静默失败会制造虚假的完整性，所以策略是“主链路放行、诊断链路显式失败”。",
           answer: [
             ["失败优先级", "写 Trace 的价值低于 Agent 正常执行。解析、目录、写入或控制台启动失败都应被捕获，避免 Hook 非零退出阻断会话。"],
-            ["协议兼容", "Trae 与 Claude Code 可以在 stdout 返回 continue:true 和 systemMessage；Codex quiet 模式必须保持 stdout 为空，避免输出不被支持的控制字段。"],
+            ["协议兼容", "Trae 与 Claude Code 可以在 stdout 返回 continue:true 和 systemMessage；ChatGPT quiet 模式必须保持 stdout 为空，避免输出不被支持的控制字段。"],
             ["可见诊断", "失败原因写入 stderr，且错误文本不回显可能包含敏感信息的 Prompt。测试断言失败时状态仍为 0、继续标志正确并存在明确 not recorded 提示。"],
             ["后续恢复", "下一次 Prompt 可以重新检查 PID、目录和服务；文件写入与服务展示解耦，即使页面启动失败，已经成功落盘的事件仍然保留。"],
           ],
@@ -4657,7 +4657,7 @@
           guidance: "用关键不变量组织测试层次，列举代表性端到端场景，不要只报通过数量。",
           lead: "测试围绕“事件不丢、关联不串、状态可重建、结构不跳变、故障不阻断”这些行为契约，而不是追求组件行覆盖率。",
           answer: [
-            ["协议与适配", "验证事件名、字段补全、脱敏、来源目录、Codex 确定性 ID、DeepSeek 映射和旧数据迁移。"],
+            ["协议与适配", "验证事件名、字段补全、脱敏、来源目录、ChatGPT 确定性 ID、DeepSeek 映射和旧数据迁移。"],
             ["存储与实时", "验证 JSONL 追加、ID 去重、坏行隔离、Repository 聚合、连续问答、同一 SSE 连接增量和重连快照补偿。"],
             ["领域与算法", "验证会话隔离、PromptRun 切分、工具配对、原子严格序列、子智能体拓扑、所有可见路径正交和布局缓存稳定。"],
             ["工程门禁", "node:test 套件之外还执行 TypeScript noEmit 和 Vite production build，分别发现行为、类型和打包边界问题。"],
@@ -4993,6 +4993,38 @@
             ["第一项怎样拆成两个迭代？", "先做健康指标和结构化错误，再加 revision/offset 与告警 UI；每一步都要有故障注入测试。"],
             ["怎样证明分页没有破坏回放？", "分页只改变事件获取方式；选定 PromptRun 后必须能补齐完整有序事件，再对比旧全量模式的投影结果哈希。"],
             ["哪些功能应该明确不做？", "在本地诊断定位不变时，不急于做 Agent 编排、远程模型调用、团队社交功能或与事实模型无关的装饰性可视化。"],
+          ],
+        },
+        {
+          id: "frontend-09",
+          category: "前端状态",
+          difficulty: "专家",
+          type: "派生一致性",
+          minutes: 6,
+          question: "ASTRO 把「成对事件的耗时」抽成 buildPairDurations() 这一处，让 LOG 行徽章、轨迹数据层（pairDuration / totalPairDuration）与悬停卡（PAIR / PAIRS）三处同取。为什么必须单一真相源并复用 createFlowEntries 的配对，而不是各视图各算一遍 start→result？未闭合的成对事件应如何处理？跨视图 marker 为什么印的是<b>对方</b>的 LOG 行号而不是 pair 序号？",
+          guidance: "分三层答：单一真相源消除多视图数字不一致；复用 createFlowEntries 让耗时口径与拓扑里的『同一对』天然对齐；未闭合一律 null、marker 印对方行号。",
+          lead: "成对耗时是同一份配对派生的纯函数输出，三处消费、一处定义，未闭合的调用根本没有可显示的时长。",
+          answer: [
+            ["单一真相源", "buildPairDurations(events) 遍历 createFlowEntries(events)——和 buildFlow 是同一份配对结果——对每个 endEvent 非空的条目算 max(0, ts(end)-ts(start))，并把该 span 同时写到起始与结果两个事件 id 上。这样一对里任意一半的 LOG 行都能取到同一耗时；三处（LOG 徽章、轨迹 pairDuration、悬停卡 PAIR/PAIRS）读的就是这一份，界面上绝不会三处不同。"],
+            ["复用而非重算", "『哪条 start 配哪条 result』的配对逻辑本就在 createFlowEntries 里完成；复用它，耗时口径就和拓扑里的同一对天然一致。若各视图各写一份配对，两个视图对『哪两个事件算一对』的判断一旦漂移，同一个工具调用会在 LOG 显示 120ms、在拓扑显示 90ms——自相矛盾。新增消费方必须调这个函数，不得再写第二份 start→result 计算（AGENTS.md 的『成对原子事件耗时只在 trace-model.ts』约定）。"],
+            ["未闭合一律不计", "entry.endEvent 为 null 时直接 continue：孤立的 Reasoning、只有 PreToolUse 没有结果、只有结果没有起始，耗时都是 null，界面不渲染徽章。『没有闭合就没有耗时』是不可谈判的边界。"],
+            ["marker 印对方行号", "buildPairLinks() 生成 label = T<turn>·#<对方 LOG 行号>，两半交叉指向（#027 显示 T7·#029，#029 显示 T7·#027）。用户问『这条和谁成对』的答案本身就是『看第 029 行』，直接印出对方行号比一个抽象 pair 序号更可读，点击则跳 partnerId。"],
+            ["turn 号由外部传入", "buildPairLinks(events, turnByEventId) 把轮次号作为必选参数传入（来自 buildTraceTurnIndex），不在本层重算——既避免二次轮次推断、避免 trace-model 反向 import trajectory-model 造成环，也挡住新调用方把每对都悄悄写成 T1。"],
+          ],
+          evidence: [
+            ["src/lib/trace-model.ts · buildPairDurations / buildPairLinks", "../src/lib/trace-model.ts"],
+            ["src/lib/trajectory-model.ts · pairDuration / totalPairDuration", "../src/lib/trajectory-model.ts"],
+            ["src/app.tsx · LOG 行徽章与 PairLinkMarker", "../src/app.tsx"],
+          ],
+          pitfalls: [
+            "不要为某张视图单独写 start→result，否则同一对事件在不同视图给出不同耗时。",
+            "不要给未闭合调用凑一个 0 或省略号，null（不渲染）才是诚实的表达。",
+            "不要在 trace-model 里重算 turn，保持它由 buildTraceTurnIndex 外部注入。",
+          ],
+          followUps: [
+            ["totalPairDuration 为什么不能直接对 atom.pairDuration 求和？", "一个成对事件会投影成多个原子（起始、结果、推断中间原子），它们携带同一个 start→result span；按原子求和会把同一对重复累加。正确做法按 pairId（起始事件 id）分组、每组计一次。"],
+            ["成对耗时和整轮墙钟时长是什么关系？", "成对耗时是一次工具调用从发出到拿到结果的局部跨度；整轮是 UserPromptSubmit→Stop 的墙钟。所有成对耗时之和 ≤ 墙钟，差值是等待、空闲与未闭合部分，所以 hover 卡同时给 PAIR（单对）、PAIRS（该轮闭合对之和）与 DURATION（墙钟），三者互不替代。"],
+            ["热力色 heat-* 在这里起什么作用？", "徽标颜色是『速度热标』不是状态色：formatDurationMs 按 ms/s/m/h/d 阶梯出数字，heat-* 按 10s/60s/600s 阈值把耗时染成 快→中→慢（慢点对应偏红），让热点一眼可见；颜色回答『慢不慢』，数字回答『多慢』，两者解耦。"],
           ],
         },
       ];

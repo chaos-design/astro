@@ -1,7 +1,7 @@
 # ASTRO 事件协议参考
 
 > 协议版本：Schema v2  
-> 适用范围：Hook 采集器、Codex 历史导入、Browser SDK、HTTP API、JSONL 导入导出与前端投影
+> 适用范围：Hook 采集器、ChatGPT 历史导入、Browser SDK、HTTP API、JSONL 导入导出与前端投影
 
 ## 1. 设计目标
 
@@ -50,9 +50,9 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 | 字段 | 类型 | 必填 | 语义与生成规则 |
 | --- | --- | --- | --- |
 | `schemaVersion` | number | 是 | 当前写入值为 `2`；读取端仍会归一化旧格式。 |
-| `id` | string | 是 | 事件唯一 ID。实时采集默认生成 UUID；Codex 历史导入使用确定性哈希。 |
+| `id` | string | 是 | 事件唯一 ID。实时采集默认生成 UUID；ChatGPT 历史导入使用确定性哈希。 |
 | `capturedAt` | ISO 8601 string | 是 | 来源时间或采集时间，写入时标准化为 ISO 字符串。 |
-| `source` | string | 是 | 规范化来源名，例如 `trae`、`claude`、`codex`、`workbuddy`、`browser`。 |
+| `source` | string | 是 | 规范化来源名，例如 `trae`、`claude`、`chatgpt`、`workbuddy`、`browser`。 |
 | `sourceVersion` | string | null | 是 | 来源客户端版本；无法获知时为 `null`。 |
 | `workspaceId` | string | 是 | 工作区隔离键；缺省时由绝对 `cwd` 的 SHA-256 前 12 位生成。 |
 | `sessionId` | string | 是 | 来源侧会话 ID；无法获知时为 `unknown-session`。 |
@@ -75,7 +75,7 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 | 输入包含 | 标准来源 |
 | --- | --- |
 | `claude` | `claude` |
-| `codex` 或 `openai` | `codex` |
+| `chatgpt` 或 `openai` | `chatgpt` |
 | `deepseek` 或精确的 `dsh` | `deepseek` |
 | `workbuddy` 或 `codebuddy` | `workbuddy` |
 | `trae` | `trae` |
@@ -111,11 +111,51 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 限流类 `StopFailure` 和等待类通知会保留原始语义，使界面可显示等待态。未识别
 事件按原名称保留，前端以 Unknown 语义显示。
 
+交互 Hook 关闭请求时，服务额外写一条 `Notification`：`payload` 含
+`notification_type`（`answer_applied` / `answer_cancelled` / `interaction_timeout` /
+`fallback_prompt`）、`notification_id`、`interaction_request_id` 与 `answered`
+计数，只描述结果与设备，不含答案值；写入前同样经过 §10 递归脱敏。
+
 投影层将 `PermissionRequest`、`PermissionDenied`、`Elicitation`、
 `ElicitationResult` 和 `Notification` 映射为 `user.question` 显示键。通用工具
 生命周期中的 `AskUserQuestion`、`request_user_input` 或 `UserQuestion` 也映射到
-同一原子；开始与完成事件分别打开和关闭一次等待交互。持久化的 `eventName` 与
-`nativeEventName` 保持不变，仍可在详情中检查。
+同一原子；开始与完成事件分别打开和关闭一次等待交互。
+
+**是否阻塞由载荷里有没有可作答参数决定**（唯一判定在
+`src/lib/trace-event-kind.ts` 的 `isBlockingUserQuestionStartEvent`）：
+
+- `PermissionRequest` 或 `notification_type=permission_prompt` 的 `Notification`
+  只有带着非空的 `questions` / `plan` 才是提问开始，才进入 `user.question`、让运行
+  进入 `waiting`、并在 Flow 的检查器作答区键入答案；
+- 没有参数的同类事件是宿主的**系统授权**（ZCode 日志里大量
+  `PermissionRequest(Bash/Edit)`，WorkBuddy 的 `needs your permission to use
+  AskUserQuestion` 通知），显示键为 `permission.request`，不阻塞运行，也不提供
+  作答入口。裸 `PermissionRequest(Bash/Edit)` 投影到 Action Gate；WorkBuddy
+  那条点名提问工具的通知仍落在 User Question 原子上（delta 阶段），这样真正的
+  `questions` 随后续 `PreToolUse` 落盘时，画布已经在提问原子上，能直接到达带选项
+  的那条提问。通知正文出现工具名只是识别形状，不构成可作答参数。
+- `idle_prompt`、`auth_success` 等普通 `Notification` 仍只是运行信号，显示键不变。
+
+持久化的 `eventName` 与 `nativeEventName` 保持不变，仍可在详情中检查。
+
+计划批准是 `user.question` 的另一种载荷形状：ZCode 与 Claude Code 以
+`PermissionRequest` + `toolName: ExitPlanMode` 上报，问题正文是
+`tool_input.plan` 里的 Markdown 计划全文，既没有 `questions` 数组也没有
+`message`。采集端原样保留该字段，`src/lib/user-question-content.ts` 是唯一
+解析它的地方，Input 预览把计划渲染为 `Plan` 段落，不改写持久化事件。对应的
+`Pre/PostToolUse` 工具行由 `hasPlanContent()` 按内容回退预览，但仍归类为
+`tool.call` / `tool.result`，不计入用户提问原子。
+
+启用可选的自动同意决策 Hook 后，宿主会把答复注入工具输入：`tool_input.answers`
+是「问题原文 → 选项 label」的映射（多选按逗号连接），`PostToolUse` 的
+`tool_response.answers` 也可能带回同一结果。**该字段由宿主 Hook 注入，不是 Agent
+产生的事实**；`TraceEvent` 仍按原样持久化，`src/lib/user-question-content.ts` 只把
+它解析为预览内容，不回写、不改变事件状态或分类。自动同意不引入新的规范事件名，
+`PermissionRequest` / `PostToolUse` 的配对关系与等待态口径保持不变。
+
+交互 Hook（选项点击、文本输入、取消、超时、通知 Agent）的完整流程、消息格式与
+字段约束见 `docs/interaction-hooks-zh.md`；它与自动同意共用同一份 `answers` 载荷
+口径：`tool_input.answers` 仍由宿主 Hook 注入，不是在控制台里新增的事实字段。
 
 ### 4.1 错误与异常事件
 
@@ -127,7 +167,7 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 | 工具 | `PostToolUseFailure` | 工具调用失败返回，`toolUseId` 与 `PreToolUse` 配对 | `failed` | `failed` | 否 |
 | 工具 | `PostToolUse` | 成功通道返回，但 `tool_response.error` 非空或 `exitCode > 0` | 客户端原值 | `failed` | 否 |
 | 轮次 | `StopFailure` | 模型或 API 故障导致本轮无法正常收尾 | `failed` | `failed`；带限流/退避证据时为 `waiting` | 是 |
-| 轮次 | `Stop` + `status=failed` | 客户端把失败折叠进停止事件（Codex `turn.failed`） | `failed` | `failed` | 是 |
+| 轮次 | `Stop` + `status=failed` | 客户端把失败折叠进停止事件（ChatGPT `turn.failed`） | `failed` | `failed` | 是 |
 | 交互 | `PermissionDenied` | 自动模式分类器拒绝工具调用，或用户拒绝权限 | 客户端原值 | `failed`；`payload.retry=true` 时为 `waiting` | 否 |
 | 会话/轮次 | `Interrupt` | 用户中止、取消，或运行时被结束 | `interrupted` | `terminated` | 是 |
 | 会话 | `SessionEnd` | 会话终止，含异常退出 | 客户端原值 | `terminated` | 是 |
@@ -158,7 +198,7 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 
 各客户端的异常采集入口（`—` 表示该客户端不产生，不是"暂未实现"）：
 
-| 异常场景 | Claude | Codex | WorkBuddy | Trae | ZCode | DeepSeek | OpenCode | Pi |
+| 异常场景 | Claude | ChatGPT | WorkBuddy | Trae | ZCode | DeepSeek | OpenCode | Pi |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 工具调用失败 | `PostToolUseFailure` | 折叠为 `PostToolUse` + `failed` | `PostToolUseFailure` | 折叠为 `PostToolUse` | `PostToolUseFailure` | `tool/result` 的 `isError` | `session.tool.failed` | `tool_result` 的 `isError` |
 | 轮次/模型失败 | `StopFailure` | 折叠为 `Stop` + `failed` | `StopFailure` | `StopFailure` | — | `turn/end` 的 `failed` / `blocked` | 推导 `session.step.failed` 等 | `message_end.stopReason=error` |
@@ -166,17 +206,18 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 | 中止/中断 | —（只出 `Stop` / `StopFailure`） | `Interrupt` | — | `Interrupt` | — | `turn/end` 的 `aborted` / `interrupted` | 推导 `session.execution.interrupted` 等 | `message_end.stopReason=aborted` |
 
 失败原因优先取 `payload.error_message`、`payload.denial_reason`、
-`payload.reason`、`payload.error`、`payload.message`，截断 120 字符后作为运行
-详情展示；`payload.error_type` 保留原始错误分类，用于区分限流与真实故障。
+`payload.reason`、`payload.error`、`payload.message`，完整保留为运行详情（投影层
+不再截断；列表行与悬浮卡各自做视觉省略），`payload.error_type` 保留原始错误分类，
+用于区分限流与真实故障。
 
 异常 Hook 与其他 Hook 使用同一套执行约束：命令超时 5 秒，采集器始终以退出码 0
 结束，写盘或配置失败只在 stderr 报告并丢弃该条事件，**不得阻断智能体执行**。
 
-## 5. Codex 原生事件映射
+## 5. ChatGPT 原生事件映射
 
-Codex Hook 或 rollout 记录会按外层 `type` 和内层 `payload.type` 推断：
+ChatGPT Hook 或 rollout 记录会按外层 `type` 和内层 `payload.type` 推断：
 
-| Codex 记录 | ASTRO 事件 |
+| ChatGPT 记录 | ASTRO 事件 |
 | --- | --- |
 | `session_meta`、`thread.started` | `SessionStart` |
 | `turn.started`、运行错误或其他状态信号 | `Notification` |
@@ -195,6 +236,12 @@ DeepSeek Harness bundle 直接消费规范 Session 事件：`user/message` 映�
 `tool/call` 与 `tool/result` 映射为工具开始/结果，`turn/end` 映射为
 `Stop` 或 `Interrupt`。其他 Harness 事件保留为 `Notification`。
 
+Harness 只在 `turn/start`、`step/*`、工具调用、消息和 `turn/end` 上带
+`data.turn`；同一轮里的 Prompt 与 inbox 通知没有这个数字。适配器按会话记住
+当前轮次，在 `turn/start` 到 `turn/end` 之间把 `turnId` 补到每一条事件上，
+`turn/end` 之后清空，因此一轮事件在落盘时就共享同一个轮次 ID，读取端不需要
+再从邻居推断。
+
 ## 6. 标识与关联规则
 
 ### 6.1 会话隔离
@@ -202,10 +249,10 @@ DeepSeek Harness bundle 直接消费规范 Session 事件：`user/message` 映�
 前端会话键为：
 
 ```text
-source::workspaceId::sessionId
+source::sessionId
 ```
 
-只使用 `sessionId` 会让不同平台或工作区的同名会话互相污染，因此消费端必须使用完整键。
+只使用 `sessionId` 会让不同平台的同名会话互相污染，因此消费端必须带上来源。`workspaceId` 只是工作区聚合维度：同一会话执行中切换 `cwd` 会产生不同的 `workspaceId`，但不能把同一 `source + sessionId` 拆成多条会话。
 
 ### 6.2 工具配对
 
@@ -218,6 +265,27 @@ source::workspaceId::sessionId
 ### 6.4 轮次关系
 
 优先使用显式 `turnId`。来源没有轮次 ID 时，轨迹模型会依据提示词、停止和事件顺序推断轮次边界。推断结果只用于展示，不会回写原始事件。
+
+轮次编号由 `src/lib/trajectory-model.ts` 的 `buildTraceTurnIndex` 统一给出，日志分组与轨迹视图共用同一份结果：
+
+- 来源自己编号时保留它给出的数字。DeepSeek Harness 的 `data.turn` 落在
+  `turnId`（字符串）和 `payload.turn`（数字）两种写法上，两者视为同一个轮次；
+  恢复的会话可以不是从 1 开始（例如整段只跑第 5 轮），界面照实显示 `TURN 05`
+  而不是重排成 `TURN 01`。
+- 只有不透明标识（如 `turn_1`）时，按首次出现顺序给序号；数字标识回退（计数器
+  重新开始）时分配新的序号，保证后出现的轮次编号不会小于先出现的。
+- 没有标识的事件跟随当前轮次；会话开始、Prompt 这类前导事件归入它引出的第一个
+  轮次，不会额外生成一个空的 `TURN 01` 分组。
+- 完全没有标识的 Hook 来源仍按提示词和事件顺序推断，每个 Prompt 子运行内从 1
+  开始编号。
+- 切到身份模式的判定是「批内任一带轮次标识」而非「多数带」：来源只要命名过任
+  一轮次即视为整批权威，其后无编号的事件跟随当时正在执行的轮次，后续的
+  `UserPromptSubmit` 不再开新轮。官方适配器都遵守这条（DeepSeek/ChatGPT 给每轮都
+  盖章，Claude/ZCode/Pi/WorkBuddy 一个都不盖）。*部分*盖章的来源——第三方 HTTP
+  采集器，或未来只给部分轮次命名标识的适配器——是文档化的例外：它无编号的后续
+  prompt 折入上一轮，而不是新开分组，因为标识的存在本身已把该来源标记为权威。
+  这是**契约而非启发式**，因此一个盖章不均匀的新适配器必须「要么每轮都盖、要么
+  全都不盖」。
 
 控制台还会从每条 `UserPromptSubmit` 派生一个 Prompt 子运行。该子运行包含当前 Prompt
 及下一条 Prompt 之前的全部事件；第一项分类为 `initial`，后续项分类为
@@ -262,9 +330,9 @@ max(已记录跨度, 当前时间 - 开始时间)
 | `= 阈值` | 阈值 | `terminated` |
 | `> 阈值` | 阈值 | `terminated` |
 
-已有终态不会进入实时计算，原始状态和时长都会保留。Session 父行比 Prompt 子行更
-严格：父行只有在最新 Prompt 为 `active` 时继续计时，而 Prompt 子行在 `active` 或
-`waiting` 时继续计时。
+已有终态不会进入实时计算，原始状态和时长都会保留。Session 父行与 Prompt 子行
+按同一规则计时：最新 Prompt 为 `active` 或 `waiting` 时继续计时，为
+`complete`、`failed` 或 `terminated` 时冻结。
 
 超时只是有效 UI 投影，不会新增事件、替换已存 Session 状态或改写 JSONL。它会停止
 当前选中运行的 Live 动画与运行标记。当没有父行或 Prompt 仍符合继续计时条件时，
@@ -278,8 +346,8 @@ max(已记录跨度, 当前时间 - 开始时间)
 - `23:59:59.999` 仍保持 Live；
 - `24:00:00.000` 恰好封顶并显示为 `terminated`；
 - 一条持续 30 小时且已完成的历史运行仍显示 complete 和 30 小时时长；
-- waiting Prompt 子行会超时，但父行保持 waiting 且时长冻结，因为父行仅在最新
-  Prompt 为 active 时增加；
+- waiting Prompt 子行会超时，但其父行（Session）仍会继续计时，因为 `waiting`
+  的最新 Prompt 仍算 live，只有终态（`complete`/`failed`/`terminated`）才冻结父行；
 - 修改阈值只会在重新构建前端后改变展示，不需要迁移已存事件。
 
 ## 8. 顺序、幂等与重复数据
@@ -288,7 +356,7 @@ max(已记录跨度, 当前时间 - 开始时间)
 - Repository 聚合多个文件时先按 `capturedAt`，再按 `id` 排序。
 - 会话模型内部先按 `capturedAt`，同时间再按 `sequence` 排序。
 - API 与 Repository 以 `id` 去重；已存在 ID 不会再次追加。
-- Codex 历史导入 ID 由文件路径、行号、时间、类型和调用 ID 共同确定，因此未变化的文件可重复导入。
+- ChatGPT 历史导入 ID 由文件路径、行号、时间、类型和调用 ID 共同确定，因此未变化的文件可重复导入。
 - 实时 Hook 事件默认生成随机 ID；两个内容完全相同的后续问题或回答仍是两条独立事件。
 
 消费端不得按消息文本去重，也不应假设不同来源的 `sequence` 可比较。
@@ -303,6 +371,8 @@ max(已记录跨度, 当前时间 - 开始时间)
 | `AgentMessage` | `message` | 嵌套 message、item.text 或文本 content |
 | `PreToolUse` | `tool_input` | item.arguments、item.command 或 item 本身 |
 | `PostToolUse*` | `tool_response` | item.output、item.result 或 item 本身 |
+
+`AgentMessage` 另带可选 `messageId` 与 `streamed`：同一消息的流式累积快照与最终完整消息共享同一个 `messageId`，快照以 `streamed: true` 标记；消费端据此把多个前缀快照合并为一条回复，老数据缺少这些字段时按独立事件呈现。
 
 字符串形式的工具参数会优先尝试 JSON 解析，解析失败则保留原字符串。
 
@@ -354,6 +424,72 @@ max(已记录跨度, 当前时间 - 开始时间)
 
 `accepted` 只统计本次真正新增的事件。重复 ID 被忽略。请求体超过 `ASTRO_MAX_BODY_BYTES` 返回 413，无效 JSON 返回 400。
 
+### 12.1 转录补采（transcript recovery）
+
+只上报 hook 事件的客户端（WorkBuddy / CodeBuddy / Claude / ZCode）在 payload 里给出
+会话转录文件 `transcript_path`；模型的思考与中间回复只存在于该文件。记录器在写入
+宿主事件之前读取转录的新增尾部，并写入规范事件：
+
+| 字段 | 值 |
+| --- | --- |
+| `eventName` | `Reasoning`（思考）或 `AgentMessage`（回复） |
+| `payload.recoveredFrom` | 固定 `"transcript"` |
+| `payload.client` | 产生转录的客户端名 |
+| `payload.messageId` | 转录条目自己的 id（Claude 用 `message.id`），使同一消息的多个块按 `messageId` 合并 |
+| `payload.text` / `payload.message` | 转录原文，逐字保留（不经二次拼接或截断） |
+| `payload.transcriptKey` | `<kind>:<id>:<正文摘要>`，去重键 |
+| `nativeEventName` | `"transcript"` |
+
+- **增量**：游标为字节偏移，存放在 `ASTRO_HOME/transcript-state/<source>-<session>.json`；
+  转录文件被重写（变小）时偏移归零，但已记住的 `transcriptKey` 保留，因此 ZCode
+  每次 hook 给一个新的临时目录也不会重复写入。
+- **有界**：单次最多读 256 KiB、最多解析 200 条；剩余部分留给下一次 hook。
+- **路径识别**：`transcript_path` / `transcriptPath` 之外还接受 `session_file` /
+  `conversation_file` / `history_file` / `messages_file` / `log_file`（snake 与 camel，
+  含嵌套 `payload.*`）；宿主完全不提供路径时，可用 `ASTRO_TRANSCRIPT_PATH=<file>`
+  显式指定（支持 `~/`），读取规则与游标完全相同。**Trae 的 hook 不提供转录**
+  （其 workbench 包里没有 `transcript_path`），因此 Trae 目前没有可补采的正文。
+- **fail-open**：文件缺失、行损坏、形状未知都只损失那一次读取；`ASTRO_TRANSCRIPT_ENRICH=0`
+  关闭补采，模块缺失时记录器照常写宿主事件。
+
+**ZCode 还有一个更持久的补采来源**：它的 `transcript_path` 是 hook 读取时
+已消失的临时文件，上面的转录补采对 ZCode 拿不到正文。模型的思考与回复存在
+宿主的持久 rollout 文件 `~/.zcode/cli/rollout/model-io-<session>.jsonl`
+（每个模型调用一行，含 `requestId` / `attempt` /
+`response.reasoningText` / `response.text`；目录可用
+`ASTRO_ZCODE_ROLLOUT_DIR` 改写）。`plugin/zcode-adapter.cjs` 在每次 hook
+写入宿主事件前调用 `plugin/zcode-rollout.cjs` 读取该文件的新增尾部，按模型
+产出顺序发出规范事件：
+
+| 字段 | 值 |
+| --- | --- |
+| `eventName` | `Reasoning`（思考）或 `AgentMessage`（回复） |
+| `payload.recoveredFrom` | 固定 `"zcode-rollout"` |
+| `payload.messageId` | `zcode-<requestId>`（没有 `requestId` 的行不带 id，同消息快照不合并） |
+| `payload.text` / `payload.message` | rollout 原文，逐字保留 |
+| `payload.transcriptKey` | `<requestId>:<attempt>:<kind>`，去重键 |
+| `nativeEventName` | `"zcode-rollout"` |
+
+- **增量且幂等**：游标为字节偏移（存放在
+  `ASTRO_HOME/transcript-state/zcode-rollout-state-<session>.json`，
+  `<session>` 为清洗后的会话 ID），去重环保留最多 4000 条
+  `transcriptKey`；中断后恢复的流把同一个模型调用写多遍也不会写两遍。
+  首次读取取整个文件（上限 8 MiB，单条超限时放大到换行边界），历史思考
+  不会被撇在后面。
+- **fail-open**：文件缺失、行损坏、状态目录只读都只损失那一次读取，hook
+  不会失败；两级补采（转录尾 + 持久 rollout）各自幂等。
+
+### 12.2 保留策略（retention）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/retention/preview?days=<1..3650>` | 只读预览：`{ days, cutoff, now, sessions[], eventFiles, bytes }` |
+| `POST` | `/api/retention/prune`，体 `{ "days": 15 }` | 删除过期会话目录，返回 `{ days, cutoff, removed, bytes, directories }`；随后服务端丢弃这些会话的内存副本并广播 `reset` |
+
+过期口径是会话**最后一条事件的 `capturedAt`**，不是文件 mtime；只删除 trace 根下
+`events.jsonl` 所在会话目录，`data/demo-events.json` 永不参与。`days` 非整数或越界
+返回 400。
+
 ## 13. SSE 实时契约
 
 连接 `GET /api/stream` 后可带 `hours=<小时数>`（上限 744）限定首屏快照的时间窗口；
@@ -370,12 +506,23 @@ max(已记录跨度, 当前时间 - 开始时间)
 3. `ready`：快照发送完毕，重复上述元数据并附 `connectedAt`；
 4. `trace`：连接存续期间的单条新增事件（快照批次与实时事件可能交错，按 ID 去重）；
 5. 后续 `reset`：文件截断、发现新 Trace 文件或 Repository 需要全量同步时发送。
+   后续 reset 与初始快照共用同一套分块协议——先一条 `events` 为空的 `reset`
+   元数据帧，历史事件按 `trace` 批次下发，最后以 `ready` 提交——而不是把全部
+   历史塞进单个帧，多 GB 的安装规模因此不会触碰 V8 字符串上限。
 
 `snapshot` 签名是「事件条数 + 全部事件 ID 的滚动哈希」，并带窗口与窗口内条数
 （`<historyKey>@<hours>:<count>`），随历史或窗口变化而变化。服务重启后控制台会丢弃
 续传游标、改为按当前窗口请求快照，并带上自己已有的签名：历史与窗口都没有变化时
 服务端回 `reset-same`（几十字节），页面既不重新传输也不重新解析；有变化时签名不匹配，
 照常下发 `reset` + 分批 `trace`。签名只描述「是不是同一份历史」，不参与事件去重。
+
+交互通道（可选交互 Hook）复用同一条流：除上述帧外还会发送 `interaction.open`
+（`InteractionRequest`）、`interaction.update`（`InteractionEvent`）与
+`interaction.close`（`InteractionResult`）。交互只在连接存续期间有效，`reset` /
+`reset-same` 后不补播；写侧为 `POST /api/interactions`、
+`POST /api/interactions/<id>/events`、`POST /api/interactions/<id>/close` 与
+`GET /api/interactions/<id>`，契约见 `docs/interaction-hooks-zh.md` §5–§6。
+`POST /api/events` 仍只写 TraceEvent，不是答案回传通道。
 
 服务声明 `retry: 1000`。普通重连会再次收到快照，因此断线期间遗漏的后续问答能够被
 补齐。因标签页长时间不可视而挂起的控制台会用 `?since=<eventId>` 重连，收到只含遗漏

@@ -8,7 +8,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { once } from "node:events";
 import {
   dirname,
   extname,
@@ -26,7 +25,25 @@ import runtimeConfigLoader from "../plugin/runtime-config.cjs";
 import storagePaths from "../plugin/storage-paths.cjs";
 import { createDemoDatasetReader } from "./demo-dataset.mjs";
 import { TraceRepository } from "./trace-repository.mjs";
+import {
+  findExpiredSessions,
+  pruneExpiredSessions,
+  resolveRetentionRoot,
+} from "./retention.mjs";
 import { writeTraceDirectory } from "./runtime-settings.mjs";
+import {
+  assembleLayers,
+  fetchRemoteLayer,
+  mappingRulesEngine,
+  readLocalLayer,
+  resolveRulesFile,
+  writeLocalLayer,
+} from "./mapping-rules.mjs";
+import {
+  InteractionStoreError,
+  buildInteractionNotification,
+  createInteractionStore,
+} from "./interaction-store.mjs";
 
 const serverDir = dirname(fileURLToPath(import.meta.url));
 const serverFile = fileURLToPath(import.meta.url);
@@ -84,6 +101,35 @@ const maxBodyBytes = Number(
     5_242_880,
 );
 const clients = new Set();
+/**
+ * The last console page leaving is a decision, not just bookkeeping: an open
+ * interaction can no longer be answered (frames are never replayed), so every
+ * in-flight request is cancelled here and the host's synchronous hook falls
+ * back to its native prompt instead of blocking for the full window.
+ * EventSource reconnects after a brief blip, so a one-second grace lets the
+ * page come back before a live question is thrown away — a second is nothing
+ * against a 600-second host window.
+ */
+let orphanGraceTimer = null;
+function clearOrphanGrace() {
+  if (orphanGraceTimer) {
+    clearTimeout(orphanGraceTimer);
+    orphanGraceTimer = null;
+  }
+}
+function removeStreamClient(response) {
+  clients.delete(response);
+  if (clients.size > 0 || orphanGraceTimer) {
+    return;
+  }
+  orphanGraceTimer = setTimeout(() => {
+    orphanGraceTimer = null;
+    if (clients.size === 0) {
+      interactions.cancelOrphaned();
+    }
+  }, 1000);
+  orphanGraceTimer.unref?.();
+}
 /**
  * Snapshot frames are written in small batches. One `JSON.stringify` of the
  * whole history (95k events / 456MB on a real install) blocked the event loop
@@ -158,6 +204,18 @@ const mimeTypes = {
   ".svg": "image/svg+xml",
 };
 
+/** Image extensions the file preview window serves, with their MIME types. */
+const CAPTURED_IMAGE_EXTENSIONS = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".gif", "image/gif"],
+  [".webp", "image/webp"],
+  [".svg", "image/svg+xml"],
+  [".avif", "image/avif"],
+  [".bmp", "image/bmp"],
+]);
+
 function sendJson(response, status, value, headers = {}) {
   response.writeHead(status, {
     "Cache-Control": "no-store",
@@ -165,6 +223,14 @@ function sendJson(response, status, value, headers = {}) {
     ...headers,
   });
   response.end(JSON.stringify(value));
+}
+
+function sendInteractionError(response, error) {
+  if (error instanceof InteractionStoreError) {
+    sendJson(response, error.status, { error: error.message });
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -209,12 +275,31 @@ function writeSseFrame(response, eventName, value) {
   return response.write(sseFrame(eventName, value));
 }
 
-/** Wait until a slow client drains the socket, or give up if it left. */
+/**
+ * Wait until a slow client drains the socket, or give up if it left.
+ *
+ * Both listeners are removed the moment either fires: the `events.once`
+ * helper used here previously left the losing side's `error` listener on
+ * the response forever, so every drain cycle added one — a busy console
+ * crossed Node's 10-listener cap and the service logged
+ * MaxListenersExceededWarning on every subsequent request.
+ */
 async function waitForDrain(response) {
   if (response.destroyed || response.writableEnded) {
     return false;
   }
-  await Promise.race([once(response, "drain"), once(response, "close")]);
+  await new Promise((resolveWait) => {
+    const onDrain = () => {
+      response.removeListener("close", onClose);
+      resolveWait();
+    };
+    const onClose = () => {
+      response.removeListener("drain", onDrain);
+      resolveWait();
+    };
+    response.once("drain", onDrain);
+    response.once("close", onClose);
+  });
   return !response.destroyed && !response.writableEnded;
 }
 
@@ -295,9 +380,97 @@ async function streamSnapshot(response, events, meta) {
 }
 
 function broadcast(eventName, value) {
+  // Serialize once for the whole fleet. A subagent storm can push many events
+  // per second to several open tabs; the old shape re-stringified the payload
+  // for every client.
+  const frame = sseFrame(eventName, value);
   for (const response of clients) {
-    sendSse(response, eventName, value);
+    response.write(frame);
   }
+}
+
+/**
+ * A mid-stream `reset` used to be a single frame carrying the WHOLE history:
+ * one `JSON.stringify` of every captured event crossed V8's ~512 MB string
+ * limit on a real install — `RangeError: Invalid string length` escaped the
+ * `store.on("reset")` listener back into the poll loop's catch and was logged
+ * as `[trace-store] Invalid string length`, and no client ever saw the reset,
+ * so a pruned run stayed on screen until a manual reload.
+ *
+ * The broadcast now reuses the connect-snapshot protocol: an empty `reset`
+ * metadata frame, the history in `trace` batches (the same frame type the
+ * live path already sends, so the client needs no second parser), then a
+ * `ready` commit marker. The console already treats an in-stream reset
+ * exactly like the initial snapshot — chunked frames buffer until `ready`.
+ *
+ * Resets are chained, never interleaved: retention prune, a new trace-file
+ * discovery and a manual clear can all fire within one poll interval, and
+ * two concurrent chunked streams on one connection would interleave their
+ * `trace` batches. A reset that fires while one is in flight waits its turn.
+ */
+let resetBroadcastChain = Promise.resolve();
+function broadcastReset() {
+  resetBroadcastChain = resetBroadcastChain.then(async () => {
+    const events = store.getEvents();
+    // No `truncated` / `hours` in the mid-stream meta: the console keeps the
+    // window it asked for on connect; only `totalEventCount` and the
+    // snapshot key move.
+    const meta = {
+      eventCount: events.length,
+      totalEventCount: events.length,
+      snapshot: store.getSnapshotKey(),
+    };
+    const git = gitMapForEvents(events);
+    for (const response of clients) {
+      try {
+        if (response.destroyed || response.writableEnded) {
+          continue;
+        }
+        writeSseFrame(response, "reset", {
+          events: [],
+          git,
+          streaming: events.length > 0,
+          ...meta,
+        });
+        for (let index = 0; index < events.length; index += snapshotChunkSize) {
+          const end = Math.min(index + snapshotChunkSize, events.length);
+          for (let cursor = index; cursor < end; cursor += 1) {
+            if (response.destroyed || response.writableEnded) {
+              break;
+            }
+            if (!writeSseFrame(response, "trace", events[cursor])) {
+              if (!(await waitForDrain(response))) {
+                break;
+              }
+            }
+          }
+          if (response.destroyed || response.writableEnded) {
+            break;
+          }
+          // Yield to the event loop between batches, exactly like the
+          // connect-time snapshot: live broadcasts and health checks must
+          // not wait behind a whole-history replay.
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        if (!response.destroyed && !response.writableEnded) {
+          writeSseFrame(response, "ready", {
+            ...meta,
+            connectedAt: new Date().toISOString(),
+          });
+        }
+      } catch (error) {
+        // One dead client must not break the others: log and keep going.
+        console.error(`[trace-store] ${error.message}`);
+      }
+    }
+  });
+  // A slow or destroyed client can make the in-flight task reject; the
+  // `.catch` turns that rejection back into a fulfillment so the very next
+  // reset still runs, and the service is never taken down by one bad stream.
+  resetBroadcastChain = resetBroadcastChain.catch((error) => {
+    console.error(`[trace-store] ${error.message}`);
+  });
+  return resetBroadcastChain;
 }
 
 function readJsonBody(request) {
@@ -402,9 +575,15 @@ function serveStatic(requestPath, response) {
     candidate === publicDir || candidate.startsWith(`${publicDir}${sep}`)
       ? candidate
       : "";
+  // Clean routes: `/mapping/` is a directory holding its own index.html,
+  // not a missing file that should fall back to the console root.
+  const resolved =
+    safePath && existsSync(safePath) && statSync(safePath).isDirectory()
+      ? join(safePath, "index.html")
+      : safePath;
   const filePath =
-    safePath && existsSync(safePath) && statSync(safePath).isFile()
-      ? safePath
+    resolved && existsSync(resolved) && statSync(resolved).isFile()
+      ? resolved
       : join(publicDir, "index.html");
 
   if (!existsSync(filePath)) {
@@ -415,7 +594,9 @@ function serveStatic(requestPath, response) {
   }
 
   response.writeHead(200, {
-    "Cache-Control": filePath.endsWith("index.html")
+    // Both HTML entries (the console and the standalone mapping page) must
+    // revalidate; only fingerprinted assets under assets/ are immutable.
+    "Cache-Control": extname(filePath) === ".html"
       ? "no-cache"
       : "public, max-age=31536000, immutable",
     "Content-Type":
@@ -542,15 +723,64 @@ store.on("event", (event) => {
   }
   broadcast("trace", event);
 });
-store.on("reset", () =>
-  broadcast("reset", {
-    events: store.getEvents(),
-    git: gitMapForEvents(store.getEvents()),
-  }),
-);
+store.on("reset", () => {
+  broadcastReset();
+});
 store.on("error", (error) => {
   console.error(`[trace-store] ${error.message}`);
 });
+
+// Interaction requests are ephemeral (a 4.5 s hook window), so they live in
+// memory and write exactly one file the synchronous hook can poll. The three
+// callbacks become SSE frames on the same stream the console already reads.
+//
+// Closing also records one `Notification` TraceEvent — an existing event name,
+// so the log and the Answers preview need no new projection. It carries counts
+// and the device, never the answers, and `createTraceEvent` applies the
+// protocol's recursive redaction before the row is written.
+function recordInteractionNotification(request, result) {
+  try {
+    const notification = buildInteractionNotification(request, result);
+    const event = createTraceEvent(
+      {
+        eventName: "Notification",
+        source: request.source,
+        sessionId: request.sessionId,
+        toolUseId: request.toolUseId,
+        payload: {
+          message: notification.summary,
+          notification_type: notification.kind,
+          notification_id: notification.notificationId,
+          interaction_request_id: notification.requestId,
+          answered: notification.detail.answered,
+        },
+      },
+      { source: request.source },
+    );
+    void Promise.resolve(store.append([event])).catch((error) => {
+      console.error(`[interaction] notification write failed: ${error.message}`);
+    });
+  } catch (error) {
+    // A failed notification must never turn a closed interaction into a 500:
+    // the answer already reached the host through the result file.
+    console.error(`[interaction] notification skipped: ${error.message}`);
+  }
+}
+
+const interactions = createInteractionStore({
+  astroHome: resolveAstroHome(environment),
+  // Only a console attached to the stream can ever answer: SSE frames are not
+  // replayed on reconnect, so a request opened with zero clients is closed at
+  // once instead of blocking the host's synchronous window for nobody.
+  hasStreamClients: () => clients.size > 0,
+  onOpen: (request) => broadcast("interaction.open", request),
+  onUpdate: (event) => broadcast("interaction.update", event),
+  onClose: (result, request) => {
+    broadcast("interaction.close", result);
+    recordInteractionNotification(request, result);
+  },
+});
+interactions.init();
 
 /**
  * Spawn the successor on the same port, answer, then hand the socket over.
@@ -655,6 +885,7 @@ async function handleRequest(request, response) {
       clientCount: clients.size,
       eventCount: store.getEventCount(),
       sessionCounts: store.getSessionStateCounts(),
+      captureVersions: store.getCaptureVersions(),
       dataRoot,
       traceFiles: store.getTraceFiles(),
       build: appBuild,
@@ -724,6 +955,79 @@ async function handleRequest(request, response) {
     return;
   }
 
+  // Interaction bridge: the synchronous hook registers a request here and
+  // polls a result file; the console appends events and closes the request.
+  // `GET` exposes the same record for a late console tab or a reconnect.
+  if (requestUrl.pathname === "/api/interactions") {
+    // GET recovers the original open request(s) for a captured question after
+    // a console refresh. Interaction frames are never replayed on reconnect,
+    // so without this the reloaded page can no longer answer a waiting
+    // question. Search by the identity the captured event still carries.
+    if (request.method === "GET") {
+      const records = interactions.findOpen({
+        sessionId: requestUrl.searchParams.get("sessionId") || undefined,
+        toolUseId: requestUrl.searchParams.get("toolUseId") || undefined,
+        toolName: requestUrl.searchParams.get("toolName") || undefined,
+      });
+      sendJson(response, 200, { records });
+      return;
+    }
+    if (request.method !== "POST") {
+      sendJson(response, 405, { error: "Method not allowed" });
+      return;
+    }
+    try {
+      const body = await readJsonBody(request);
+      const result = interactions.create(body);
+      sendJson(response, result.created ? 201 : 200, {
+        requestId: result.request.requestId,
+        expiresAt: result.request.expiresAt,
+        ttlMs: result.request.ttlMs,
+        created: result.created,
+      });
+    } catch (error) {
+      if (!sendInteractionError(response, error)) {
+        sendJson(response, 400, { error: error.message });
+      }
+    }
+    return;
+  }
+
+  const interactionRoute =
+    /^\/api\/interactions\/([^/]+)(?:\/(events|close))?$/.exec(requestUrl.pathname);
+  if (interactionRoute) {
+    const requestId = decodeURIComponent(interactionRoute[1]);
+    const action = interactionRoute[2] || "";
+    if (request.method === "GET" && !action) {
+      const record = interactions.get(requestId);
+      sendJson(
+        response,
+        record ? 200 : 404,
+        record || { error: "Interaction not found" },
+      );
+      return;
+    }
+    if (request.method === "POST" && (action === "events" || action === "close")) {
+      try {
+        const body = await readJsonBody(request);
+        const result = action === "events"
+          ? interactions.append(requestId, body)
+          : interactions.close(requestId, body);
+        sendJson(response, action === "events" ? 202 : 200, {
+          requestId,
+          ...result,
+        });
+      } catch (error) {
+        if (!sendInteractionError(response, error)) {
+          sendJson(response, 400, { error: error.message });
+        }
+      }
+      return;
+    }
+    sendJson(response, 405, { error: "Method not allowed" });
+    return;
+  }
+
   if (
     request.method === "GET" &&
     requestUrl.pathname.startsWith("/api/events/")
@@ -784,8 +1088,9 @@ async function handleRequest(request, response) {
       "Content-Type": "text/event-stream",
     });
     response.write("retry: 1000\n\n");
+    clearOrphanGrace();
     clients.add(response);
-    request.on("close", () => clients.delete(response));
+    request.on("close", () => removeStreamClient(response));
     // A console page attaching to the event stream is the one truthful signal
     // that the preview page was actually opened — a local tab connects here
     // right after booting, and a deployed console (which never fetches
@@ -809,9 +1114,7 @@ async function handleRequest(request, response) {
     // unknown cursor (cleared events, a different process) falls back to the
     // full snapshot, which keeps reconnects correct rather than fast.
     const resumeCursor = requestUrl.searchParams.get("since") || "";
-    const resumeIndex = resumeCursor
-      ? allEvents.findIndex((event) => event.id === resumeCursor)
-      : -1;
+    const resumeIndex = resumeCursor ? store.resumeIndex(resumeCursor) : -1;
     // A client that had to ask for the whole snapshot again (a restart, a
     // manual reload) names the snapshot it already holds. When the history on
     // disk is the one it has — the common case after restarting the service —
@@ -842,7 +1145,7 @@ async function handleRequest(request, response) {
     } else {
       const delivered = await streamSnapshot(response, events, meta);
       if (!delivered) {
-        clients.delete(response);
+        removeStreamClient(response);
         return;
       }
     }
@@ -862,6 +1165,87 @@ async function handleRequest(request, response) {
   if (request.method === "DELETE" && requestUrl.pathname === "/api/events") {
     store.clear();
     sendJson(response, 200, { status: "cleared" });
+    return;
+  }
+
+  // Captured image resources (a screenshot path inside a tool result, an
+  // image URL the console cannot fetch cross-origin): the console renders
+  // them through this read-only endpoint. Only image extensions are served,
+  // the path must be absolute, and the size is capped — it is a preview
+  // window over the user's own files, not a general file server.
+  if (
+    request.method === "GET" &&
+    requestUrl.pathname === "/api/file"
+  ) {
+    const requested = requestUrl.searchParams.get("path") || "";
+    const extension = extname(requested).toLowerCase();
+    if (
+      !requested.startsWith("/") ||
+      !CAPTURED_IMAGE_EXTENSIONS.has(extension) ||
+      !existsSync(requested) ||
+      !statSync(requested).isFile()
+    ) {
+      response.writeHead(404, { "content-type": "text/plain" });
+      response.end("not a servable image");
+      return;
+    }
+    if (statSync(requested).size > 20 * 1024 * 1024) {
+      response.writeHead(413, { "content-type": "text/plain" });
+      response.end("image too large to preview");
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": CAPTURED_IMAGE_EXTENSIONS.get(extension) || "image/png",
+      "cache-control": "private, max-age=60",
+    });
+    createReadStream(requested).pipe(response);
+    return;
+  }
+
+  // Retention, preview first: the settings panel shows the reader exactly
+  // what a prune would delete (count, bytes, oldest run) before enabling it.
+  // Nothing outside the trace root is ever a candidate, and `data/demo-events.json`
+  // is not under it.
+  if (
+    request.method === "GET" &&
+    requestUrl.pathname === "/api/retention/preview"
+  ) {
+    try {
+      const report = findExpiredSessions({
+        root: resolveRetentionRoot(runtimeConfig.environment),
+        days: requestUrl.searchParams.get("days") ?? undefined,
+      });
+      sendJson(response, 200, report);
+    } catch (error) {
+      sendJson(response, error.status || 500, { error: error.message });
+    }
+    return;
+  }
+
+  if (
+    request.method === "POST" &&
+    requestUrl.pathname === "/api/retention/prune"
+  ) {
+    let body;
+    try {
+      body = await readJsonBody(request);
+    } catch (error) {
+      sendJson(response, 400, { error: error.message });
+      return;
+    }
+    try {
+      const result = pruneExpiredSessions({
+        root: resolveRetentionRoot(runtimeConfig.environment),
+        days: body?.days,
+      });
+      // The files are gone: drop their in-memory stores and let every open
+      // console reset from the truth on disk instead of keeping the deleted
+      // runs in its RUN HISTORY.
+      store.forgetMissing();
+      sendJson(response, 200, result);
+    } catch (error) {
+      sendJson(response, error.status || 500, { error: error.message });
+    }
     return;
   }
 
@@ -895,6 +1279,133 @@ async function handleRequest(request, response) {
       return;
     }
     restartInPlace(response, { dataRoot: result.dataRoot });
+    return;
+  }
+
+  // Atomic mapping rules (#40). No SSE: this is a page the reader opens and
+  // refreshes, not per-second telemetry. L1 is read/written here as the single
+  // writer; L2 is fetched server-side only (no CORS/SSRF surface in the page).
+  if (requestUrl.pathname.startsWith("/api/mapping-rules")) {
+    const rulesFile = resolveRulesFile(
+      runtimeConfig.environment,
+      resolveAstroHome(runtimeConfig.environment),
+    );
+
+    // GET /api/mapping-rules — assembled layers + effective projection table.
+    if (request.method === "GET" && requestUrl.pathname === "/api/mapping-rules") {
+      try {
+        const localLayer = readLocalLayer(rulesFile);
+        const remoteLayer = await fetchRemoteLayer(
+          runtimeConfig.config,
+          runtimeConfig.environment,
+        );
+        const assembled = assembleLayers({ localLayer, remoteLayer });
+        sendJson(response, 200, {
+          generatedAt: new Date().toISOString(),
+          ...assembled,
+        });
+      } catch (error) {
+        sendJson(response, 500, { error: `读取映射规则失败：${error.message}` });
+      }
+      return;
+    }
+
+    // GET /api/mapping-rules/remote — remote layer source only.
+    if (
+      request.method === "GET" &&
+      requestUrl.pathname === "/api/mapping-rules/remote"
+    ) {
+      try {
+        const remoteLayer = await fetchRemoteLayer(
+          runtimeConfig.config,
+          runtimeConfig.environment,
+        );
+        if (!remoteLayer.ok) {
+          sendJson(response, 200, {
+            configured: true,
+            status: "error",
+            error: remoteLayer.error,
+            diagnostics: remoteLayer.diagnostics || [],
+          });
+          return;
+        }
+        if (!remoteLayer.present) {
+          sendJson(response, 404, {
+            configured: false,
+            status: remoteLayer.status || "not-configured",
+            reason: remoteLayer.reason || "远程规则未配置",
+          });
+          return;
+        }
+        sendJson(response, 200, {
+          configured: true,
+          status: "loaded",
+          source: remoteLayer.source,
+          ruleCount: remoteLayer.rules.length,
+          doc: remoteLayer.doc,
+        });
+      } catch (error) {
+        sendJson(response, 500, { error: `读取远程规则失败：${error.message}` });
+      }
+      return;
+    }
+
+    // POST /api/mapping-rules/preview — dry-run, never writes a file.
+    if (
+      request.method === "POST" &&
+      requestUrl.pathname === "/api/mapping-rules/preview"
+    ) {
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        sendJson(response, 400, { error: error.message || "请求体不是合法 JSON" });
+        return;
+      }
+      if (!body || typeof body !== "object") {
+        sendJson(response, 400, { error: "请求体必须是对象" });
+        return;
+      }
+      const validation = mappingRulesEngine.validateMappingRules(
+        body.rules || { version: 1, rules: [] },
+      );
+      if (!validation.ok) {
+        sendJson(response, 400, { error: "规则文档校验失败", diagnostics: validation.diagnostics });
+        return;
+      }
+      const ruleSet = (body.rules.rules || []).map((rule) => ({ ...rule, layer: body.rules.sourceLayer || "local" }));
+      const preview = mappingRulesEngine.previewEvent(
+        body.event,
+        ruleSet,
+        body.platform,
+      );
+      sendJson(response, 200, preview);
+      return;
+    }
+
+    // POST /api/mapping-rules — write L1 (single writer).
+    if (request.method === "POST" && requestUrl.pathname === "/api/mapping-rules") {
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        sendJson(response, 400, { error: error.message || "请求体不是合法 JSON" });
+        return;
+      }
+      const doc = body?.doc ?? body;
+      const result = writeLocalLayer(rulesFile, doc);
+      if (!result.ok) {
+        sendJson(response, 400, {
+          error: result.error,
+          diagnostics: result.diagnostics || [],
+        });
+        return;
+      }
+      sendJson(response, 200, { ok: true, source: result.source });
+      return;
+    }
+
+    sendJson(response, 404, { error: "Not found" });
     return;
   }
 
@@ -1003,6 +1514,7 @@ function removePidFile() {
 
 function shutdown() {
   store.stop();
+  interactions.stop();
   for (const response of clients) {
     response.end();
   }

@@ -67,3 +67,43 @@ test("turn sections are tinted blocks distinct from the page ground", () => {
   const section = cssRule(".trajectory-turn");
   assert.match(section, /background:[\s\S]*var\(--accent\)/);
 });
+
+/**
+ * A turn that is executing or blocked on a question must open by itself — the
+ * reader should not have to expand the one turn that needs attention. The
+ * default is derived from the model on every rebuild (so a fresh snapshot
+ * after refresh reopens it) rather than persisted in a UI-only Set.
+ */
+test("running and waiting turns are expanded by default after every snapshot", () => {
+  const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
+  const start = app.indexOf("const liveTurnsKey");
+  const end = app.indexOf("const [expandedTurns", start);
+  const block = app.slice(start, end);
+  assert.match(block, /turn\.status === "running"/);
+  assert.match(block, /turn\.status === "waiting"/);
+
+  const reset = app.slice(
+    app.indexOf("useEffect(() => {\n    const latestTurn"),
+    app.indexOf("const toggleTurn"),
+  );
+  assert.match(reset, /new Set<number>\(defaultExpandedTurns\)/);
+  assert.match(reset, /latestTurn/);
+});
+
+/**
+ * The trajectory is a scannable map, not a hover-reading surface: its rows
+ * keep the inline TYPE / duration / pair badges, but no card follows the
+ * pointer. Topology and AGENT RECORD keep their own hover cards; a fast sweep
+ * across this list must not schedule a rAF or re-render on pointer events.
+ */
+test("trajectory rows do not open a hover detail card", () => {
+  const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /TrajectoryHoverCard/);
+  assert.doesNotMatch(app, /TrajectoryDetailsCard/);
+  assert.doesNotMatch(app, /className="trajectory-hover__/);
+  assert.doesNotMatch(app, /onHover=\{/);
+  assert.doesNotMatch(app, /TrajectoryHoverDetails/);
+  // The inline row still carries its own measured badges.
+  assert.match(app, /trajectory-row__duration heat-/);
+  assert.doesNotMatch(styles, /\.trajectory-hover__layer \{/);
+});

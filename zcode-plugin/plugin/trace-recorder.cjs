@@ -5,11 +5,21 @@ const path = require("node:path");
 const {
   resolveAgentTraceFile,
   resolveAstroHome,
+  sanitizeSessionId,
 } = require("./storage-paths.cjs");
 const {
   formatRuntimeConfigDiagnostic,
   loadRuntimeConfig,
 } = require("./runtime-config.cjs");
+// Enrichment is a bonus, not a requirement: a partially updated plugin copy
+// (recorder shipped without its module) must keep recording host events
+// instead of failing the hook at startup.
+let transcriptEnrichment = null;
+try {
+  transcriptEnrichment = require("./transcript-enrich.cjs");
+} catch {
+  transcriptEnrichment = null;
+}
 
 const sensitiveKeyPattern =
   /authorization|cookie|password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|credential|private[_-]?key/i;
@@ -62,7 +72,7 @@ const canonicalEventNames = new Map(
   ]),
 );
 
-const codexToolTypes = new Set([
+const chatgptToolTypes = new Set([
   "command_execution",
   "file_change",
   "mcp_tool_call",
@@ -116,8 +126,10 @@ function normalizeSource(value) {
   if (source.includes("claude")) {
     return "claude";
   }
-  if (source.includes("codex") || source.includes("openai")) {
-    return "codex";
+  // "codex" is the pre-rename Codex spelling; keep it mapping to the ChatGPT
+  // source so traces recorded before the rename still resolve.
+  if (source.includes("codex") || source.includes("chatgpt") || source.includes("openai")) {
+    return "chatgpt";
   }
   if (source.includes("deepseek") || source === "dsh") {
     return "deepseek";
@@ -159,7 +171,7 @@ function inferEventStatus(eventName, payload) {
   if (eventName === "Interrupt") {
     return "interrupted";
   }
-  // Codex folds an aborted turn into Stop and reports the outcome on the
+  // ChatGPT folds an aborted turn into Stop and reports the outcome on the
   // outer record type instead of a hook event name.
   if (eventName === "Stop" && payload.type === "turn.failed") {
     return "failed";
@@ -167,15 +179,15 @@ function inferEventStatus(eventName, payload) {
   return null;
 }
 
-function getCodexItem(payload) {
+function getChatGPTItem(payload) {
   return payload.item || payload.payload?.item || payload.payload || {};
 }
 
-function isCodexToolItem(item) {
-  return codexToolTypes.has(item?.type || item?.item_type);
+function isChatGPTToolItem(item) {
+  return chatgptToolTypes.has(item?.type || item?.item_type);
 }
 
-function inferCodexEventName(payload) {
+function inferChatGPTEventName(payload) {
   const outerType = payload.type;
   const innerType = payload.payload?.type;
 
@@ -202,13 +214,13 @@ function inferCodexEventName(payload) {
     return "Notification";
   }
   if (outerType === "item.started") {
-    return isCodexToolItem(getCodexItem(payload))
+    return isChatGPTToolItem(getChatGPTItem(payload))
       ? "PreToolUse"
       : "Notification";
   }
   if (outerType === "item.completed") {
-    const item = getCodexItem(payload);
-    if (isCodexToolItem(item)) {
+    const item = getChatGPTItem(payload);
+    if (isChatGPTToolItem(item)) {
       return "PostToolUse";
     }
     if (["agent_message", "assistant_message"].includes(item.type)) {
@@ -264,8 +276,8 @@ function inferEventName(payload, source) {
   if (hookName) {
     return canonicalizeEventName(hookName);
   }
-  if (source === "codex") {
-    return inferCodexEventName(payload);
+  if (source === "chatgpt") {
+    return inferChatGPTEventName(payload);
   }
   return canonicalizeEventName(payload.type);
 }
@@ -299,7 +311,7 @@ function parseArguments(value) {
 }
 
 function enrichPayload(payload, eventName) {
-  const item = getCodexItem(payload);
+  const item = getChatGPTItem(payload);
   const safePayload = { ...payload };
 
   if (eventName === "UserPromptSubmit" && !safePayload.prompt) {
@@ -398,7 +410,7 @@ function createTraceEvent(payload, optionsOrCapturedAt = {}, legacyCapturedAt, e
   const eventName = canonicalizeEventName(
     options.eventName || payload.eventName || inferEventName(payload, source),
   );
-  const item = getCodexItem(payload);
+  const item = getChatGPTItem(payload);
   const cwd = String(
     options.cwd ||
       payload.cwd ||
@@ -447,8 +459,16 @@ function createTraceEvent(payload, optionsOrCapturedAt = {}, legacyCapturedAt, e
       payload.source_version ||
       payload.payload?.cli_version ||
       null,
+    // Recovered transcript / rollout steps can carry the cwd of the directory
+    // the agent happened to be in when that step was written. Without a
+    // host-supplied workspaceId they derive a second workspaceId for the same
+    // sessionId, which splits one RUN HISTORY row into several. The host hook
+    // event owns the session's identity; recovered steps inherit it.
     workspaceId:
-      payload.workspaceId || payload.workspace_id || createWorkspaceId(cwd),
+      options.workspaceId ||
+      payload.workspaceId ||
+      payload.workspace_id ||
+      createWorkspaceId(cwd),
     sessionId,
     turnId:
       payload.turnId ||
@@ -499,8 +519,81 @@ function resolveTraceFile(
   return resolveAgentTraceFile(source, payload, environment);
 }
 
+/**
+ * Fill a tool_response body that the host hook stripped to metadata.
+ * WorkBuddy reports Bash results as `{ stdout_bytes, exitCode, ... }` with no
+ * stdout, while a chat transcript holds the full text under the same callId.
+ * Recover it before the event is written so the LOG row and related fields
+ * show the command's actual output. Fail-open and bounded: a missing or
+ * unreadable transcript leaves the original payload untouched.
+ */
+function enrichToolResultPayload(payload, environment = process.env) {
+  if (!payload || typeof payload !== "object" || !transcriptEnrichment) {
+    return payload;
+  }
+  if (
+    !isEnabled(environment.ASTRO_TRANSCRIPT_ENRICH ?? "1") ||
+    typeof transcriptEnrichment.recoverToolResultBody !== "function"
+  ) {
+    return payload;
+  }
+  const eventName = canonicalizeEventName(
+    payload.eventName ||
+      payload.hook_event_name ||
+      payload.hookEventName ||
+      inferEventName(payload, "generic"),
+  );
+  if (eventName !== "PostToolUse" && eventName !== "PostToolUseFailure") {
+    return payload;
+  }
+  const raw = payload.payload && payload.schemaVersion ? payload.payload : payload;
+  const response = raw.tool_response;
+  if (!response || typeof response !== "object" || Array.isArray(response)) {
+    return payload;
+  }
+  const bodyKeys = [
+    "stdout", "stderr", "content", "output", "text", "result",
+    "message", "filePath", "todos", "answers", "response", "data",
+  ];
+  if (bodyKeys.some((key) => key in response)) {
+    return payload;
+  }
+  const callId =
+    raw.toolUseId || raw.toolCallId || raw.tool_use_id ||
+    raw.call_id || payload.toolUseId || payload.toolCallId;
+  if (!callId) {
+    return payload;
+  }
+  const transcriptPath = transcriptPathOf(payload, environment);
+  const body = transcriptEnrichment.recoverToolResultBody({
+    transcriptPath,
+    toolUseId: callId,
+  });
+  if (!body) {
+    return payload;
+  }
+  const field = "stdout_bytes" in response || "truncation" in response
+    ? "stdout"
+    : "content";
+  if (raw === payload) {
+    return {
+      ...payload,
+      tool_response: { ...response, [field]: body, recoveredFrom: "transcript" },
+    };
+  }
+  return {
+    ...payload,
+    payload: {
+      ...raw,
+      tool_response: { ...response, [field]: body, recoveredFrom: "transcript" },
+    },
+  };
+}
+
 function appendTraceEvents(payloads, environment = process.env, options = {}) {
-  const values = Array.isArray(payloads) ? payloads : [payloads];
+  const values = (Array.isArray(payloads) ? payloads : [payloads]).map(
+    (payload) => enrichToolResultPayload(payload, environment),
+  );
   const events = values.map((payload) =>
     createTraceEvent(payload, options, undefined, environment),
   );
@@ -948,15 +1041,197 @@ function launchDashboardForEvents(
   return true;
 }
 
-function readStdin() {
-  return new Promise((resolve, reject) => {
+/**
+ * A host is supposed to close stdin after one hook payload, but a few of them
+ * occasionally leave the pipe open (or are cancelled mid-write): the recorder
+ * then waited for an `end` that never came and the host killed the hook at its
+ * own timeout — ZCode logged it as `PreToolUse` `outcome: timed_out` at
+ * 5005ms. The read therefore has two budgets: an **idle** budget (no byte for
+ * this long means the payload is over) and a **total** cap, so a large payload
+ * that keeps streaming is still read to the end while a stalled pipe cannot
+ * hold the agent. `ASTRO_STDIN_TIMEOUT_MS` overrides the idle budget, `0`
+ * disables both.
+ */
+const STDIN_IDLE_TIMEOUT_MS = 1500;
+const STDIN_TOTAL_TIMEOUT_MS = 5000;
+
+function stdinIdleTimeout(environment = process.env) {
+  const raw = Number(environment.ASTRO_STDIN_TIMEOUT_MS);
+  if (raw === 0) {
+    return 0;
+  }
+  return Number.isFinite(raw) && raw > 0 ? raw : STDIN_IDLE_TIMEOUT_MS;
+}
+
+/**
+ * The transcript a host names on its hook payload. WorkBuddy / CodeBuddy /
+ * Claude use `transcript_path`; ZCode also mirrors it as `transcriptPath` and
+ * can put it inside a nested payload.
+ */
+function transcriptPathOf(payload, environment = {}) {
+  // Hosts name the same file differently: Claude / WorkBuddy / CodeBuddy /
+  // ZCode use `transcript_path`, other IDEs spell it camelCase or call it a
+  // session / conversation / history file. Reading every common spelling keeps
+  // enrichment available without a per-client adapter, and a missing path
+  // simply yields no recovered events.
+  //
+  // Trae's hook publishes no transcript at all (checked against Trae CN's
+  // workbench bundle: no `transcript_path` anywhere), so its thinking cannot
+  // be recovered from a hook. `ASTRO_TRANSCRIPT_PATH` is the explicit escape
+  // hatch for a host like that: point it at a conversation file and the same
+  // incremental reader runs, without inventing a per-client adapter.
+  const override =
+    typeof environment.ASTRO_TRANSCRIPT_PATH === "string"
+      ? environment.ASTRO_TRANSCRIPT_PATH.trim()
+      : "";
+  if (override) {
+    // `~/…` is what a person writes in a shell profile, not a real path.
+    return override.startsWith("~/")
+      ? path.join(require("node:os").homedir(), override.slice(2))
+      : override;
+  }
+  const keys = [
+    "transcript_path",
+    "transcriptPath",
+    "session_file",
+    "sessionFile",
+    "conversation_file",
+    "conversationFile",
+    "history_file",
+    "historyFile",
+    "messages_file",
+    "messagesFile",
+    "log_file",
+    "logFile",
+  ];
+  for (const container of [payload, payload?.payload]) {
+    if (!container || typeof container !== "object") {
+      continue;
+    }
+    for (const key of keys) {
+      const candidate = container[key];
+      if (typeof candidate === "string" && candidate.trim()) {
+        return candidate;
+      }
+    }
+  }
+  return "";
+}
+
+/**
+ * Recovered thinking / replies for one host event, read from the transcript
+ * the host named. Empty for a client without a transcript, for an event that
+ * cannot close a message, when the reader is disabled (`ASTRO_TRANSCRIPT_ENRICH=0`),
+ * or on any error: enrichment is a bonus, never a reason to fail a hook.
+ */
+function recoverTranscriptEvents(payload, environment, options = {}) {
+  try {
+    if (!transcriptEnrichment) {
+      return [];
+    }
+    if (!isEnabled(environment.ASTRO_TRANSCRIPT_ENRICH ?? "1")) {
+      return [];
+    }
+    const transcriptPath = transcriptPathOf(payload, environment);
+    if (!transcriptPath) {
+      return [];
+    }
+    const source = normalizeSource(
+      options.source ||
+        payload.sourceClient ||
+        payload.source_client ||
+        payload.agent ||
+        payload.client ||
+        payload.source ||
+        "generic",
+    );
+    const eventName = canonicalizeEventName(
+      options.eventName || payload.eventName || inferEventName(payload, source),
+    );
+    if (!transcriptEnrichment.isEnrichEvent(eventName)) {
+      return [];
+    }
+    const sessionId = String(
+      options.sessionId ||
+        payload.sessionId ||
+        payload.session_id ||
+        payload.threadId ||
+        payload.thread_id ||
+        "unknown-session",
+    );
+    // A session's capture directory is timestamped per launch, so the cursor
+    // must live in a stable place: one file per (source, session) under
+    // ASTRO_HOME. A cursor inside the session directory would be recreated on
+    // every hook and replay the whole transcript each time.
+    return transcriptEnrichment.enrichFromTranscript({
+      transcriptPath,
+      stateDirectory: path.join(resolveAstroHome(environment), "transcript-state"),
+      stateKey: `${source}-${sanitizeSessionId(sessionId)}`,
+      sessionId,
+      cwd: payload.cwd || payload.payload?.cwd || null,
+      source,
+    });
+  } catch {
+    return [];
+  }
+}
+
+function readStdin(options = {}) {
+  const environment = options.environment || process.env;
+  const idleMs = options.idleMs ?? stdinIdleTimeout(environment);
+  const totalMs =
+    options.totalMs ?? (idleMs > 0 ? Math.max(STDIN_TOTAL_TIMEOUT_MS, idleMs) : 0);
+  return new Promise((resolve) => {
     let input = "";
+    let settled = false;
+    let idleTimer = null;
+    let totalTimer = null;
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+      }
+      if (totalTimer) {
+        clearTimeout(totalTimer);
+      }
+      // The payload is over (or abandoned). Releasing stdin lets the process
+      // exit on its own; an open pipe would otherwise keep the event loop
+      // alive until the host kills the hook.
+      try {
+        process.stdin.pause();
+        process.stdin.destroy();
+      } catch {
+        // A closed stdin is already fine.
+      }
+      resolve(input);
+    };
+    const armIdle = () => {
+      if (idleMs <= 0) {
+        return;
+      }
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+      }
+      idleTimer = setTimeout(finish, idleMs);
+      idleTimer.unref?.();
+    };
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (chunk) => {
       input += chunk;
+      armIdle();
     });
-    process.stdin.on("end", () => resolve(input));
-    process.stdin.on("error", reject);
+    process.stdin.on("end", finish);
+    // A read error is not the agent's problem: record whatever arrived and let
+    // the caller's JSON handling decide.
+    process.stdin.on("error", finish);
+    armIdle();
+    if (totalMs > 0) {
+      totalTimer = setTimeout(finish, totalMs);
+      totalTimer.unref?.();
+    }
   });
 }
 
@@ -980,14 +1255,41 @@ async function run() {
       environment: process.env,
       initialize: true,
     });
-    const input = await readStdin();
+    const input = await readStdin({ environment: runtimeConfig.environment });
     const payload = JSON.parse(input || "{}");
-    const event = appendTraceEvent(payload, runtimeConfig.environment, {
+    const options = {
       source: getCliOption("source") || undefined,
       // WorkBuddy never writes its hook payload to stdin, so its hook
       // commands carry the event name as an explicit flag instead.
       eventName: getCliOption("event") || undefined,
-    });
+    };
+    // Hook-only clients publish no thinking or intermediate reply in their
+    // payloads; the transcript they name on the hook is the only place those
+    // artifacts exist. Read its new tail *before* writing, so the recovered
+    // steps land in the LOG in the order the model produced them, then write
+    // one batch (transcript events + the host event).
+    const recovered = recoverTranscriptEvents(
+      payload,
+      runtimeConfig.environment,
+      options,
+    );
+    // Recovered payloads carry their own `eventName` (Reasoning / AgentMessage)
+    // and must not inherit the host hook's `--event` flag: WorkBuddy always
+    // passes one, and a shared options object turned every recovered step into
+    // a second copy of the host event. Two batches keep the order — recovered
+    // steps first, then the host event — and give each its own naming rules.
+    if (recovered.length > 0) {
+      appendTraceEvents(recovered, runtimeConfig.environment, {
+        source: options.source,
+        cwd: options.cwd || payload.cwd || payload.payload?.cwd || null,
+        workspaceId:
+          payload.workspaceId ||
+          payload.workspace_id ||
+          options.workspaceId ||
+          undefined,
+      });
+    }
+    const event = appendTraceEvent(payload, runtimeConfig.environment, options);
     recorded = true;
     for (const diagnostic of runtimeConfig.diagnostics) {
       process.stderr.write(`${formatRuntimeConfigDiagnostic(diagnostic)}\n`);
@@ -1030,12 +1332,14 @@ module.exports = {
   createTraceEvent,
   createTraceLocator,
   createWorkspaceId,
-  inferCodexEventName,
+  inferChatGPTEventName,
   launchDashboardForEvents,
   markPreviewOpened,
   normalizeSource,
   openDashboard,
   readPreviewState,
+  readStdin,
+  recoverTranscriptEvents,
   redactString,
   redactValue,
   resolveAstroHome,

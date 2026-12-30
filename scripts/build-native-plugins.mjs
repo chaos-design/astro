@@ -21,8 +21,8 @@ const packageMetadata = JSON.parse(
 
 const pluginDefinitions = [
   {
-    directory: "codex-plugin",
-    manifest: join(".codex-plugin", "plugin.json"),
+    directory: "chatgpt-plugin",
+    manifest: join(".chatgpt-plugin", "plugin.json"),
   },
   {
     directory: "claude-plugin",
@@ -35,7 +35,7 @@ const pluginDefinitions = [
   {
     directory: "zcode-plugin",
     manifest: join(".zcode-plugin", "plugin.json"),
-    extraRuntimeFiles: ["zcode-adapter.cjs"],
+    extraRuntimeFiles: ["zcode-adapter.cjs", "zcode-rollout.cjs"],
   },
   {
     directory: "deepseek-plugin",
@@ -47,7 +47,15 @@ const runtimeFiles = [
   "runtime-config.cjs",
   "storage-paths.cjs",
   "trace-recorder.cjs",
+  "transcript-enrich.cjs",
+  "interaction-contract.mjs",
 ];
+// The mapping-rule engine has ONE implementation in shared/. It is mirrored
+// into each portable plugin so the service, the console and (when the opt-in
+// capture path is enabled) the hooks all execute byte-identical logic. Keep
+// this list separate from `runtimeFiles`: those live in plugin/, this one in
+// shared/.
+const sharedRuntimeFiles = ["mapping-rules.cjs"];
 const templateFiles = ["config.example.yaml", ".env.example"];
 const runtimeDependencies = ["dotenv", "yaml"];
 
@@ -92,6 +100,9 @@ for (const definition of pluginDefinitions) {
   mkdirSync(runtimeDir, { recursive: true });
   for (const file of [...runtimeFiles, ...(definition.extraRuntimeFiles ?? [])]) {
     copyFileSync(join(projectDir, "plugin", file), join(runtimeDir, file));
+  }
+  for (const file of sharedRuntimeFiles) {
+    copyFileSync(join(projectDir, "shared", file), join(runtimeDir, file));
   }
   copyRuntimeDependencies(runtimeDir);
   for (const file of templateFiles) {

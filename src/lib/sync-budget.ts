@@ -6,10 +6,15 @@
  * unattended tab cannot do that forever: once the budget is spent the stream is
  * closed (no network work, no re-derivation) and the header offers to resume.
  *
- * The budget is **wall-clock from the moment syncing (re)started**, not
+ * The budget is **wall-clock from the moment syncing started**, not
  * accumulated CPU time: it is a limit on how stale a view may become before the
  * user has to acknowledge it, and an extra accumulator would have to be
  * persisted, paused and resumed to buy nothing.
+ *
+ * Once the budget is spent the window is terminal for this page: the stream
+ * stays closed, raising the cap does not lift it, and the header chip is no
+ * longer a button. Only a fresh load (or a restarted service, which reloads
+ * the console) starts a new window with a new start time.
  */
 
 const HOUR_MS = 3_600_000;
@@ -39,15 +44,62 @@ export function getSyncStopDelay(
 }
 
 /**
- * Does a change of the cap reopen a stream the spent budget had closed?
+ * How the service card's uptime clock follows a sync pause.
  *
- * The cap is the only reason that kind of pause exists, so a cap that no
- * longer holds — still has time left, or is `off` — must not leave the
- * console stopped: the pause lifts at once, the clock starts over, and the
- * missed tail arrives as a fresh snapshot (the resume path), never as a
- * replay that would regrow the capped array. A cap whose time is already
- * spent (`delay <= 0`) keeps the stream stopped.
+ * The clock measures the service process, but the pause is deliberate: while
+ * the budget holds the stream stopped the clock stops counting too, and the
+ * uptime the service accrues during the pause is never displayed again —
+ * resuming continues from the frozen value instead of replaying the pause.
+ * A new service process owns a fresh clock (`resetUptimePause`), which is
+ * also the documented way out of a spent budget.
  */
-export function capChangeResumesSync(stopped: boolean, delay: number | null): boolean {
-  return stopped && (delay === null || delay > 0);
+export interface UptimePause {
+  /** Displayed value captured when the current pause began; null while running. */
+  frozenMs: number | null;
+  /** Service uptime accrued during past pauses; never displayed again. */
+  ignoredMs: number;
+}
+
+export function resetUptimePause(): UptimePause {
+  return { frozenMs: null, ignoredMs: 0 };
+}
+
+/**
+ * Move the pause state to match `paused`, observed at `rawUptimeMs` (the
+ * service uptime the clock would show unpause-aware). Pure: the component
+ * calls it from an effect and renders the result unchanged for repeat calls.
+ */
+export function applyUptimePause(
+  state: UptimePause,
+  rawUptimeMs: number,
+  paused: boolean,
+): UptimePause {
+  const raw = Math.max(0, rawUptimeMs);
+  if (paused) {
+    if (state.frozenMs !== null) {
+      return state;
+    }
+    return {
+      frozenMs: Math.max(0, raw - state.ignoredMs),
+      ignoredMs: state.ignoredMs,
+    };
+  }
+  if (state.frozenMs === null) {
+    return state;
+  }
+  return {
+    frozenMs: null,
+    ignoredMs: Math.max(0, raw - state.frozenMs),
+  };
+}
+
+/** What the clock shows under a pause state: the frozen value, or the raw uptime minus every ignored pause. */
+export function resolveDisplayedUptime(
+  state: UptimePause,
+  rawUptimeMs: number,
+): number {
+  if (state.frozenMs !== null) {
+    return state.frozenMs;
+  }
+  return Math.max(0, Math.max(0, rawUptimeMs) - state.ignoredMs);
 }

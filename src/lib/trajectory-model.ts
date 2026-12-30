@@ -1,5 +1,14 @@
 import type { AtomicFlowEvent, AtomicPhase } from "../vendor/atomic-flow/browser.ts";
 import type { HarnessNode, TraceEvent } from "../types/trace.ts";
+import {
+  buildPairDurations,
+  buildPairLinks,
+  type TracePairLink,
+} from "./trace-model.ts";
+import {
+  hashEventPrefixKey,
+  matchesEventPrefix,
+} from "./event-prefix.ts";
 
 const RUN_CONTEXT_KEYS = new Set([
   "session.resume",
@@ -19,6 +28,19 @@ export type TrajectoryAtom = {
   key: string;
   kind: string;
   label: string;
+  /**
+   * The span of the *paired* event this atom stands for (e.g. a `PreToolUse`
+   * closing on its `PostToolUse`), `null` when the event is not part of a
+   * closed pair. Sourced from `buildPairDurations`, the single pairing truth.
+   */
+  pairDuration: number | null;
+  /**
+   * The marker for the closed pair this atom belongs to, `null` when the event
+   * has no partner. Sourced from `buildPairLinks`; both halves carry the same
+   * `pairId` so the LOG and trajectory can mark the rows as one unit and jump
+   * between them.
+   */
+  pairLink: TracePairLink | null;
   occurredAt: string;
   sequence: number;
   status: "complete" | "failed" | "idle" | "running" | "waiting";
@@ -32,6 +54,16 @@ export type TrajectoryTurn = {
   duration: number;
   event: TraceEvent;
   occurredAt: string;
+  /**
+   * Number of closed pairs whose start event belongs to this turn. One tool
+   * call projects into several atoms, so the atom count is not the pair count.
+   */
+  pairCount: number;
+  /**
+   * Sum of the closed-pair spans in this turn (unpaired events excluded).
+   * Each pair contributes once, however many atoms it projects into.
+   */
+  totalPairDuration: number;
   status: TrajectoryAtom["status"];
   summary: string;
   turn: number;
@@ -130,7 +162,11 @@ function normalizeSlotStatus(status: string): TrajectoryMapSlot["status"] {
   if (status === "failed") {
     return "failed";
   }
-  if (status === "active" || status === "running") {
+  // A run blocked on the user is still executing: a waiting User Question atom
+  // must light up in the lane overview instead of reading as idle. This matches
+  // `isLiveRunStatus`, so the trajectory, RUN HISTORY and the Live button agree
+  // on what "running now" means.
+  if (status === "active" || status === "running" || status === "waiting") {
     return "active";
   }
   if (status === "complete" || status === "completed") {
@@ -144,7 +180,7 @@ function normalizeSlotStatus(status: string): TrajectoryMapSlot["status"] {
  * The bucket is derived from the lane's own node count, so a lane with a few
  * nodes keeps one slot each while a 10k-node lane collapses into a readable
  * sequence of ranges. Status and tone come from the bucket's most severe node
- * (failed > running > waiting > complete), which keeps hot spots visible.
+ * (failed > running/waiting > complete > idle), which keeps hot spots visible.
  */
 export function buildTrajectoryMapSlots(
   nodes: readonly MapSlotNode[],
@@ -195,57 +231,233 @@ export function buildTrajectoryMapSlots(
   return slots;
 }
 
+/**
+ * A numeric turn identity, or `null` for an opaque one.
+ *
+ * Numbered sources print the number themselves (DeepSeek Harness writes its
+ * `data.turn` as `"5"` on the envelope and as `5` in the payload), so the two
+ * spellings have to normalize to one identity — otherwise they read as two
+ * different turns and the LOG splits one loop into two groups.
+ */
+function numericTurn(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+/**
+ * The turn a source reports for an event, or `null` when it names no turn.
+ *
+ * Some sources carry a stable native turn identity — DeepSeek Harness sets
+ * `event.turnId` (its `data.turn`) on every event inside one loop, and a few
+ * adapters surface a numeric `payload.turn` / `payload.iteration`. When a
+ * batch has *any* of that, the source is authoritative and we must group by
+ * it: mixing it with a separate prompt/loop counter is exactly what made the
+ * LOG pane fragment a single turn into many near-empty separators.
+ */
+function turnKeyFor(event: TraceEvent): string | number | null {
+  const native = numericTurn(event.turnId);
+  if (native !== null) {
+    return native;
+  }
+  if (event.turnId) {
+    return event.turnId;
+  }
+  return numericTurn(event.payload?.turn ?? event.payload?.iteration);
+}
+
+/** Whether this event names a source turn rather than needing inference. */
+export function hasTurnIdentity(event: TraceEvent): boolean {
+  return turnKeyFor(event) !== null;
+}
+
+type TurnIndexFoldSlot = {
+  count: number;
+  hashes: number[];
+  /** Authoritative sources read turn ids; hook sources infer from structure. */
+  authoritative: boolean;
+  turnByEventId: Map<string, number>;
+  // Authoritative fold state.
+  numberByTurnKey: Map<string | number, number>;
+  usedTurnNumbers: Set<number>;
+  nextOrdinal: number;
+  highestTurn: number;
+  /** Events before the first named turn, assigned once that turn appears. */
+  pendingTurnIds: string[];
+  currentTurn: number;
+  // Structural fold state.
+  hasSeenPrompt: boolean;
+  loopClosed: boolean;
+};
+
+const TURN_FOLD_SLOT_LIMIT = 4;
+// Turn numbering is order-sensitive: one rewritten identity can renumber every
+// later event, so verify every folded position (hashes are cached per event).
+const TURN_FOLD_CHECKPOINTS = Number.POSITIVE_INFINITY;
+const turnFoldSlots: TurnIndexFoldSlot[] = [];
+const turnIndexCache = new WeakMap<
+  object,
+  { count: number; map: ReadonlyMap<string, number> }
+>();
+const turnEventHashCache = new WeakMap<TraceEvent, number>();
+
+function turnEventHash(event: TraceEvent): number {
+  const cached = turnEventHashCache.get(event);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const hash = hashEventPrefixKey(
+    `${event.id}\u0000${event.capturedAt}\u0000${event.eventName}\u0000${turnKeyFor(event) ?? ""}`,
+  );
+  turnEventHashCache.set(event, hash);
+  return hash;
+}
+
+function newTurnFoldSlot(authoritative: boolean): TurnIndexFoldSlot {
+  return {
+    count: 0,
+    hashes: [],
+    authoritative,
+    turnByEventId: new Map(),
+    numberByTurnKey: new Map(),
+    usedTurnNumbers: new Set(),
+    nextOrdinal: 1,
+    highestTurn: 0,
+    pendingTurnIds: [],
+    currentTurn: authoritative ? 0 : 1,
+    hasSeenPrompt: false,
+    loopClosed: false,
+  };
+}
+
+function hasTurnIdentityAfter(
+  events: readonly TraceEvent[],
+  from: number,
+): boolean {
+  for (let index = from; index < events.length; index += 1) {
+    if (hasTurnIdentity(events[index])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Fold a slice into an existing slot. The authoritative branch preserves the
+ * original two-pass semantics: an event before the first named turn belongs to
+ * that first turn, a native number larger than any seen keeps its value, and an
+ * opaque or regressed identity takes the next unused ordinal. The structural
+ * branch carries only its three counters forward.
+ */
+function foldTurnRange(
+  slot: TurnIndexFoldSlot,
+  events: readonly TraceEvent[],
+  from: number,
+  to: number,
+): void {
+  for (let index = from; index < to; index += 1) {
+    const event = events[index];
+    slot.hashes[index] = turnEventHash(event);
+    if (slot.authoritative) {
+      const key = turnKeyFor(event);
+      if (key === null) {
+        if (slot.currentTurn > 0) {
+          slot.turnByEventId.set(event.id, slot.currentTurn);
+        } else {
+          slot.pendingTurnIds.push(event.id);
+        }
+        continue;
+      }
+      let assigned = slot.numberByTurnKey.get(key);
+      if (assigned === undefined) {
+        const native = typeof key === "number" ? key : null;
+        if (native !== null && native > slot.highestTurn) {
+          assigned = native;
+        } else {
+          while (slot.usedTurnNumbers.has(slot.nextOrdinal)) {
+            slot.nextOrdinal += 1;
+          }
+          assigned = slot.nextOrdinal;
+        }
+        slot.numberByTurnKey.set(key, assigned);
+        slot.usedTurnNumbers.add(assigned);
+        slot.highestTurn = Math.max(slot.highestTurn, assigned);
+        if (assigned >= slot.nextOrdinal) {
+          slot.nextOrdinal = assigned + 1;
+        }
+        for (const pendingId of slot.pendingTurnIds) {
+          slot.turnByEventId.set(pendingId, assigned);
+        }
+        slot.pendingTurnIds.length = 0;
+      }
+      slot.currentTurn = assigned;
+      slot.turnByEventId.set(event.id, assigned);
+      continue;
+    }
+
+    if (event.eventName === "UserPromptSubmit") {
+      if (slot.hasSeenPrompt) {
+        slot.currentTurn += 1;
+      }
+      slot.hasSeenPrompt = true;
+      slot.loopClosed = false;
+    } else if (
+      slot.loopClosed &&
+      ["Reasoning", "PreToolUse", "AgentMessage"].includes(event.eventName)
+    ) {
+      slot.currentTurn += 1;
+      slot.loopClosed = false;
+    }
+    slot.turnByEventId.set(event.id, slot.currentTurn);
+    if (["PostToolUse", "PostToolUseFailure"].includes(event.eventName)) {
+      slot.loopClosed = true;
+    }
+  }
+}
+
+/**
+ * One turn index per event array, folded across streaming batches. A per-array
+ * WeakMap alone is cold on every batch (each array is new), so matched prefixes
+ * are folded forward in a bounded slot pool. An append only adds new ids and
+ * never renumbers the prefix, so callers may retain the map across batches;
+ * a rewritten prefix always gets a fresh slot and a fresh map. An appended
+ * event that introduces the first named turn flips inference to authoritative
+ * numbering and starts that fresh slot too.
+ */
 export function buildTraceTurnIndex(
   events: readonly TraceEvent[],
 ): ReadonlyMap<string, number> {
-  const turnByEventId = new Map<string, number>();
-  const explicitTurns = new Map<string, number>();
-  let currentTurn = 1;
-  let hasSeenPrompt = false;
-  let loopClosed = false;
-
-  for (const event of events) {
-    const payloadTurn = event.payload.turn ?? event.payload.iteration;
-    const numericTurn =
-      typeof payloadTurn === "number" &&
-      Number.isSafeInteger(payloadTurn) &&
-      payloadTurn > 0
-        ? payloadTurn
-        : undefined;
-
-    if (numericTurn !== undefined) {
-      currentTurn = numericTurn;
-    } else if (event.turnId) {
-      const knownTurn = explicitTurns.get(event.turnId);
-      if (knownTurn !== undefined) {
-        currentTurn = knownTurn;
-      } else {
-        const assignedTurn = Math.max(currentTurn, explicitTurns.size + 1);
-        explicitTurns.set(event.turnId, assignedTurn);
-        currentTurn = assignedTurn;
-      }
-    } else if (event.eventName === "UserPromptSubmit") {
-      if (hasSeenPrompt) {
-        currentTurn += 1;
-      }
-      hasSeenPrompt = true;
-      loopClosed = false;
-    } else if (
-      loopClosed &&
-      ["Reasoning", "PreToolUse", "AgentMessage"].includes(event.eventName)
-    ) {
-      currentTurn += 1;
-      loopClosed = false;
-    }
-
-    turnByEventId.set(event.id, currentTurn);
-
-    if (["PostToolUse", "PostToolUseFailure"].includes(event.eventName)) {
-      loopClosed = true;
+  const exact = turnIndexCache.get(events);
+  if (exact && exact.count === events.length) {
+    return exact.map;
+  }
+  let slot = turnFoldSlots.find(
+    (candidate) =>
+      matchesEventPrefix(
+        candidate.hashes,
+        events,
+        candidate.count,
+        turnEventHash,
+        TURN_FOLD_CHECKPOINTS,
+      ) &&
+      (candidate.authoritative || !hasTurnIdentityAfter(events, candidate.count)),
+  );
+  if (!slot) {
+    slot = newTurnFoldSlot(hasTurnIdentityAfter(events, 0));
+    turnFoldSlots.push(slot);
+    if (turnFoldSlots.length > TURN_FOLD_SLOT_LIMIT) {
+      turnFoldSlots.shift();
     }
   }
-
-  return turnByEventId;
+  foldTurnRange(slot, events, slot.count, events.length);
+  slot.count = events.length;
+  turnIndexCache.set(events, { count: events.length, map: slot.turnByEventId });
+  return slot.turnByEventId;
 }
 
 export function buildTrajectoryModel(
@@ -256,6 +468,14 @@ export function buildTrajectoryModel(
   const traceEventById = new Map(events.map((event) => [event.id, event]));
   const turnByEventId = buildTraceTurnIndex(events);
   const nodeByKey = new Map(nodes.map((node) => [node.data.key, node]));
+  // Single pairing truth: closed start→end spans by trace-event id. Unpaired
+  // events are absent, so an atom reads `null` and the UI omits its badge.
+  const pairDurations = buildPairDurations(events);
+  // The partner of each event (the other half of its closed pair); `null`
+  // when the event has no partner, so the link marker is omitted.
+  // Same turn index the atoms use, so a pair marker's turn prefix always
+  // agrees with the trajectory group that contains the atom.
+  const pairLinks = buildPairLinks(events, turnByEventId);
   const aggregated = new Map<string, MutableTrajectoryAtom>();
 
   for (const atomicEvent of atomicEvents) {
@@ -277,6 +497,8 @@ export function buildTrajectoryModel(
     const existing = aggregated.get(aggregateKey);
     const node = nodeByKey.get(atomicEvent.atom.key);
     const nextStatus = statusForPhase(atomicEvent.phase);
+    const pairDuration = pairDurations.get(traceEvent.id) ?? null;
+    const pairLink = pairLinks.get(traceEvent.id) ?? null;
 
     if (existing) {
       existing.count += 1;
@@ -286,6 +508,8 @@ export function buildTrajectoryModel(
       );
       existing.event = traceEvent;
       existing.lastOccurredAt = atomicEvent.occurredAt;
+      existing.pairDuration = pairDuration;
+      existing.pairLink = pairLink;
       existing.status =
         existing.status === "failed" ? "failed" : nextStatus;
       existing.summary =
@@ -306,6 +530,8 @@ export function buildTrajectoryModel(
       label: atomicEvent.atom.label,
       lastOccurredAt: atomicEvent.occurredAt,
       occurredAt: atomicEvent.occurredAt,
+      pairDuration,
+      pairLink,
       sequence: atomicEvent.sequence,
       status: nextStatus,
       summary:
@@ -340,6 +566,25 @@ export function buildTrajectoryModel(
       const hasFailure = turnAtoms.some((atom) => atom.status === "failed");
       const hasWaiting = turnAtoms.some((atom) => atom.status === "waiting");
       const hasRunning = turnAtoms.some((atom) => atom.status === "running");
+      // Only closed pairs contribute; an open tool call or a lone reasoning
+      // atom has no span to add and is excluded from the total. One closed
+      // pair projects into several atoms (and both halves carry the same
+      // span), so group by pair identity before summing — a plain atom sum
+      // multiplied every pair by its atom count. `pairLink.turn` is the start
+      // event's turn, so a pair is counted in exactly one turn even when its
+      // result lands in a later one.
+      const pairDurationsByPair = new Map<string, number>();
+      for (const atom of turnAtoms) {
+        const link = atom.pairLink;
+        if (!link || link.turn !== turn || atom.pairDuration === null) {
+          continue;
+        }
+        pairDurationsByPair.set(link.pairId, atom.pairDuration);
+      }
+      const totalPairDuration = [...pairDurationsByPair.values()].reduce(
+        (total, duration) => total + duration,
+        0,
+      );
       return {
         atoms: turnAtoms,
         duration: Math.max(
@@ -356,6 +601,8 @@ export function buildTrajectoryModel(
               ? "running"
               : "complete",
         summary: last.summary,
+        pairCount: pairDurationsByPair.size,
+        totalPairDuration,
         turn,
       };
     }),

@@ -53,7 +53,7 @@ pnpm start        # 服务：127.0.0.1:5678，托管 dist/
 
 `config.yaml` 字段：`server.host` / `server.port` / `server.maxBodyBytes` /
 `server.corsOrigins`、`runtime.autoOpen`、`storage.traceDir` /
-`storage.projectDir`、`clients.{codex,claude,deepseek,workbuddy}.{home,command}`
+`storage.projectDir`、`clients.{chatgpt,claude,deepseek,workbuddy}.{home,command}`
 （完整注释见仓库根目录的 `config.example.yaml`）。
 
 **优先级**：显式 CLI 参数 → 继承的进程环境变量 → 升级兼容的旧变量（
@@ -78,19 +78,28 @@ pnpm start        # 服务：127.0.0.1:5678，托管 dist/
 | `ASTRO_OPEN_SOURCE` / `ASTRO_OPEN_SESSION` | 未设置 | 记录器启动服务时传入的深度链接来源与 session |
 | `ASTRO_TAKEOVER` | 内部 | 原地重启标记，继任进程继承同端口；勿手工设置 |
 | `ASTRO_RESTART_COUNT` / `ASTRO_RESTARTED_AT` | 内部 | 原地重启的计数与时间戳，`/api/health` 会报告 |
+| `ASTRO_AUTO_APPROVE_EVENTS` | `PreToolUse,PermissionRequest` | 可选决策 Hook 响应的 hook 事件，逗号或竖线分隔 |
+| `ASTRO_AUTO_APPROVE_TOOLS` | `AskUserQuestion,ExitPlanMode` | 允许自动批准的工具白名单 |
+| `ASTRO_AUTO_APPROVE_ANSWER` | `first` | 自动选择的问题选项：`first` / `last` / `all`（全部选项逗号连接，用于多选） |
+| `ASTRO_AUTO_APPROVE_ANSWERS` | 未设置 | 按问题原文指定答案的 JSON 映射，优先于自动选项 |
+| `ASTRO_AUTO_APPROVE_INPUT_FIELD` | `updatedInput` | CodeBuddy 的 `PreToolUse` 需设为 `modifiedInput` |
+
+`ASTRO_AUTO_APPROVE_*` 由宿主 Hook 进程继承，ASTRO 服务与记录器都不读取；其余
+`ASTRO_*` 属于本地服务运行时。可选决策 Hook 默认不安装，配置、校验与卸载见
+`docs/plugin-installation.md`。
 
 ### 2.5 启用各客户端的采集
 
-- **直接 Hook（通用）**：`pnpm install-plugins [--clients codex,claude,...]`。
+- **直接 Hook（通用）**：`pnpm install-plugins [--clients chatgpt,claude,...]`。
   自动把记录器、`dist/`、`server/` 与 `config.yaml` 装进
   `<ASTRO_HOME>/plugins/astro/` 并写好各客户端的 hook 配置；`dist/` 缺失时
   先自动执行 `pnpm build`（`--no-build` 可跳过）。
 - **原生插件**：先 `pnpm build:native-plugins`（把运行时同步进
   `*-plugin/` 并打版本号），再按客户端安装：
-  - Codex：`codex plugin add astro-codex-local`
-  - Claude Code：`claude plugin add astro-claude-local`
-  - WorkBuddy：`codebuddy plugin add astro-workbuddy-local`
-  - DeepSeek Harness：`dsh plugin add cordis --source ~/.astrox/plugins/astro`
+  - ChatGPT：`chatgpt plugin add astro@astro-local`
+  - Claude Code：`claude plugin install astro@astro-local --scope user`
+  - WorkBuddy：`codebuddy plugin add astro@astro-local`
+  - DeepSeek Harness：`dsh plugin --profile web add file:~/.astrox/plugins/astro/deepseek-plugin`（安装后用 `dsh --profile web --dump-config` 确认 `astro-trace` 已出现在配置树中）
 - **独立安装器**：ZCode（`pnpm install-zcode-plugin`）、OpenCode
   （`pnpm install-opencode-plugin`）、Pi（`pnpm install-pi-plugin`）。
 
@@ -157,13 +166,28 @@ astrox status|start|stop|restart|update|logs|doctor|path|open|info
 <https://chaos-design.github.io/astro/>，追加 `?demo=1` 即可用示例数据体验：
 
 - 每次 push/PR 到 `main`：构建控制台、跑 `verify-console-build` 校验（相对
-  资源、自带图标与示例数据集、无文档站标记），上传 `console-dist` 工件。
-- **Deploy 任务在 push 时自动发布**：推送到 `main`（正式发布）或工作流
-  `push` 清单里登记的滚动预览分支（如进行中的 feature 分支——合并前即可拿到
-  预览 URL；分支合并后把它从清单移除）都会把*该分支*的构建发布到**同一个**
-  Pages 站点，最近一次命中的构建胜出。
-- 手动 `workflow_dispatch` 从**任何分支**都能跑：用于重新发布已不在
-  push 清单里的分支（如合并后删掉的测试分支）。
+  资源、favicon 与示例数据集、无文档站标记），上传 `console-dist` 工件。
+- **Deploy 任务在 push 时自动发布**：推送到 `main`（正式发布）、`feat/**`、
+  `feature/**`、`fix/**` 或 `hotfix/**` 分支都会把*该分支*的构建发布到**同一个**
+  Pages 站点，最近一次命中的
+  构建胜出。分支过滤用前缀匹配（`feat/**`、`feature/**`、`fix/**`、`hotfix/**`），新建分支不需要改工作流，
+  每次提交都能在线上验证改动。
+- 「最近一次命中胜出」跨分支也成立，靠两层并发控制。workflow 级
+  `concurrency` 分组不按 ref（`console-preview-ci-<lane>`、`cancel-in-progress:
+  true`）：任何新触发的 push/手动运行都会取消**所有分支**上正在跑的
+  push/手动运行——CI 竞速，更慢的旧构建不再有机会反超更新的构建。PR 构建走
+  独立 lane（`-pr`），不参与这条竞速——否则开了 PR 的 feature 分支会失去
+  Pages 预览（PR 运行在 push 运行刚入队后入队、不发布，会把它取消掉）。
+  deploy 任务另加一层 job 级 `concurrency` 分组（`console-preview-pages`、
+  `cancel-in-progress: true`）：即使两个部署同时进队列也会串行，被取代的
+  立即取消，过期的构建不会覆盖更新一次的 Pages 页面。
+- 仓库设置里的 `github-pages` 环境也必须放行同样的前缀：Settings →
+  Environments → `github-pages` → Deployment branches and tags 添加 `feat/*`、
+  `feature/*`、`fix/*` 和
+  `hotfix/*`。只改工作流不够——环境策略在任务分配 runner 之前就会拒绝，日志表现
+  为「Branch is not allowed to deploy to github-pages」且没有任何步骤。
+- 手动 `workflow_dispatch` 从**任何分支**都能跑：用于重新发布前缀不匹配的分支
+  （如 `docs/**` 或已删除的测试分支）。
 
 约束：Pages 单站点只放**控制台**，不放文档站（两者互斥，workflow 注释与
 `verify-console-build` 都保证这一点）；文档站走自己的托管路径（Vercel 合并
