@@ -1,0 +1,29 @@
+# Gates the split PR behind its parent: this workflow exists only on the
+# `fix/chatgpt-capture` head, so only that PR ever reports this check.
+# While dependency PR #41 (feat/atom-mapping-rules) is unmerged, the check
+# fails and the gate says so; once #41 lands on main it passes on the next
+# re-run (or when the PR syncs), unblocking the merge.
+name: pr-dependency
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  wait-for-dependency:
+    name: pr-depends-on-41
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for dependency PR #41 to merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls/41"
+          merged=$(curl -fsSL -H "Authorization: token $GH_TOKEN" "$api" | grep -c '"merged": *true' || true)
+          if [ "$merged" -ge 1 ]; then
+            echo "Dependency PR #41 is merged into main — this PR is unblocked. Un-draft it and merge."
+            exit 0
+          fi
+          echo "::error::Dependency PR #41 (feat/atom-mapping-rules) is not merged into main yet. Merge #41 first; this check re-runs and passes on the next PR sync or workflow_dispatch."
+          exit 1
