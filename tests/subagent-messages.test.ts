@@ -484,8 +484,8 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(styles, /\.toolbar-agent-badge \{/);
   assert.match(styles, /\.agent-context-seg \{/);
   assert.match(styles, /\.atomic-log__role-icon \{/);
-  assert.match(styles, /\.atomic-log__seq \{/);
-  assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 44px 6px/);
+  assert.match(styles, /\.atomic-log__seq \{[\s\S]*?flex-direction: column/);
+  assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 34px 6px/);
   assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="main"\]/);
   assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="subagent"\]/);
   assert.doesNotMatch(styles, /\.agent-identity-card/);

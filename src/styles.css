@@ -9343,7 +9343,7 @@ pre,
   min-width: 0;
   position: relative;
   min-height: 46px;
-  grid-template-columns: 44px 6px minmax(42px, 1fr) 68px;
+  grid-template-columns: 34px 6px minmax(42px, 1fr) 68px;
   align-items: center;
   gap: 4px;
   padding: 5px 6px;
@@ -9404,15 +9404,17 @@ pre,
   text-align: right;
 }
 
-/* LOG row sequence cell: the #NNN number plus a tiny role icon (Bot = main,
-   GitFork = child). The icon alone marks the role; hovering it shows the full
-   identity / trigger / correlation / fan-in-out / data-passing tooltip. */
+/* LOG row sequence cell: the #NNN number on top with a tiny role icon (Bot =
+   main, GitFork = child) stacked underneath it. The icon alone marks the role;
+   hovering it shows the full identity / trigger / correlation / fan-in-out /
+   data-passing tooltip. */
 .atomic-log__row .atomic-log__seq {
   display: inline-flex;
   min-width: 0;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
 }
 
 .atomic-log__seq-num {

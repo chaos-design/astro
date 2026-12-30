@@ -847,7 +847,7 @@ The inspector provides:
   `PARENT · <main>` jump and `FAN-OUT i/N` / `FAN-IN i/N` positions; the hover
   card adds `ROLE`, `TRIGGERED BY`, `CORRELATION`, `DATA TO CHILD` and
   `DATA FROM CHILD`. LOG rows no longer put a role text badge before the
-  name: the role mark moves into the sequence cell as a small icon next to
+  name: the role mark moves into the sequence cell as a small icon stacked below
   `#NNN` (Bot for main, GitFork for child, colored by role), whose hover title
   carries the full identity, trigger, correlation keys, fan-in/out and data
   summaries, while a click keeps the existing selection/locate tracing; child runs use the same live and `N LIVE` judgement
