@@ -330,13 +330,14 @@ async function main() {
     await sleep(2500);
 
     // Scope the console to an agent that actually owns runs in the window,
-    // like a reader would: the picker opens a searchable popover.
-    await click(cdp, '.platform-select[aria-label="切换智能体平台"]');
-    await waitUntil(cdp, "document.querySelector('.agent-select__list') !== null");
+    // like a reader would: the picker opens a searchable popover (a Radix
+    // layer: open it with a pointer sequence, not a bare click).
+    await pointerClick(cdp, 'document.querySelector(\'.platform-select[aria-label="切换智能体平台"]\')');
+    await waitUntil(cdp, "document.querySelector('.searchable-picker__list') !== null");
     await sleep(400);
     await clickElement(
       cdp,
-      `[...document.querySelectorAll('.agent-select__option')].find((el) => el.textContent?.includes(${JSON.stringify(AGENT)}))`,
+      `[...document.querySelectorAll('.searchable-picker__option')].find((el) => el.textContent?.includes(${JSON.stringify(AGENT)}))`,
     );
     await waitUntil(
       cdp,
