@@ -353,7 +353,10 @@
     event-key role icon and the Agent view step role badges and FAN-OUT /
     FAN-IN blocks all read that one module. A prompt run stays closed at its
     terminal event, but a late `SubagentStart` / `SubagentStop` mirror still
-    binds to the prompt that launched it; the inbound data pass prefers
+    binds to the prompt that launched it — and while a spawned child has not
+    returned, the run revives to `active` (detail `N sub agents running
+    (original <reason>)`) until the fan-in lands, then settles back onto its
+    terminal state; the inbound data pass prefers
     result / output / response / error over the task description.
     The displayed message's execution
     time sits in the Agent transcript header: it reads the root display state

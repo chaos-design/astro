@@ -72,6 +72,7 @@ import { AgentSelect } from "./components/agent-select";
 import {
   AgentContextBar,
   AgentScopeSelect,
+  agentReturnState,
 } from "./components/agent-scope-switcher";
 import {
   ConsoleNotices,
@@ -7074,6 +7075,12 @@ export default function App() {
   const activeAgentSummary = activeSession
     ? sessionAgentSummary(activeSession.key, subagentMessageGraph)
     : null;
+  // Return-state of the active child agent (surface when reading subagent
+  // messages: the header and the communication panel share one definition).
+  const activeAgentState =
+    activeAgentSummary?.identity.role === "subagent" && activeAgentSummary.link
+      ? agentReturnState(activeAgentSummary.link)
+      : null;
   const agentScopeTargets = activeSession
     ? agentSwitchTargets(activeSession.key, subagentMessageGraph)
     : [];
@@ -9156,6 +9163,15 @@ export default function App() {
                           : ""}{" "}
                         · {activeEvents.length} events
                       </span>
+                      {activeAgentState ? (
+                        <span
+                          className="toolbar-agent-status"
+                          data-state={activeAgentState.state}
+                          title={activeAgentState.title}
+                        >
+                          {activeAgentState.text}
+                        </span>
+                      ) : null}
                     </span>
                     <AgentContextBar
                       onOpenSession={(key) => selectSession(key)}

@@ -467,8 +467,10 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(switcher, /"agent-switch-item"/);
   assert.match(switcher, /AgentScopeSelect/);
   assert.match(switcher, /export function AgentContextBar/);
-  assert.match(switcher, /function ContextSegment/);
-  assert.match(switcher, /agent-context-seg/);
+  assert.match(switcher, /function ContextCell/);
+  assert.match(switcher, /agent-context-grid/);
+  assert.match(switcher, /agent-context-cell/);
+  assert.match(switcher, /export function agentReturnState/);
   assert.match(switcher, /export function AgentScopeSelect/);
   assert.match(switcher, /className="agent-switch-menu"/);
   assert.match(switcher, /className="agent-switch-item__avatar"/);
@@ -500,7 +502,11 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(transcript, /TRIGGERED BY/);
   assert.match(styles, /\.agent-context-bar \{/);
   assert.match(styles, /\.toolbar-agent-badge \{/);
-  assert.match(styles, /\.agent-context-seg \{/);
+  assert.match(styles, /\.agent-context-grid \{/);
+  assert.match(styles, /\.agent-context-cell \{/);
+  assert.match(styles, /\.toolbar-agent-status,/);
+  assert.match(styles, /\.agent-comm-trigger \{/);
+  assert.match(styles, /\.agent-comm-menu \{/);
   assert.match(styles, /\.atomic-log__role-icon \{/);
   assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 27px 6px/);
   assert.match(styles, /\.agent-scope-select \{/);
@@ -557,9 +563,12 @@ test("late SubagentStart/Stop mirrors after the run terminal still bind to the t
   const mainRun = promptRunsBySession.get(main.key)![0];
   const [link] = graph.links;
 
-  // The closed run stays closed at its terminal event; the late mirrors are
-  // attributed to the prompt that launched them instead of reading 未捕获.
-  assert.equal(mainRun.events.length, 2);
+  // The late mirrors join the run that launched them (traceable in LOG /
+  // AGENT RECORD) instead of reading 未捕获; both spawned and returned, so
+  // the run settles back onto its terminal state.
+  assert.equal(mainRun.events.length, 4);
+  assert.equal(mainRun.status, "complete");
+  assert.equal(mainRun.events.at(-1)?.eventName, "SubagentStop");
   assert.equal(link.parentMessageKey, mainRun.key);
   assert.equal(link.parentMessageTitle, "Launch a child");
   assert.equal(link.spawnSequence, 3);
@@ -599,8 +608,14 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
   assert.match(app, /className="agent-header-block"/);
+  assert.match(app, /className="toolbar-agent-status"/);
+  assert.match(app, /agentReturnState/);
   assert.match(app, /className="agent-header-block"[\s\S]{0,2600}<AgentContextBar/);
   assert.match(surface, /<AgentCommunicationPanel/);
+  assert.match(communication, /agent-comm-trigger/);
+  assert.match(communication, /agent-comm-menu/);
+  assert.match(communication, /<PopoverTrigger/);
+  assert.match(communication, /agent-comm-nav__status/);
   assert.match(surface, /graph=\{subagentGraph\}/);
   assert.match(surface, /summary=\{agentSummary\}/);
   assert.match(communication, /export function AgentCommunicationPanel/);

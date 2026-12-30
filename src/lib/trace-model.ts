@@ -1038,6 +1038,37 @@ function getTraceRunState(
 }
 
 /**
+ * Whether this event is one of the agent-communication mirror events a host
+ * writes for delegated children (`SubagentStart` / `SubagentStop`).
+ */
+function isSubagentMirrorEvent(event: TraceEvent): boolean {
+  return (
+    event.eventName === "SubagentStart" || event.eventName === "SubagentStop"
+  );
+}
+
+/**
+ * How many spawned children in a mirror tail have not returned yet: a
+ * `SubagentStart` opens its origin, a `SubagentStop` closes it. Events without
+ * attribution count through their own id so an unattributed mirror can never
+ * leak a permanent "running" state.
+ */
+function countUnreturnedSpawns(mirrors: readonly TraceEvent[]): number {
+  const open = new Set<string>();
+  for (const event of mirrors) {
+    const origin =
+      getSubagentAttribution(event)?.origin ?? event.id;
+    if (event.eventName === "SubagentStart") {
+      open.add(origin);
+    } else {
+      open.delete(origin);
+    }
+  }
+  return open.size;
+}
+
+/**
+ * Resume a run-state fold that stopped at an earlier point: fold only the/**
  * Resume a run-state fold that stopped at an earlier point: fold only the
  * appended slice starting from the previous final state. Used by the
  * streaming projection so a long live session is not re-walked in full on
@@ -1248,26 +1279,46 @@ export function buildSessionPromptRuns(
         isWaitingTraceEvent(event, waitingEvents)
       );
     const terminalIndex = promptWindow.findLastIndex(closesWindow);
-    const events =
+    const closedEvents =
       terminalIndex >= 0
         ? promptWindow.slice(0, terminalIndex + 1)
         : promptWindow;
+    // A run closes at its terminal event, but a host may keep writing
+    // agent-communication mirrors afterwards — the main message timed out or
+    // stopped while its delegated children were still running. Those mirrors
+    // are this message's own flow: extend the run with them so LOG / AGENT
+    // RECORD can trace the handoffs, and keep the message alive (status
+    // active, clock advancing to the newest mirror) while a spawned child has
+    // not returned. Once every child returned (fan-in complete) the run
+    // settles back onto its terminal state with the updated data.
+    const trailingMirrors =
+      terminalIndex >= 0
+        ? promptWindow.slice(terminalIndex + 1).filter(isSubagentMirrorEvent)
+        : [];
+    const events = trailingMirrors.length
+      ? [...closedEvents, ...trailingMirrors]
+      : closedEvents;
     const prompt = events[0];
     if (!prompt) {
       throw new Error(`Prompt run ${session.key}:${index} has no events.`);
     }
     const start = getEventTimestamp(prompt);
     const end = getEventTimestamp(events.at(-1) || prompt);
-    const observed = getTraceRunState(events, waitingEvents);
+    const observed = getTraceRunState(closedEvents, waitingEvents);
+    const unreturnedSpawns = countUnreturnedSpawns(trailingMirrors);
+    const childActive = unreturnedSpawns > 0;
     // A Prompt that is followed by another Prompt ended when the next one
     // began, even though it reported no terminal event of its own.
     const superseded =
-      observed.status === "active" && index < promptIndexes.length - 1;
+      (observed.status === "active" || childActive) &&
+      index < promptIndexes.length - 1;
     const status: TraceRunStatus = superseded
       ? "complete"
-      : observed.status === "active"
-        ? session.status
-        : observed.status;
+      : childActive
+        ? "active"
+        : observed.status === "active"
+          ? session.status
+          : observed.status;
 
     return {
       key: `${session.key}::prompt::${prompt.id}`,
@@ -1289,10 +1340,16 @@ export function buildSessionPromptRuns(
       status,
       terminalReason: superseded
         ? "completed"
-        : status === "active" || status === "waiting"
+        : childActive
           ? null
-          : observed.reason,
-      statusDetail: superseded ? null : observed.detail,
+          : status === "active" || status === "waiting"
+            ? null
+            : observed.reason,
+      statusDetail: superseded
+        ? null
+        : childActive
+          ? `${unreturnedSpawns} 个子 Agent 执行中${observed.reason ? `（原任务 ${observed.reason}）` : ""}`
+          : observed.detail,
       resumedFromFailure: observed.resumedFromFailure,
       toolCount: events.filter(
         (event) => event.eventName === "PreToolUse",

@@ -16,6 +16,59 @@ import {
 import { formatLogSequence } from "@/lib/trace-model";
 import { cn } from "@/lib/utils";
 
+/** Return-state of a delegated child: what happened to the sub agent itself. */
+export function agentReturnState(link: SubagentMessageLink): {
+  text: string;
+  state: "returned" | "running" | "waiting" | "failed" | "ended";
+  title: string;
+} {
+  if (link.returned) {
+    return {
+      text: "已返回",
+      state: "returned",
+      title: `已捕获 SubagentStop · FAN-IN ${describeSubagentFanin(link)}`,
+    };
+  }
+  switch (link.childSessionStatus) {
+    case "active":
+      return {
+        text: "运行中 · 等待返回",
+        state: "running",
+        title: "子 Agent 会话仍在执行，尚未捕获 SubagentStop",
+      };
+    case "waiting":
+      return {
+        text: "等待中",
+        state: "waiting",
+        title: "子 Agent 会话在等待输入 / 权限，尚未捕获 SubagentStop",
+      };
+    case "failed":
+      return {
+        text: "失败 · 未捕获返回",
+        state: "failed",
+        title: "子 Agent 会话已失败，未捕获 SubagentStop 的回传数据",
+      };
+    case "terminated":
+      return {
+        text: "已终止",
+        state: "ended",
+        title: "子 Agent 会话已终止，未捕获 SubagentStop 的回传数据",
+      };
+    case "complete":
+      return {
+        text: "已完成 · 未捕获返回",
+        state: "ended",
+        title: "子 Agent 会话已完成，但未捕获 SubagentStop，回传数据缺失",
+      };
+    default:
+      return {
+        text: "运行中 · 等待返回",
+        state: "running",
+        title: "尚未捕获 SubagentStop",
+      };
+  }
+}
+
 export function statusLabel(status: string | null): string {
   switch (status) {
     case "active":
@@ -224,14 +277,77 @@ function correlationSummary(link: SubagentMessageLink | null): string {
   );
 }
 
-function ContextSegment({
+function childLabel(item: SubagentMessageLink): string {
+  return item.description || item.name;
+}
+
+function childStateText(item: SubagentMessageLink): string {
+  return agentReturnState(item).text;
+}
+
+function mainFanoutTitle(fanout: readonly SubagentMessageLink[]): string {
+  if (fanout.length === 0) {
+    return "FAN-OUT 0 · 当前会话没有派发子 Agent";
+  }
+  return `FAN-OUT ${fanout.length} 个子 Agent（FAN-OUT i/N = 同名派发组内位置）：\n${fanout
+    .map(
+      (item, index) =>
+        `${index + 1}. ${childLabel(item)} · ${item.name}${item.handle ? ` · ${item.handle}` : ""} · ${childStateText(item)} · FAN-OUT ${describeSubagentFanout(item)}\n   触发：${describeSubagentTrigger(item)}`,
+    )
+    .join("\n")}`;
+}
+
+function mainFaninTitle(
+  fanout: readonly SubagentMessageLink[],
+  fanin: readonly SubagentMessageLink[],
+): string {
+  if (fanout.length === 0) {
+    return "FAN-IN 0/0 · 无子 Agent";
+  }
+  const returnedList = fanout.filter((item) => item.returned);
+  const waitingList = fanout.filter((item) => !item.returned);
+  return (
+    `FAN-IN 已返回 ${fanin.length}/${fanout.length}` +
+    (returnedList.length
+      ? `：\n${returnedList
+          .map(
+            (item) =>
+              `· ${childLabel(item)}（FAN-IN ${describeSubagentFanin(item)} = 已返回子 Agent 中的位置）`,
+          )
+          .join("\n")}`
+      : "") +
+    (waitingList.length
+      ? `\n未返回 ${waitingList.length} 个：\n${waitingList
+          .map((item) => `· ${childLabel(item)} · ${childStateText(item)}`)
+          .join("\n")}`
+      : "")
+  );
+}
+
+function mainDataTitle(
+  fanout: readonly SubagentMessageLink[],
+  direction: "out" | "in",
+): string {
+  if (fanout.length === 0) {
+    return "无子 Agent 通信数据";
+  }
+  return fanout
+    .map((item) =>
+      direction === "out"
+        ? `${childLabel(item)} 下发（主 → 子，DATA TO CHILD）：${describeMessageDataPass(item.outbound)}`
+        : `${childLabel(item)} 回传（子 → 主，DATA FROM CHILD）：${describeMessageDataPass(item.inbound)}`,
+    )
+    .join("\n");
+}
+
+function ContextCell({
   kind,
   label,
   value,
   title,
   pending = false,
 }: {
-  kind: "trigger" | "flow" | "link" | "data";
+  kind: "flow" | "out" | "in";
   label: string;
   value: string;
   title: string;
@@ -239,22 +355,27 @@ function ContextSegment({
 }) {
   return (
     <span
-      className={cn("agent-context-seg", `is-${kind}`)}
+      className={cn("agent-context-cell", `is-${kind}`)}
       data-pending={pending ? "true" : undefined}
       title={title}
     >
-      <span className="agent-context-seg__label">{label}</span>
-      <span className="agent-context-seg__value">{value}</span>
+      <span className="agent-context-cell__label">{label}</span>
+      <span className="agent-context-cell__value">{value}</span>
     </span>
   );
 }
 
 /**
  * Session correlation strip merged into the canvas toolbar — the identity card
- * used to take a whole block inside AGENT RECORD; its facts now fill the
- * header as light, divider-separated segments (trigger, flow, link, data) on
- * one line, with full detail in each segment's title. A main session with no
- * child runs renders nothing (nothing to correlate).
+ * used to take a whole block inside AGENT RECORD; its facts now read as one
+ * compact 2×2 mini-grid beside the session stream line: FAN-OUT / FAN-IN on
+ * the first row, ↓下发 / ↑回传 on the second (a child session swaps the first
+ * cell for `← MAIN` return and keeps its own positions). Every cell's hover
+ * title carries the complete detail — the child list with positions, states
+ * and triggers, or the full data passed in that direction — so the header
+ * stays short while the information stays complete. A main session with no
+ * child runs still renders the grid with zero values instead of disappearing,
+ * so the shape of the header never shifts.
  */
 export function AgentContextBar({
   summary,
@@ -263,7 +384,7 @@ export function AgentContextBar({
   summary: SessionAgentSummary;
   onOpenSession?: (sessionKey: string) => void;
 }) {
-  const { identity, parent, link, fanout, fanin } = summary;
+  const { parent, link, fanout, fanin } = summary;
   return (
     <div
       aria-label="主 / 子 Agent 关联信息"
@@ -286,100 +407,74 @@ export function AgentContextBar({
           <span className="agent-context-bar__parent-name">{parent.name}</span>
         </button>
       ) : null}
-      {link ? (
-        <>
-          <ContextSegment
-            kind="trigger"
-            label="TRIGGER"
-            title={`触发消息：${describeSubagentTrigger(link)} · 关联键：${correlationSummary(link)}`}
-            value={`${link.parentMessageTitle ?? "未捕获"}${
-              link.spawnSequence
-                ? ` · ${formatLogSequence(link.spawnSequence)}`
-                : ""
-            }`}
-          />
-          <ContextSegment
-            kind="flow"
-            label="FLOW"
-            title={`FAN-OUT ${describeSubagentFanout(link)}（同名派发组内位置） · FAN-IN ${describeSubagentFanin(link)}（已返回位置）`}
-            value={`FAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${describeSubagentFanin(link)}`}
-          />
-          <ContextSegment
-            kind="link"
-            label="LINK"
-            title={`关联键：${correlationSummary(link)}`}
-            value={`${link.parentSessionId ?? "?"} → ${
-              link.childSessionId ?? link.handle ?? "?"
-            }${link.handle ? ` · ${link.handle}` : ""}`}
-          />
-          <ContextSegment
-            kind="data"
-            label="DATA"
-            pending={!link.returned}
-            title={`下发（主 → 子，DATA TO CHILD）：${describeMessageDataPass(link.outbound)}\n回传（子 → 主，DATA FROM CHILD）：${describeMessageDataPass(link.inbound)}`}
-            value={`↓ 下发 ${compactPass(link.outbound, false, 20)} · ↑ 回传 ${compactPass(
-              link.inbound,
-              !link.returned,
-              20,
-            )}`}
-          />
-        </>
-      ) : (
-        <>
-          <ContextSegment
-            kind="flow"
-            label="FAN-OUT"
-            title={
-              fanout.length
-                ? `FAN-OUT ${fanout.length} 个子 Agent：${fanout
-                    .map(
-                      (item) =>
-                        `${item.name} ${describeSubagentFanout(item)}（触发：${describeSubagentTrigger(item)}）`,
-                    )
-                    .join("；")}`
-                : "FAN-OUT 0 · 无子 Agent"
-            }
-            value={
-              fanout.length ? `${fanout.length} 个子 Agent` : "0 · 无子 Agent"
-            }
-          />
-          <ContextSegment
-            kind="flow"
-            label="FAN-IN"
-            title={`FAN-IN ${fanin.length}/${fanout.length} 已返回${
-              fanin.length
-                ? `：${fanin
-                    .map(
-                      (item) => `${item.name} ${describeSubagentFanin(item)}`,
-                    )
-                    .join("、")}`
-                : ""
-            }`}
-            value={`${fanin.length}/${fanout.length} 已返回`}
-          />
-          <ContextSegment
-            kind="data"
-            label="DATA"
-            title={
-              fanout.length
-                ? fanout
-                    .map(
-                      (item) =>
-                        `${item.description || item.name} 下发（主 → 子）：${describeMessageDataPass(item.outbound)}\n${item.description || item.name} 回传（子 → 主）：${describeMessageDataPass(item.inbound)}`,
-                    )
-                    .join("\n")
-                : "DATA：没有子 Agent 通信数据"
-            }
-            value={
-              fanout.length
-                ? `↓${fanout.filter((item) => item.outbound).length} 下发 ↑${
-                    fanout.filter((item) => item.inbound).length
-                  } 回传`
-                : "无通信"
-            }
-          />
-        </>
-      )}
+      <div className="agent-context-grid">
+        {link ? (
+          <>
+            <ContextCell
+              kind="flow"
+              label="FAN-OUT"
+              title={`同名派发组中的位置（共 ${describeSubagentFanout(link).split("/")[1] ?? "?"} 个）\n触发消息：${describeSubagentTrigger(link)}\n关联键：${correlationSummary(link)}`}
+              value={describeSubagentFanout(link)}
+            />
+            <ContextCell
+              kind="flow"
+              label="FAN-IN"
+              pending={!link.returned}
+              title={
+                link.returned
+                  ? `已返回，FAN-IN ${describeSubagentFanin(link)}（已返回子 Agent 中的位置）\n关联键：${correlationSummary(link)}`
+                  : `尚未捕获 SubagentStop，无返回位置\n关联键：${correlationSummary(link)}`
+              }
+              value={
+                link.returned
+                  ? describeSubagentFanin(link)
+                  : "待返回"
+              }
+            />
+            <ContextCell
+              kind="out"
+              label="↓ 下发"
+              title={`下发（主 → 子，DATA TO CHILD）：${describeMessageDataPass(link.outbound)}\n关联键：${correlationSummary(link)}`}
+              value={compactPass(link.outbound, false, 18)}
+            />
+            <ContextCell
+              kind="in"
+              label="↑ 回传"
+              pending={!link.returned}
+              title={`回传（子 → 主，DATA FROM CHILD）：${describeMessageDataPass(link.inbound)}\n关联键：${correlationSummary(link)}`}
+              value={compactPass(link.inbound, !link.returned, 18)}
+            />
+          </>
+        ) : (
+          <>
+            <ContextCell
+              kind="flow"
+              label="FAN-OUT"
+              title={mainFanoutTitle(fanout)}
+              value={fanout.length ? `${fanout.length} 个` : "0"}
+            />
+            <ContextCell
+              kind="flow"
+              label="FAN-IN"
+              pending={fanin.length < fanout.length}
+              title={mainFaninTitle(fanout, fanin)}
+              value={`${fanin.length}/${fanout.length}`}
+            />
+            <ContextCell
+              kind="out"
+              label="↓ 下发"
+              title={mainDataTitle(fanout, "out")}
+              value={`${fanout.filter((item) => item.outbound).length}`}
+            />
+            <ContextCell
+              kind="in"
+              label="↑ 回传"
+              title={mainDataTitle(fanout, "in")}
+              value={`${fanout.filter((item) => item.inbound).length}`}
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 }

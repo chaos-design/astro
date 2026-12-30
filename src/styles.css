@@ -4332,25 +4332,16 @@ pre,
   white-space: nowrap;
 }
 
-/* Child sessions carry the same SUB AGENT message-type marker as the Agent
-   view step badge, plus a direct jump back to the parent session. Main rows
-   carry an explicit MAIN marker so the role is never implied, and both carry
-   the message's fan-out / fan-in position. */
+/* Role / parent / fan tags share the exact base tag look so a row's chip
+   cluster reads as one unit; the role is carried by a quiet text accent
+   instead of a heavier boxed treatment. */
 .run-history__tags .run-history__subagent-tag,
 .run-history__tags .run-history__parent-link {
-  border-color: color-mix(in srgb, var(--violet) 48%, var(--line));
-  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
-  color: var(--text-strong);
-  font-family: var(--font-mono, monospace);
-  font-weight: 700;
+  color: color-mix(in srgb, var(--violet) 72%, var(--text-strong));
 }
 
 .run-history__tags .run-history__main-tag {
-  border-color: color-mix(in srgb, var(--teal) 44%, var(--line));
-  background: color-mix(in srgb, var(--teal) 11%, var(--panel-raised));
-  color: var(--text-strong);
-  font-family: var(--font-mono, monospace);
-  font-weight: 700;
+  color: color-mix(in srgb, var(--teal) 82%, var(--text-strong));
 }
 
 .run-history__tags .run-history__subagent-tag,
@@ -4362,10 +4353,7 @@ pre,
 }
 
 .run-history__tags .run-history__flow-tag {
-  border-color: color-mix(in srgb, var(--violet) 32%, var(--line));
   color: var(--muted-soft);
-  font-family: var(--font-mono, monospace);
-  font-weight: 700;
 }
 
 .run-history__tags .run-history__flow-tag[data-returned="false"] {
@@ -4375,13 +4363,11 @@ pre,
 
 .run-history__tags .run-history__parent-link {
   cursor: pointer;
-  padding: 2px 5px;
-  border-radius: 3px;
 }
 
 .run-history__tags .run-history__parent-link:hover {
-  border-color: var(--violet);
-  color: var(--violet);
+  border-color: var(--line-bright);
+  color: var(--text-strong);
 }
 
 .run-history__row.is-selected small,
@@ -4876,63 +4862,118 @@ pre,
   white-space: nowrap;
 }
 
-.agent-context-seg {
+/* The 2×2 correlation mini-grid inside the header block: FAN-OUT / FAN-IN on
+   the first row, ↓下发 / ↑回传 on the second (a child session swaps the row-1
+   cells for its own FAN-OUT / FAN-IN positions beside the `← MAIN` button).
+   Every cell carries a hover title with the complete detail — the child list
+   with positions / states / triggers or the full data in that direction — so
+   the header stays short while nothing is lost. */
+.agent-context-grid {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  gap: 1px 12px;
+  padding: 0 8px;
+  grid-template-columns: auto auto;
+}
+
+.agent-context-cell {
   display: inline-flex;
   min-width: 0;
-  flex: 0 1 auto;
+  max-width: 190px;
   align-items: center;
-  gap: 5px;
-  height: 16px;
-  padding: 0 9px;
-  border-left: 1px solid color-mix(in srgb, var(--line-bright) 64%, transparent);
+  gap: 4px;
+  cursor: help;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.agent-context-cell__label {
+  flex: none;
+  color: var(--muted-soft);
+  font-size: 7px;
+  letter-spacing: 0.05em;
+}
+
+.agent-context-cell__value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.agent-context-cell:hover .agent-context-cell__value {
+  color: var(--text-strong);
+}
+
+.agent-context-cell.is-flow .agent-context-cell__label {
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+}
+
+.agent-context-cell.is-out .agent-context-cell__label {
+  color: var(--amber);
+}
+
+.agent-context-cell.is-out .agent-context-cell__value {
+  color: color-mix(in srgb, var(--amber) 78%, var(--text));
+}
+
+.agent-context-cell.is-in .agent-context-cell__label {
+  color: var(--cyan);
+}
+
+.agent-context-cell.is-in .agent-context-cell__value {
+  color: color-mix(in srgb, var(--cyan) 78%, var(--text));
+}
+
+.agent-context-cell.is-in[data-pending="true"] .agent-context-cell__value,
+.agent-context-cell.is-flow[data-pending="true"] .agent-context-cell__value {
+  color: var(--muted-soft);
+}
+
+/* Return-state chip shown beside the stream text when reading a subagent:
+   the same agentReturnState() the communication panel's navigator uses. */
+.toolbar-agent-status,
+.agent-comm-nav__status {
+  display: inline-flex;
+  height: 15px;
+  flex: none;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--muted-soft);
+  background: color-mix(in srgb, var(--panel) 66%, transparent);
   font-family: var(--font-mono, monospace);
   font-size: 8px;
   font-weight: 700;
   white-space: nowrap;
 }
 
-.agent-context-bar__parent + .agent-context-seg,
-.agent-context-seg:first-child {
-  border-left: 0;
-}
-
-.agent-context-seg__label {
-  flex: none;
-  color: var(--muted-soft);
-  font-size: 7px;
-  letter-spacing: 0.08em;
-}
-
-.agent-context-seg__value {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-context-seg.is-trigger .agent-context-seg__label {
+.toolbar-agent-status[data-state="returned"],
+.agent-comm-nav__status[data-state="returned"] {
   color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 15%, transparent);
 }
 
-.agent-context-seg.is-flow .agent-context-seg__label {
-  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+.toolbar-agent-status[data-state="running"],
+.agent-comm-nav__status[data-state="running"] {
+  color: color-mix(in srgb, var(--blue) 82%, var(--text));
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
 }
 
-.agent-context-seg.is-link .agent-context-seg__value {
-  color: var(--muted-soft);
-}
-
-.agent-context-seg.is-data .agent-context-seg__label {
+.toolbar-agent-status[data-state="waiting"],
+.agent-comm-nav__status[data-state="waiting"] {
   color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 15%, transparent);
 }
 
-.agent-context-seg.is-data .agent-context-seg__value {
-  color: var(--text-strong);
-}
-
-.agent-context-seg.is-data[data-pending="true"] .agent-context-seg__value {
-  color: var(--muted-soft);
+.toolbar-agent-status[data-state="failed"],
+.agent-comm-nav__status[data-state="failed"] {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 15%, transparent);
 }
 
 /* Header agent switcher (all views): a trigger showing the active agent and
@@ -13334,57 +13375,91 @@ pre,
   height: 11px;
 }
 
-.agent-comm-panel__summary {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted-soft);
-  font-family: var(--font-mono, monospace);
-  font-size: 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-comm-panel__toggle {
-  display: inline-flex;
-  height: 18px;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  margin-left: auto;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--font-mono, monospace);
-  font-size: 8px;
-  cursor: pointer;
-}
-
-.agent-comm-panel__toggle:hover {
-  border-color: var(--violet);
-  color: var(--text);
-}
-
-.agent-comm-panel__toggle svg {
-  width: 10px;
-  height: 10px;
-  transition: transform 140ms ease;
-}
-
-.agent-comm-panel__toggle svg.is-collapsed {
-  transform: rotate(-90deg);
-}
-
+/* The task cards live inside the floating dropdown menu, not on the page:
+   one slim header row stays in the AGENT RECORD body and everything else
+   opens as an overlay. */
 .agent-comm-list {
-  display: grid;
+  display: flex;
   gap: 4px;
-  max-height: 166px;
+  max-height: min(430px, 62vh);
   margin: 0;
   padding: 0;
   overflow-y: auto;
-  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  flex-direction: column;
   list-style: none;
+}
+
+.agent-comm-trigger {
+  display: inline-flex;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--violet) 40%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--violet) 10%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.agent-comm-trigger:hover,
+.agent-comm-trigger[aria-expanded="true"] {
+  border-color: var(--violet);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--violet) 24%, transparent);
+}
+
+.agent-comm-trigger__data {
+  color: var(--muted-soft);
+  font-weight: 600;
+}
+
+.agent-comm-trigger__chevron {
+  width: 10px;
+  height: 10px;
+  color: var(--muted-soft);
+  transition: transform 140ms ease;
+}
+
+.agent-comm-trigger[aria-expanded="true"] .agent-comm-trigger__chevron {
+  transform: rotate(180deg);
+  color: var(--text-strong);
+}
+
+.agent-comm-menu {
+  width: 520px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line-bright));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 94%, var(--violet) 6%);
+  box-shadow: 0 18px 46px rgb(0 0 0 / 48%);
+}
+
+.agent-comm-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-comm-menu .agent-comm-list {
+  margin-top: 8px;
 }
 
 .agent-comm-card {
@@ -13418,7 +13493,7 @@ pre,
 .agent-comm-card:focus-visible,
 .agent-comm-nav__back:focus-visible,
 .agent-comm-nav__step:focus-visible,
-.agent-comm-panel__toggle:focus-visible {
+.agent-comm-trigger:focus-visible {
   outline: 2px solid var(--violet);
   outline-offset: 1px;
 }

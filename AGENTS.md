@@ -1311,15 +1311,18 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   status, FAN-OUT / FAN-IN position, both data summaries), and it writes one
   focus field to re-project existing selection; only `ASTROX_SUBAGENT_VIEW`
   (default `main`) is persisted. The toolbar's session facts (role badge,
-  name/handle/event count, trigger, link keys, fan-out/fan-in, both data
-  summaries) read as one bordered block (`agent-header-block`), and AGENT
-  RECORD renders the `AgentCommunicationPanel` above the transcript — the main
-  session's subagent task cards (clicking a card opens that child's messages)
-  and, in a child, the back-to-MAIN / previous / next sibling navigator. A
-  prompt run stays closed at its terminal event, but a late `SubagentStart` /
-  `SubagentStop` mirror still binds to the prompt that launched it; the
-  inbound data pass prefers result / output / response / error over the task
-  description. Message-level role names, triggering parent message, fan-out /
+  name/handle/event count, a child's return-state chip, then a 2×2 mini-grid
+  of FAN-OUT / FAN-IN / outbound / inbound with full hover detail) read as one
+  bordered block (`agent-header-block`), and AGENT RECORD renders the
+  `AgentCommunicationPanel` above the transcript as one slim row whose task
+  cards open as a floating dropdown (clicking a card opens that child's
+  messages; a child gets the back-to-MAIN / state / previous / next
+  navigator). A prompt run stays closed at its terminal event, but a late
+  `SubagentStart` / `SubagentStop` mirror still binds to the prompt that
+  launched it, and while a spawned child is unreturned the run revives to
+  `active` until the fan-in lands; the inbound data pass prefers result /
+  output / response / error over the task description. RUN HISTORY role /
+  PARENT / fan tags share the base chip styling of the other tags. Message-level role names, triggering parent message, fan-out /
   fan-in groups, correlation keys and both data-passing directions live only
   in `src/lib/subagent-messages.ts` (session pool + `getSubagentAttribution` +
   `buildSubagentRunIndex`; nothing guessed, no persisted-format change).
