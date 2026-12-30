@@ -934,7 +934,24 @@ test("a follow advance keeps the reader's scroll; picking a row re-anchors", () 
  * as a highlighted diff.
  */
 test("the related pane lists every captured field, not just metadata", () => {
-  assert.match(surface, /collectPayloadFields\(originalPayload\)/);
+  // One inventory function, shared with the Agent step's own 相关字段
+  // disclosure: the canvas pane and the step read the same fields of the
+  // same event — the full event payload, not the output-unwrapped value
+  // (a bare string `tool_response` carries no keys of its own).
+  assert.match(surface, /related: stepRelatedFieldsOf\(/);
+  assert.match(
+    surface,
+    /import \{ AgentTranscript, stepRelatedFieldsOf \} from "@\/components\/agent-transcript"/,
+  );
+  assert.match(
+    agentTranscript,
+    /export function stepRelatedFieldsOf\(payload: unknown\): RelatedField\[\]/,
+  );
+  assert.match(
+    surface,
+    /document\.eventById\.get\(activeRow\.id\)\?\.payload \?\? null/,
+  );
+  assert.match(surface, /preparePreview\(rowPayload, rowVariant, rowRelatedSource\)/);
   const previewLib = readFileSync(
     new URL("../src/lib/payload-preview.ts", import.meta.url),
     "utf8",

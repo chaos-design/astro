@@ -22,7 +22,7 @@ import {
   type RefObject,
   type UIEvent,
 } from "react";
-import { AgentTranscript } from "@/components/agent-transcript";
+import { AgentTranscript, stepRelatedFieldsOf } from "@/components/agent-transcript";
 import { JsonViewer } from "@/components/json-viewer";
 import { useMermaidHtml } from "@/components/mermaid-html";
 import { PairLinkMarker } from "@/components/pair-link-marker";
@@ -47,7 +47,6 @@ import { renderMarkdownPreview } from "@/lib/markdown-preview";
 import {
   contentToMarkdown,
   fallbackPayloadMarkdown,
-  collectPayloadFields,
   hasListPayload,
   orderRelated,
   payloadBodyOf,
@@ -259,6 +258,14 @@ export type PreparedPreview = {
 export function preparePreview(
   raw: unknown,
   variant: "default" | "question",
+  /**
+   * The event's full payload for the related-fields inventory. The content
+   * pane previews `raw` (the output-unwrapped reading), but a bare output
+   * value (a shell tool's string `tool_response`) carries no keys — the
+   * inventory must read the whole event payload, or the pane goes blank
+   * beside the Agent step that lists every field of the same event.
+   */
+  relatedSource?: unknown,
 ): PreparedPreview {
   // The rail can hand over the whole event (an atom row whose tab resolves to
   // the raw capture). Only its `payload` is content: without this unwrap the
@@ -299,10 +306,12 @@ export function preparePreview(
     source,
     contentHtml: rendered.html,
     hasContent: rendered.valid,
-    // Every captured field, not just metadata: the related-fields pane is a
-    // complete inventory of the payload (content keys, empty values, nested
-    // paths included). The content pane still renders the real content above.
-    related: orderRelated(collectPayloadFields(originalPayload)),
+    // One inventory function, shared with the Agent step's own 相关字段
+    // disclosure: the canvas pane and the step read the same fields of the
+    // same event, so the two surfaces can never drift apart.
+    related: stepRelatedFieldsOf(
+      relatedSource !== undefined ? relatedSource : originalPayload,
+    ),
     todoItems,
     question,
     showQuestion: Boolean(
@@ -605,16 +614,29 @@ export function PayloadSurface({
   const activePayload = activeRow
     ? resolvePayload(activeRow.atomId, activeRow.id, PAYLOAD_VIEW_SCOPE)
     : null;
+  // The related-field inventory reads the event's full payload — the same
+  // source the Agent step's own disclosure lists (`event.payload ?? {}`).
+  // The output-unwrapped value above has no keys of its own (a shell tool's
+  // bare string `tool_response`), so collecting fields from it left the
+  // canvas pane blank beside a step that named every field of the event.
+  const activeRelatedSource = activeRow
+    ? document.eventById.get(activeRow.id)?.payload ?? null
+    : null;
   const activeVariant = activeRow
     ? variantForAtom(activeRow.atomId, activeRow.id, PAYLOAD_VIEW_SCOPE)
     : "default";
-  const getPreview = (rowKey: string, rowPayload: unknown, rowVariant: "default" | "question"): PreparedPreview => {
+  const getPreview = (
+    rowKey: string,
+    rowPayload: unknown,
+    rowVariant: "default" | "question",
+    rowRelatedSource: unknown,
+  ): PreparedPreview => {
     const cache = cacheRef.current;
     const cached = cache.get(rowKey);
     if (cached) {
       return cached;
     }
-    const prepared = preparePreview(rowPayload, rowVariant);
+    const prepared = preparePreview(rowPayload, rowVariant, rowRelatedSource);
     cache.set(rowKey, prepared);
     return prepared;
   };
@@ -626,6 +648,7 @@ export function PayloadSurface({
     `${PAYLOAD_VIEW_SCOPE}:${activeRow?.id || "current"}`,
     activePayload,
     activeVariant,
+    activeRelatedSource,
   );
   // The wrapper object must be as stable as the html string: React compares
   // `dangerouslySetInnerHTML` by object identity, not by the string inside,

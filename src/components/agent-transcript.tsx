@@ -2762,7 +2762,7 @@ function GenericBody({ apiBase, step }: { apiBase: string; step: GenericStep }) 
   );
 }
 
-function stepRelatedFieldsOf(payload: unknown): RelatedField[] {
+export function stepRelatedFieldsOf(payload: unknown): RelatedField[] {
   const collected = orderRelated(collectPayloadFields(payload));
   // A tool result may carry its own non-null `description` (e.g. a
   // subagent's title). Show it in the `description` row of the related
