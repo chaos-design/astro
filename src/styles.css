@@ -15960,8 +15960,14 @@ pre,
   white-space: nowrap;
 }
 
+/* Both badge columns are fixed-width, centred cells: the state label varies
+ * between 待办 (two glyphs) and 进行中 / 已完成 (three) and the priority
+ * label between its 4-glyph names and the empty placeholder. Variable-width
+ * pills flush against the row's right edge would let every column's flank
+ * drift row to row — a straight vertical alignment needs a constant column
+ * width, so the pills centre inside it instead of stretching with the text. */
 .todo-checklist__priority {
-  min-width: 62px;
+  width: 68px;
   justify-content: center;
 }
 
@@ -15988,6 +15994,8 @@ pre,
 }
 
 .todo-checklist__state {
+  width: 44px;
+  justify-content: center;
   color: var(--muted-soft);
   background: color-mix(in srgb, var(--panel) 88%, transparent);
 }

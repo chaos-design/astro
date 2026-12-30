@@ -43,10 +43,10 @@ test("all release manifests and the frontend share one semver+timestamp version"
 test("formatVersion prefixes a timestamp but keeps explicit full versions", () => {
   assert.equal(
     formatVersion(RELEASE_BASE, "2026-12-21_21:53:49"),
-    "0.1.0-2026-12-21_21:53:49",
+    "0.1.1-2026-12-21_21:53:49",
   );
   // A legacy hash still passes through for an explicit override.
-  assert.equal(formatVersion(RELEASE_BASE, "e85fac4"), "0.1.0-e85fac4");
+  assert.equal(formatVersion(RELEASE_BASE, "e85fac4"), "0.1.1-e85fac4");
   assert.equal(formatVersion("0.1.0", "0.1.1-abc1234"), "0.1.1-abc1234");
   assert.equal(formatVersion("0.1.0", ""), "0.1.0-0000000");
   // A clean release resolves to itself, so an official version is stable
