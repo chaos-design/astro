@@ -133,13 +133,14 @@ function readStdin() {
 async function importChatGPT() {
   const requestedFiles = getPositionalArguments().map((file) => resolve(expandHome(file)));
   // The ChatGPT client is served by the Codex CLI kernel: its home is
-  // $CODEX_HOME (default ~/.codex), not a ChatGPT-specific directory.
+  // $CODEX_HOME (default ~/.codex), not a ChatGPT-specific directory;
+  // CHATGPT_HOME is the pre-rename spelling and stays a fallback.
   const chatgptHome = resolve(
     expandHome(
       getOption("codex-home") ||
         getOption("chatgpt-home") ||
-        getEnvironment().CHATGPT_HOME ||
         getEnvironment().CODEX_HOME ||
+        getEnvironment().CHATGPT_HOME ||
         join(homedir(), ".codex"),
     ),
   );
@@ -338,8 +339,8 @@ function doctor() {
     expandHome(
       getOption("codex-home") ||
       getOption("chatgpt-home") ||
-      environment.CHATGPT_HOME ||
       environment.CODEX_HOME ||
+      environment.CHATGPT_HOME ||
       join(homedir(), ".codex"),
     ),
   );
@@ -371,11 +372,11 @@ function doctor() {
     "dsh";
   const runtime = getInstalledRuntimePaths(astroHome);
   // The ChatGPT client is served by the Codex CLI kernel: the executable
-  // ships as `codex` (app-embedded installs) or `chatgpt` (legacy CLI
-  // builds); use whichever answer is on PATH.
+  // ships as `codex` (app-embedded installs), with `chatgpt` kept as the
+  // legacy CLI spelling; probe the kernel name first.
   const chatgptCommand =
-    ["chatgpt", "codex"].find((name) => inspectExecutable(name).available) ||
-    "chatgpt";
+    ["codex", "chatgpt"].find((name) => inspectExecutable(name).available) ||
+    "codex";
   const chatgptCli = inspectExecutable(chatgptCommand);
   const claudeCli = inspectExecutable("claude");
   const workbuddyCli = inspectExecutable(

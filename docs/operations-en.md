@@ -130,6 +130,11 @@ If a hook reports `ASTRO event was not recorded`, check permissions and confirm 
 | `ASTRO_DEMO_EVENTS` | unset | Sample-dataset path override for `GET /api/demo-events`. |
 | `CODEX_HOME` | `~/.codex` | ChatGPT configuration and history root. |
 
+The ChatGPT client is served by the Codex CLI kernel, so the wire names stay
+`codex`; `CHATGPT_HOME` is only the pre-rename spelling, read as a fallback
+and overridden by `CODEX_HOME` when both are set. The `--codex-home` /
+`--chatgpt-home` CLI flags take precedence over both environment variables.
+
 The full reference (including the internal variables `ASTRO_PID_FILE`,
 `ASTRO_OPEN_BROWSER`, and `ASTRO_TAKEOVER`) lives in the
 [Deployment Guide](deployment-en.md) §2.4.

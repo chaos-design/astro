@@ -133,6 +133,10 @@ find "$HOME/.astrox" -type f -name events.jsonl -print
 | `ASTRO_DEMO_EVENTS` | 未设置 | 示例数据集（`GET /api/demo-events`）路径覆盖。 |
 | `CODEX_HOME` | `~/.codex` | ChatGPT 配置、活动和归档历史目录。 |
 
+ChatGPT 客户端由 Codex CLI 内核提供，wire 名保持 `codex`；`CHATGPT_HOME`
+只是改名前的遗留写法，作为回退被读取，两者同时设置时以 `CODEX_HOME`
+为准。CLI 的 `--codex-home` / `--chatgpt-home` 参数优先于环境变量。
+
 全量参考（含 `ASTRO_PID_FILE`、`ASTRO_OPEN_BROWSER`、`ASTRO_TAKEOVER` 等内部变量）
 见 [部署指南](deployment-zh.md) §2.4。
 
