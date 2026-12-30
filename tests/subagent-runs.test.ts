@@ -281,7 +281,7 @@ test("main/subagent switching lives in the canvas toolbar, not the LOG header", 
   );
   assert.match(toolbar, /<AgentScopeSwitcher/);
   assert.match(styles, /\.agent-scope-switcher \{/);
-  assert.match(styles, /\.toolbar-summary__line \{/);
+  assert.match(styles, /\.toolbar-context \{/);
   assert.match(settings, /onSubagentViewChange/);
   assert.match(settings, /画布顶栏的 MAIN \/ SUB AGENT 切换控件/);
 });
@@ -329,6 +329,6 @@ test("topology subdomain and Agent view consume the canonical attribution", () =
   assert.match(app, /<AgentScopeSwitcher/);
   assert.match(styles, /\.agent-scope-switcher__chip/);
   assert.match(styles, /\.agent-step__main/);
-  assert.match(styles, /\.agent-identity-card/);
+  assert.match(styles, /\.agent-context-bar/);
   assert.match(styles, /\.agent-flow-block/);
 });

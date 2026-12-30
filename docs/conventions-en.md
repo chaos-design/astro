@@ -347,9 +347,10 @@
     correlation keys and both data-passing directions derive only in
     `src/lib/subagent-messages.ts` from the session pool, `getSubagentAttribution`
     and the subagent run index (nothing guessed, no persisted-format change);
-    the canvas-toolbar `MAIN / SUB AGENT` switcher and the RUN HISTORY / LOG /
-    Agent view identity card, role badges and FAN-OUT / FAN-IN blocks all read
-    that one module.
+    the canvas-toolbar `MAIN / SUB AGENT` switcher (rendered only when a child
+    exists), the toolbar identity/correlation strip, RUN HISTORY / compact LOG
+    role badges and the Agent view step role badges and FAN-OUT / FAN-IN blocks
+    all read that one module.
     The displayed message's execution
     time sits in the Agent transcript header: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,

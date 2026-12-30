@@ -68,7 +68,10 @@ import type {
 } from "react";
 import { JsonViewer } from "./components/json-viewer";
 import { AgentSelect } from "./components/agent-select";
-import { AgentScopeSwitcher } from "./components/agent-scope-switcher";
+import {
+  AgentContextBar,
+  AgentScopeSwitcher,
+} from "./components/agent-scope-switcher";
 import {
   ConsoleNotices,
   type Notice,
@@ -1577,6 +1580,9 @@ function RunHistoryRowContent({
   const fanoutCount = flow?.outbound.length ?? 0;
   const faninCount = flow?.inbound.length ?? 0;
   const link = agentLink ?? null;
+  const shownName = agentName ?? link?.name ?? source;
+  const hostDiffers =
+    shownName.trim().toLowerCase() !== source.trim().toLowerCase();
   return (
     <>
       <StatusIcon tone={tone} />
@@ -1614,20 +1620,22 @@ function RunHistoryRowContent({
                   : `子 Agent ${agentName ?? source}`
               }
             >
-              SUB AGENT · {agentName ?? link?.name ?? source}
+              SUB AGENT · {shownName}
             </span>
           ) : (
             <span
               className="run-history__main-tag"
               data-agent-role="main"
-              title={`主 Agent · ${agentName ?? source}`}
+              title={`主 Agent · ${shownName}`}
             >
-              MAIN · {agentName ?? source}
+              MAIN · {shownName}
             </span>
           )}
-          <span>
-            AGENT <b>{source}</b>
-          </span>
+          {role === "subagent" && hostDiffers ? (
+            <span>
+              AGENT <b>{source}</b>
+            </span>
+          ) : null}
           {role === "subagent" && link && parentKey && onSelectParent ? (
             <button
               type="button"
@@ -1741,22 +1749,42 @@ function RunHistoryDetailsCard({
   const presentedStatus = runningStatus ?? status;
   const role = agentRole ?? (subagent ? "subagent" : "main");
   const link = agentLink ?? null;
+  const shownName = agentName ?? link?.name ?? source;
+  const hostDiffers =
+    shownName.trim().toLowerCase() !== source.trim().toLowerCase();
   const lines: Array<[string, string]> = [
     [
       "ROLE",
       role === "subagent"
-        ? `SUB AGENT · ${agentName ?? link?.name ?? source}`
-        : `MAIN · ${agentName ?? source}`,
+        ? `SUB AGENT · ${shownName}`
+        : `MAIN · ${shownName}`,
     ],
-    ["AGENT", source],
+  ];
+  // The role line already names the producing agent; only echo the host
+  // source when it differs (a child named after another agent), never twice.
+  if (role === "subagent" && hostDiffers) {
+    lines.push(["AGENT", source]);
+  }
+  if (model) {
+    lines.push(["MODEL", model]);
+  }
+  lines.push(
     ["STATUS", reason ? `${presentedStatus} · ${reason}` : presentedStatus],
-    ...(resumedFromFailure
-      ? ([["NOTE", RUN_RESUMED_MARKER_TITLE]] as Array<[string, string]>)
-      : []),
-    ["DURATION", formatDuration(duration)],
+  );
+  if (staleFor) {
+    lines.push(["SILENT FOR", `${formatDuration(staleFor)} · 无新事件`]);
+  }
+  if (resumedFromFailure) {
+    lines.push(["NOTE", RUN_RESUMED_MARKER_TITLE]);
+  }
+  lines.push(["DURATION", formatDuration(duration)]);
+  if (git?.branch) {
+    lines.push(["BRANCH", git.branch]);
+  }
+  lines.push(
     [extraLabel, String(extraValue)],
     ["WORKING DIR", path.full || "not recorded"],
-  ];
+  );
   if (link) {
     lines.push(
       ["TRIGGERED BY", describeSubagentTrigger(link)],
@@ -1788,19 +1816,6 @@ function RunHistoryDetailsCard({
         }`,
       ],
     );
-  }
-  if (staleFor) {
-    lines.splice(2, 0, [
-      "SILENT FOR",
-      `${formatDuration(staleFor)} · 无新事件`,
-    ]);
-  }
-  if (git?.branch) {
-    lines.splice(4, 0, ["BRANCH", git.branch]);
-  }
-  // After the other splices: MODEL sits right below AGENT in every case.
-  if (model) {
-    lines.splice(1, 0, ["MODEL", model]);
   }
   return (
     <div className="run-history__tooltip">
@@ -3227,7 +3242,7 @@ const AtomicLogRow = memo(function AtomicLogRow({
             data-agent-role="subagent"
             title={agentTitle}
           >
-            SUB AGENT · {agentMark.name}
+            SUB · {agentMark.name}
           </span>
         ) : (
           <span
@@ -3235,7 +3250,7 @@ const AtomicLogRow = memo(function AtomicLogRow({
             data-agent-role="main"
             title={agentTitle}
           >
-            MAIN · {agentMark.name}
+            MAIN
           </span>
         )}
         {atomType?.label.trim() ? (
@@ -9023,24 +9038,96 @@ export default function App() {
 
         <section
           className={cn(
-            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[48px_minmax(0,1fr)_62px]",
+            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[66px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
         >
-          <div className="canvas-toolbar flex min-w-0 items-center gap-2 border-b border-[var(--line)] px-2.5">
-            <div className="toolbar-summary flex min-w-0 flex-1 flex-col">
-              <div className="toolbar-summary__title">
-                <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
-                <strong>
-                  {selectedAtom?.label ||
-                    (activeView === "payload"
-                      ? "逐条事件的 Agent 记录"
-                      : "Live execution")}
-                </strong>
+          <div className="canvas-toolbar flex min-w-0 flex-col justify-center gap-1 border-b border-[var(--line)] px-2.5 py-1">
+            <div className="toolbar-row flex min-w-0 items-center gap-2">
+              <div className="toolbar-summary flex min-w-0 flex-1 flex-col">
+                <div className="toolbar-summary__title">
+                  <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
+                  <strong>
+                    {selectedAtom?.label ||
+                      (activeView === "payload"
+                        ? "逐条事件的 Agent 记录"
+                        : "Live execution")}
+                  </strong>
+                </div>
               </div>
-              <div className="toolbar-summary__line">
-                <span className="toolbar-summary__stream">
+              {/* The producing agent and the Agent / Preview / Code reading live
+                  in this top toolbar, not in a second header inside the record.
+                  The summary above stays flex-1 so the right-hand actions keep
+                  their place; this group only takes the width its content needs. */}
+              {payloadView ? (
+                <div className="toolbar-payload-head">
+                  <span className="payload-surface__agent">
+                    <PlatformIcon
+                      platform={platformId}
+                      width={20}
+                      height={20}
+                    />
+                    <span className="payload-surface__agent-name">
+                      {getAtomPlatformConfig(platformId).label}
+                    </span>
+                  </span>
+                  <MessageStepper
+                    activeKey={activePromptRun?.key || ""}
+                    onStep={stepPromptRun}
+                    runs={activePromptRuns}
+                  />
+                  <ToggleGroup
+                    aria-label="Payload view"
+                    className="prompt-input__mode"
+                    onValueChange={(value) => {
+                      if (value) {
+                        setPayloadViewMode(value as PayloadViewMode);
+                      }
+                    }}
+                    spacing={0}
+                    type="single"
+                    value={payloadViewMode}
+                    variant="outline"
+                  >
+                    <ToggleGroupItem aria-label="Agent data view" value="agent">
+                      <Bot data-icon="inline-start" />
+                      <span className="prompt-input__mode-label">Agent</span>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem aria-label="Preview as markdown" value="preview">
+                      <Eye data-icon="inline-start" />
+                      <span className="prompt-input__mode-label">Preview</span>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem aria-label="View raw code" value="code">
+                      <Code2 data-icon="inline-start" />
+                      <span className="prompt-input__mode-label">Code</span>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
+              ) : null}
+              <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
+                {activeView === "topology" ? (
+                  <IconAction
+                    label={deepView ? "仅显示运行时原子" : "显示全部原子"}
+                    aria-pressed={deepView}
+                    className={deepView ? "is-active" : ""}
+                    onClick={() => setDeepView((current) => !current)}
+                  >
+                    <Sparkles />
+                  </IconAction>
+                ) : null}
+              </div>
+            </div>
+            {!mappingView ? (
+              <div className="toolbar-context flex min-w-0 items-center gap-2">
+                <span
+                  className="toolbar-summary__stream"
+                  title={
+                    activeSession
+                      ? `${activeAgentSummary?.identity.role === "subagent" ? "子 Agent" : "主 Agent"} · ${activeAgentSummary?.identity.name ?? activeSession.source} · session ${activeSession.id}`
+                      : undefined
+                  }
+                >
                   <Radio size={11} aria-hidden="true" />
                   {activeSession
                     ? `${
@@ -9052,7 +9139,13 @@ export default function App() {
                       ? "正在载入捕获事件…"
                       : "No captured events"}
                 </span>
-                {activeSession && !mappingView ? (
+                {activeSession && activeAgentSummary ? (
+                  <AgentContextBar
+                    onOpenSession={(key) => selectSession(key)}
+                    summary={activeAgentSummary}
+                  />
+                ) : null}
+                {activeSession ? (
                   <AgentScopeSwitcher
                     activeSessionKey={activeSession.key}
                     onSelect={(key) => selectSession(key)}
@@ -9060,68 +9153,7 @@ export default function App() {
                   />
                 ) : null}
               </div>
-            </div>
-            {/* The producing agent and the Agent / Preview / Code reading live
-                in this top toolbar, not in a second header inside the record.
-                The summary above stays flex-1 so the right-hand actions keep
-                their place; this group only takes the width its content needs. */}
-            {payloadView ? (
-              <div className="toolbar-payload-head">
-                <span className="payload-surface__agent">
-                  <PlatformIcon
-                    platform={platformId}
-                    width={20}
-                    height={20}
-                  />
-                  <span className="payload-surface__agent-name">
-                    {getAtomPlatformConfig(platformId).label}
-                  </span>
-                </span>
-                <MessageStepper
-                  activeKey={activePromptRun?.key || ""}
-                  onStep={stepPromptRun}
-                  runs={activePromptRuns}
-                />
-                <ToggleGroup
-                  aria-label="Payload view"
-                  className="prompt-input__mode"
-                  onValueChange={(value) => {
-                    if (value) {
-                      setPayloadViewMode(value as PayloadViewMode);
-                    }
-                  }}
-                  spacing={0}
-                  type="single"
-                  value={payloadViewMode}
-                  variant="outline"
-                >
-                  <ToggleGroupItem aria-label="Agent data view" value="agent">
-                    <Bot data-icon="inline-start" />
-                    <span className="prompt-input__mode-label">Agent</span>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem aria-label="Preview as markdown" value="preview">
-                    <Eye data-icon="inline-start" />
-                    <span className="prompt-input__mode-label">Preview</span>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem aria-label="View raw code" value="code">
-                    <Code2 data-icon="inline-start" />
-                    <span className="prompt-input__mode-label">Code</span>
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </div>
             ) : null}
-            <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
-              {activeView === "topology" ? (
-                <IconAction
-                  label={deepView ? "仅显示运行时原子" : "显示全部原子"}
-                  aria-pressed={deepView}
-                  className={deepView ? "is-active" : ""}
-                  onClick={() => setDeepView((current) => !current)}
-                >
-                  <Sparkles />
-                </IconAction>
-              ) : null}
-            </div>
           </div>
 
           {questionActionable && activeInteraction && questionFloats ? (

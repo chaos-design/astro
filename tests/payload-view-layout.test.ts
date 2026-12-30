@@ -79,7 +79,7 @@ test("the payload view hides the EVENTS column and the playback bar", () => {
   // The canvas keeps the toolbar row and gives the footer's row to the payload.
   assert.match(
     styles,
-    /\.canvas-column\.is-payload-view \{\s*\n\s*grid-template-rows: 48px minmax\(0, 1fr\);/,
+    /\.canvas-column\.is-payload-view \{\s*\n\s*grid-template-rows: 66px minmax\(0, 1fr\);/,
   );
   // The app applies it, and stops rendering the footer at all.
   assert.match(app, /payloadView && "is-payload-view"/);

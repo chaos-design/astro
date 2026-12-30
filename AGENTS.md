@@ -1301,16 +1301,20 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `PARENT` jump and live semantics reused from `collectLiveRunKeys` /
   `scopeLiveRunIndex` / `pinLiveRunHistory`; Pi's `write-parent` mode stays
   unchanged. The main / child switcher lives in the canvas toolbar
-  (`toolbar-summary__line`, covering topology, trajectory and AGENT RECORD),
-  not in the LOG header: it lists MAIN plus every child run with names/status
-  and writes one focus field to re-project existing selection; only
+  (`toolbar-context`, second toolbar line, covering topology, trajectory and AGENT RECORD),
+  not in the LOG header: it is a segmented capsule rendered only when a child
+  run exists, lists MAIN plus every child run with names/fan-out position/
+  status, and writes one focus field to re-project existing selection; only
   `ASTROX_SUBAGENT_VIEW` (default `main`) is persisted. Message-level role
   names, triggering parent message, fan-out / fan-in groups, correlation keys
   and both data-passing directions live only in `src/lib/subagent-messages.ts`
   (session pool + `getSubagentAttribution` + `buildSubagentRunIndex`; nothing
   guessed, no persisted-format change). RUN HISTORY / LOG rows mark `MAIN` or
-  `SUB AGENT · <name>` with flow tags, and AGENT RECORD renders the identity
-  card, step role badges and FAN-OUT / FAN-IN blocks from that one module.
+  `SUB AGENT · <name>` with flow tags, and The canvas toolbar's second line carries the correlation strip (trigger,
+  link keys, fan-out/fan-in, both data summaries) and the segmented switcher
+  (rendered only when a child run exists); LOG rows keep a compact `MAIN` /
+  `SUB · <name>` badge, and AGENT RECORD renders step role badges and
+  FAN-OUT / FAN-IN blocks from that one module — no separate identity card.
   Main-agent steps carry an explicit `MAIN · <agent>` badge rather than being
   unmarked. Once armed, a live run's pill carries the pending-step
   count and an ended run's becomes a plain scroll-to-bottom control. Locating
