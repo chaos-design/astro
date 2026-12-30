@@ -1719,14 +1719,22 @@ function AgentTranscriptView({
       viewport,
       lastElement?.getBoundingClientRect() ?? null,
     );
+    // A reader scrolling through history must keep their place: a batch only
+    // pins the view to the tail when the reader is actually at the bottom.
+    // `isFollowingNewestStep` is generous for a tall last reply (its tail can
+    // sit in the viewport while the reader is well above the content's end),
+    // so gate on the strict bottom test; the tie-breaker still covers content
+    // growth under a reader who never scrolled.
+    const atBottom = isAgentTranscriptAtBottom(container);
     const shouldFollow =
       explicitLocateTargetRef.current === null &&
       gestureQuiet() &&
-      followAfterAppend(
-        following,
-        container.scrollTop,
-        followSnapshotRef.current,
-      );
+      (atBottom ||
+        followAfterAppend(
+          following && atBottom,
+          container.scrollTop,
+          followSnapshotRef.current,
+        ));
     if (!shouldFollow) {
       if (count > previous) {
         setPendingCount((current) => current + (count - previous));
@@ -1802,6 +1810,19 @@ function AgentTranscriptView({
       return;
     }
     if (isLastStep || !element) {
+      // A live advance (not an explicit pick) to the newest step must not
+      // yank the reader to the tail unless they are actually at the bottom.
+      // `isFollowingNewestStep` is generous for a tall last reply: its tail
+      // can sit in the viewport while the reader is far above the content's
+      // end, so a small down-scroll that brings the step's top edge into
+      // view would otherwise re-arm follow and the very next batch would
+      // jump the view to the tail. Gate on the strict bottom test so a
+      // reader scrolling through history keeps their place; only an
+      // explicit jump re-arms.
+      if (!explicit && !isAgentTranscriptAtBottom(container)) {
+        explicitLocateTargetRef.current = null;
+        return;
+      }
       // Only an *explicit* jump to the newest message re-arms the progress
       // strip: the pin is programmatic, but the reader chose the tail. A
       // silent live advance must never re-arm here — this effect re-runs on
