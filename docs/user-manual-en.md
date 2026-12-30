@@ -769,7 +769,9 @@ The inspector provides:
   snapshots sharing a `messageId` are merged with the final message into one
   Markdown reply marked "N streamed snapshots merged", tool-result cards show
   the command captured on the paired `PreToolUse` as a derived read (never
-  invented from a tool name) alongside the real result and paired duration,
+  invented from a tool name) alongside the real result and paired duration
+  (delegation tools `Agent` / `Task` use a distinct violet-blue accent and
+  left-align their call description right after the tool name),
   user questions become their own cards, and all other events stay as generic
   steps so the chain loses nothing. Bodies go through `contentToMarkdown`: a
   bare command (`pnpm build`, `git status`, `npm run build`) is fenced as code
@@ -854,13 +856,15 @@ The inspector provides:
   identity, trigger, correlation keys, fan-in/out and data summaries, while a
   click keeps the existing selection/locate tracing; child runs use the same live and `N LIVE` judgement
   as main runs. The `MAIN / SUB AGENT` switcher sits on the canvas toolbar's
-  second line (beside `MAIN · <agent> · N events`): EXECUTION TOPOLOGY and RUN
-  TRAJECTORY use a segmented capsule track with role icons (Bot for MAIN,
-  GitFork for children), dividers and an active glow; the AGENT RECORD header
-  uses a dropdown list (`MAIN · <name>` and each `SUB AGENT · <name> · i/N
-  (handle)`). Both list MAIN plus every child run of the current main session
-  and switch directly; with no child runs neither is rendered (no disabled
-  placeholder). The right-hand LOG header no longer carries a
+  second line (beside `MAIN · <agent> · N events`) and is the same in every
+  view: the trigger shows the active role (MAIN / SUB AGENT), task name (the
+  child's captured `description`), and FAN-OUT / FAN-IN counts; opening it
+  shows a dropdown styled after the host's subagent picker — each row carries
+  a role avatar, task title, agent type / handle / status (running, completed,
+  failed…), `FAN-OUT i/N`, `FAN-IN i/N` and `↓` / `↑` data summaries for quick
+  switching between agents' flow data. With no child runs nothing is rendered
+  (no disabled placeholder). ZCode's `General Purpose` subagents join that list
+  after child-session recovery. The right-hand LOG header no longer carries a
   switcher. Settings → "Message list default view" persists
   `ASTROX_SUBAGENT_VIEW` (default `main`, reset per session). The
   scroll test is throttled to one layout read per frame, so the console's

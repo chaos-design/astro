@@ -267,7 +267,7 @@ Hook 命令使用 `${CODEBUDDY_PLUGIN_ROOT}`，并保留权限、Elicitation、�
 
 ### 6.6 ZCode
 
-`zcode-plugin/` 是便携插件与本地市场目录；`plugin/zcode-adapter.cjs` 把 ZCode 的 camelCase 载荷归一为规范事件名与字段（`toolCallId→toolUseId`、`toolInput→tool_input`、`toolResponse→tool_response`），只登记宿主实际支持的 7 类 hook。hook 载荷里没有思考与中间回复，ZCode 自己的 `transcript_path` 又是 hook 读取时已消失的临时文件，因此适配器在写入宿主事件前自行完成两级补采：转录尾 + 宿主的持久 rollout 文件 `~/.zcode/cli/rollout/model-io-<session>.jsonl`（`plugin/zcode-rollout.cjs`，增量、幂等、fail-open），按模型产出顺序发出规范 `Reasoning` / `AgentMessage`。采集器的 stdout 契约在 ZCode 下同样固定；宿主日志中的 `hook.run.failed` 是验收依据，当前只完成干净会话日志项，不代表交互闭环已验收。
+`zcode-plugin/` 是便携插件与本地市场目录；`plugin/zcode-adapter.cjs` 把 ZCode 的 camelCase 载荷归一为规范事件名与字段（`toolCallId→toolUseId`、`toolInput→tool_input`、`toolResponse→tool_response`），只登记宿主实际支持的 7 类 hook。hook 载荷里没有思考与中间回复，ZCode 自己的 `transcript_path` 又是 hook 读取时已消失的临时文件，因此适配器在写入宿主事件前自行完成两级补采：转录尾 + 宿主的持久 rollout 文件 `~/.zcode/cli/rollout/model-io-<session>.jsonl`（`plugin/zcode-rollout.cjs`，增量、幂等、fail-open），按模型产出顺序发出规范 `Reasoning` / `AgentMessage`。同一模块还从宿主 `~/.zcode/cli/agents/<parent>/agent_*/metadata.json` 与每个子 Agent 自己的 rollout 补采 ZCode 子 Agent 的独立子会话，并在父会话镜像 `SubagentStart` / `SubagentStop`，使 `General Purpose` 子 Agent 进入 RUN HISTORY、切换列表与 fan-out / fan-in 链路。采集器的 stdout 契约在 ZCode 下同样固定；宿主日志中的 `hook.run.failed` 是验收依据，当前只完成干净会话日志项，不代表交互闭环已验收。
 
 ### 6.7 OpenCode
 

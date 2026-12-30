@@ -1635,6 +1635,14 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `zcode-plugin/plugin/zcode-rollout.cjs` copy is maintained by
   `scripts/build-native-plugins.mjs` (the zcode `extraRuntimeFiles`), never
   by hand; the adapter's hard `require` of it makes that mirror load-bearing.
+  ZCode delegates each subagent into an independent child session described by
+  `~/.zcode/cli/agents/<parent>/agent_*/metadata.json` plus a child rollout
+  file; `recoverZcodeSubagents` in the same module turns each record into a
+  child session (`SessionStart` / task-labelled `UserPromptSubmit` / recovered
+  reasoning+replies / terminal Stop) with canonical attribution and mirrors
+  `SubagentStart` / `SubagentStop` on the parent (`prompt`, `description`,
+  `result` from `outputFile`; capped; state in
+  `zcode-subagent-state-<parent>.json`, incremental and fail-open).
 - ZCode plan approval arrives as `PermissionRequest` with
   `toolName: "ExitPlanMode"` and `tool_input: { plan: "<Markdown>",
   allowedPrompts? }`. The adapter preserves it verbatim; the capture side does

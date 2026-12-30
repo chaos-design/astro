@@ -1,6 +1,7 @@
-import type { CSSProperties } from "react";
-import { Bot, ChevronDown, GitFork } from "lucide-react";
+import { useState } from "react";
+import { Bot, Check, ChevronDown, GitFork } from "lucide-react";
 
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   describeMessageDataPass,
   describeSubagentFanin,
@@ -15,86 +16,30 @@ import {
 import { formatLogSequence } from "@/lib/trace-model";
 import { cn } from "@/lib/utils";
 
-/**
- * Canvas-toolbar main / child agent switcher. One control covers every view
- * that reads the active session (topology, trajectory, AGENT RECORD), so the
- * narrow LOG header no longer has to carry it. Every child run stays directly
- * selectable; the MAIN chip is the way back. A session without any child run
- * renders no switcher at all — there is nothing to switch to.
- */
-export function AgentScopeSwitcher({
-  targets,
-  activeSessionKey,
-  onSelect,
-}: {
-  targets: readonly AgentSwitchTarget[];
-  activeSessionKey: string;
-  onSelect: (sessionKey: string) => void;
-}) {
-  if (!targets.some((target) => target.role === "subagent")) {
-    return null;
+function statusLabel(status: string | null): string {
+  switch (status) {
+    case "active":
+      return "运行中";
+    case "waiting":
+      return "等待中";
+    case "complete":
+      return "已完成";
+    case "failed":
+      return "失败";
+    case "terminated":
+      return "已终止";
+    default:
+      return status ?? "";
   }
-  const multi =
-    targets.filter((target) => target.role === "subagent").length > 1;
-  return (
-    <div
-      aria-label="主 / 子 Agent 切换"
-      className="agent-scope-switcher"
-      role="group"
-    >
-      {targets.map((target) => {
-        const active = target.sessionKey === activeSessionKey;
-        const isSubagent = target.role === "subagent";
-        const roleLabel = isSubagent ? "SUB AGENT" : "MAIN";
-        const Icon = isSubagent ? GitFork : Bot;
-        const details = [
-          isSubagent
-            ? `子 Agent · ${target.name}`
-            : `主 Agent · ${target.name}`,
-          target.handle ? `handle ${target.handle}` : null,
-          target.subagentSessionId ? `session ${target.subagentSessionId}` : null,
-          target.sessionStatus ? `状态 ${target.sessionStatus}` : null,
-          target.link
-            ? `FAN-OUT ${describeSubagentFanout(target.link)} · FAN-IN ${describeSubagentFanin(target.link)}`
-            : null,
-          target.link?.parentMessageTitle
-            ? `触发消息：${target.link.parentMessageTitle}`
-            : null,
-          active ? "当前视图" : "切换到此 Agent",
-        ].filter(Boolean);
-        return (
-          <button
-            aria-label={`${roleLabel} ${target.name}`}
-            aria-pressed={active}
-            className={cn("agent-scope-switcher__chip", active && "is-active")}
-            data-agent-role={target.role}
-            data-session-key={target.sessionKey}
-            key={target.sessionKey}
-            onClick={() => onSelect(target.sessionKey)}
-            style={{ "--agent-depth": target.depth } as CSSProperties}
-            title={details.join(" · ")}
-            type="button"
-          >
-            <Icon aria-hidden="true" className="agent-scope-switcher__icon" />
-            <span className="agent-scope-switcher__role">{roleLabel}</span>
-            <span className="agent-scope-switcher__name">{target.name}</span>
-            {isSubagent && multi && target.link ? (
-              <span className="agent-scope-switcher__pos">
-                {target.link.fanout.index}/{target.link.fanout.total}
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 /**
- * AGENT RECORD header variant: a compact dropdown listing MAIN and each child
- * run, so the reading view can switch main / sub agent without spending the
- * whole toolbar line on segment chips. Renders nothing when there is no child
- * run to switch to.
+ * Header agent switcher: one dropdown trigger showing the active agent, and a
+ * rich list (modelled after the host's subagent picker) of MAIN plus every
+ * child run with its task description, handle, status, FAN-OUT / FAN-IN
+ * position and both data directions. Used by every canvas view so switching
+ * between agents keeps the same flow-data context everywhere. Renders nothing
+ * when there is no child run to switch to.
  */
 export function AgentScopeSelect({
   targets,
@@ -105,6 +50,7 @@ export function AgentScopeSelect({
   activeSessionKey: string;
   onSelect: (sessionKey: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const children = targets.filter((target) => target.role === "subagent");
   if (children.length === 0) {
     return null;
@@ -112,42 +58,145 @@ export function AgentScopeSelect({
   const active =
     targets.find((target) => target.sessionKey === activeSessionKey) ??
     targets[0];
-  const isSubagent = active.role === "subagent";
-  const Icon = isSubagent ? GitFork : Bot;
+  const activeSubagent = active.role === "subagent";
+  const ActiveIcon = activeSubagent ? GitFork : Bot;
+  const activeTitle = activeSubagent
+    ? active.link?.description || active.name
+    : active.name;
+  const returned = children.filter((target) => target.link?.returned).length;
+  const total = children.length;
   return (
-    <div
-      className="agent-scope-select"
-      data-agent-role={active.role}
-      title={`当前视图：${isSubagent ? "子 Agent" : "主 Agent"} · ${active.name}（下拉切换主 / 子 Agent）`}
-    >
-      <span className="agent-scope-select__badge">
-        <Icon aria-hidden="true" />
-        <span>{isSubagent ? "SUB AGENT" : "MAIN"}</span>
-      </span>
-      <select
-        aria-label="切换主 / 子 Agent"
-        className="agent-scope-select__control"
-        onChange={(event) => onSelect(event.target.value)}
-        value={activeSessionKey}
-      >
-        {targets.map((target) => {
-          const label =
-            target.role === "main"
-              ? `MAIN · ${target.name}`
-              : `SUB AGENT · ${target.name}${
-                  target.link
-                    ? ` · ${target.link.fanout.index}/${target.link.fanout.total}`
+    <Popover onOpenChange={setOpen} open={open}>
+      <PopoverTrigger asChild>
+        <button
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-label="切换主 / 子 Agent"
+          className="agent-scope-select"
+          data-agent-role={active.role}
+          title={`当前视图：${activeSubagent ? "子 Agent" : "主 Agent"} · ${activeTitle} · 点击切换流程`}
+          type="button"
+        >
+          <span className="agent-scope-select__badge">
+            <ActiveIcon aria-hidden="true" />
+            <span>{activeSubagent ? "SUB AGENT" : "MAIN"}</span>
+          </span>
+          <span className="agent-scope-select__current">
+            <span className="agent-scope-select__name">{activeTitle}</span>
+            <span className="agent-scope-select__meta">
+              {activeSubagent && active.link
+                ? `FAN-OUT ${describeSubagentFanout(active.link)} · FAN-IN ${describeSubagentFanin(active.link)}`
+                : `FAN-OUT ${total} · FAN-IN ${returned}/${total}`}
+            </span>
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className="agent-scope-select__chevron"
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="agent-switch-menu" sideOffset={6}>
+        <div className="agent-switch-menu__head">
+          <span>AGENT FLOW</span>
+          <span>
+            {total} 个子 Agent · FAN-IN {returned}/{total}
+          </span>
+        </div>
+        <div
+          aria-label="主 / 子 Agent 列表"
+          className="agent-switch-menu__list"
+          role="listbox"
+        >
+          {targets.map((target) => {
+            const isSubagent = target.role === "subagent";
+            const isActive = target.sessionKey === activeSessionKey;
+            const Icon = isSubagent ? GitFork : Bot;
+            const link = target.link;
+            const title = isSubagent
+              ? link?.description || target.name
+              : `MAIN · ${target.name}`;
+            const subtitle = isSubagent
+              ? `SUB AGENT · ${target.name}${
+                  target.handle ? ` · ${target.handle}` : ""
+                }${
+                  target.sessionStatus
+                    ? ` · ${statusLabel(target.sessionStatus)}`
                     : ""
-                }${target.handle ? ` (${target.handle})` : ""}`;
-          return (
-            <option key={target.sessionKey} value={target.sessionKey}>
-              {label}
-            </option>
-          );
-        })}
-      </select>
-      <ChevronDown aria-hidden="true" className="agent-scope-select__chevron" />
-    </div>
+                }`
+              : "主 Agent · 当前流程";
+            const fanin = link
+              ? describeSubagentFanin(link)
+              : `${returned}/${total}`;
+            return (
+              <button
+                aria-selected={isActive}
+                className={cn(
+                  "agent-switch-item",
+                  isSubagent && "is-subagent",
+                  isActive && "is-active",
+                )}
+                key={target.sessionKey}
+                onClick={() => {
+                  setOpen(false);
+                  onSelect(target.sessionKey);
+                }}
+                role="option"
+                title={
+                  link
+                    ? `${title} · ${subtitle} · FAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${fanin}`
+                    : `${title} · ${subtitle}`
+                }
+                type="button"
+              >
+                <span
+                  className="agent-switch-item__avatar"
+                  data-role={target.role}
+                >
+                  <Icon aria-hidden="true" />
+                </span>
+                <span className="agent-switch-item__body">
+                  <span className="agent-switch-item__title">{title}</span>
+                  <span className="agent-switch-item__sub">{subtitle}</span>
+                  <span className="agent-switch-item__stats">
+                    <span className="agent-switch-item__stat">
+                      FAN-OUT{" "}
+                      <b>
+                        {link ? describeSubagentFanout(link) : `${total}`}
+                      </b>
+                    </span>
+                    <span className="agent-switch-item__stat">
+                      FAN-IN <b>{fanin}</b>
+                    </span>
+                    {link ? (
+                      <span
+                        className="agent-switch-item__stat is-data"
+                        title={`DATA TO CHILD：${describeMessageDataPass(link.outbound)}`}
+                      >
+                        ↓ {compactPass(link.outbound, false, 24)}
+                      </span>
+                    ) : null}
+                    {link ? (
+                      <span
+                        className="agent-switch-item__stat is-data"
+                        title={`DATA FROM CHILD：${describeMessageDataPass(link.inbound)}`}
+                      >
+                        ↑ {compactPass(link.inbound, !link.returned, 24)}
+                      </span>
+                    ) : null}
+                  </span>
+                </span>
+                {isActive ? (
+                  <Check
+                    aria-hidden="true"
+                    className="agent-switch-item__check"
+                  />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -291,11 +340,7 @@ export function AgentContextBar({
                 : "FAN-OUT 0 · 无子 Agent"
             }
             value={
-              fanout.length
-                ? `${fanout.length} · ${fanout
-                    .map((item) => `${item.name} ${describeSubagentFanout(item)}`)
-                    .join(" / ")}`
-                : "0 · 无子 Agent"
+              fanout.length ? `${fanout.length} 个子 Agent` : "0 · 无子 Agent"
             }
           />
           <ContextSegment

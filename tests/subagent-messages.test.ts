@@ -225,7 +225,7 @@ test("write-parent steps keep trigger and data passing without a child session",
     }),
     event(base, "wp-spawn", "main-1", {
       eventName: "SubagentStart",
-      payload: { ...attribution, task: "Inspect the failing test" },
+      payload: { ...attribution, description: "Interrogate PR46: UI wiring", task: "Inspect the failing test" },
     }),
     event(base, "wp-child-step", "main-1", {
       eventName: "AgentMessage",
@@ -241,6 +241,7 @@ test("write-parent steps keep trigger and data passing without a child session",
   const [link] = graph.links;
   assert.equal(link.childSessionKey, null);
   assert.equal(link.childSessionId, "pi-child-3");
+  assert.equal(link.description, "Interrogate PR46: UI wiring");
   assert.equal(link.outbound?.source, "spawn");
   assert.equal(link.outbound?.text, "Inspect the failing test");
   assert.equal(link.inbound?.source, "stop");
@@ -436,7 +437,6 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
 
   assert.match(app, /buildSubagentMessageGraph\(/);
   assert.match(app, /const subagentMessageGraph = useMemo/);
-  assert.match(app, /<AgentScopeSwitcher/);
   assert.match(app, /<AgentScopeSelect/);
   assert.match(app, /className="toolbar-context /);
   assert.match(app, /<AgentContextBar/);
@@ -457,18 +457,26 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /FAN-OUT/);
   assert.match(app, /FAN-IN/);
   assert.match(app, /data-flow="fanout"/);
-  assert.match(switcher, /aria-label="主 \/ 子 Agent 切换"/);
-  assert.match(switcher, /data-agent-role=\{target\.role\}/);
+  assert.match(switcher, /aria-label="切换主 \/ 子 Agent"/);
+  assert.match(switcher, /data-agent-role=\{active\.role\}/);
   assert.match(switcher, /SUB AGENT/);
-  assert.match(switcher, /if \(!targets\.some\(\(target\) => target\.role === "subagent"\)\) \{\s*\n\s*return null;/);
+  assert.match(switcher, /if \(children\.length === 0\) \{\s*\n\s*return null;/);
   assert.match(switcher, /GitFork/);
   assert.match(switcher, /Bot/);
+  assert.match(switcher, /role="listbox"/);
+  assert.match(switcher, /"agent-switch-item"/);
+  assert.match(switcher, /AgentScopeSelect/);
   assert.match(switcher, /export function AgentContextBar/);
   assert.match(switcher, /function ContextSegment/);
   assert.match(switcher, /agent-context-seg/);
   assert.match(switcher, /export function AgentScopeSelect/);
-  assert.match(switcher, /aria-label="切换主 \/ 子 Agent"/);
-  assert.match(switcher, /className="agent-scope-select__control"/);
+  assert.match(switcher, /className="agent-switch-menu"/);
+  assert.match(switcher, /className="agent-switch-item__avatar"/);
+  assert.match(switcher, /describeSubagentFanin/);
+  assert.match(switcher, /describeMessageDataPass/);
+  assert.match(switcher, /link\?\.description \|\| target\.name/);
+  assert.match(switcher, /data-role=\{target\.role\}/);
+  assert.match(switcher, /className="agent-scope-select__meta"/);
   assert.match(switcher, /0 · 无子 Agent/);
   assert.doesNotMatch(switcher, /if \(!isChild && fanout\.length === 0\)/);
   assert.match(app, /GitFork/);
@@ -496,9 +504,15 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(styles, /\.atomic-log__role-icon \{/);
   assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 27px 6px/);
   assert.match(styles, /\.agent-scope-select \{/);
-  assert.match(styles, /\.agent-scope-select__control \{/);
-  assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="main"\]/);
-  assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="subagent"\]/);
+  assert.match(styles, /\.agent-switch-menu \{/);
+  assert.match(styles, /\.agent-switch-item \{/);
+  assert.match(styles, /\.agent-switch-item__avatar\[data-role="subagent"\]/);
+  assert.match(styles, /\.agent-context-bar \{[\s\S]*?flex: 0 1 auto/);
   assert.doesNotMatch(styles, /\.agent-identity-card/);
   assert.match(styles, /\.agent-flow-block \{/);
+  assert.match(transcript, /isAgentTool/);
+  assert.match(transcript, /"agent-step--agent-tool"/);
+  assert.match(styles, /\.agent-step\.agent-step--agent-tool \{/);
+  assert.match(styles, /\.agent-step__call-bar-desc \{[\s\S]*?text-align: left/);
+  assert.match(styles, /\.agent-step__call-name \{[\s\S]*?flex: 0 0 auto/);
 });

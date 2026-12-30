@@ -268,12 +268,12 @@ test("main/subagent switching lives in the canvas toolbar, not the LOG header", 
 
   assert.match(app, /useState<MessageAgentFocus>\(\{ kind: "main" \}\)/);
   assert.match(app, /storageKeys\.subagentView/);
-  assert.match(app, /<AgentScopeSwitcher/);
   assert.match(app, /<AgentScopeSelect/);
   assert.match(app, /agentSwitchTargets\(activeSession\.key, subagentMessageGraph\)/);
-  assert.match(switcher, /className="agent-scope-switcher"/);
-  assert.match(switcher, /role="group"/);
-  assert.match(switcher, /aria-pressed=\{active\}/);
+  assert.match(switcher, /className="agent-scope-select"/);
+  assert.match(switcher, /aria-haspopup="listbox"/);
+  assert.match(switcher, /role="listbox"/);
+  assert.match(switcher, /className="agent-switch-menu"/);
   assert.doesNotMatch(app, /atomic-log__agent-toggle/);
   assert.doesNotMatch(styles, /atomic-log__agent-toggle/);
   // The switcher sits inside the shared canvas toolbar summary line.
@@ -281,8 +281,9 @@ test("main/subagent switching lives in the canvas toolbar, not the LOG header", 
     app.indexOf('className="canvas-toolbar'),
     app.indexOf('className="runtime-canvas-stack'),
   );
-  assert.match(toolbar, /<AgentScopeSwitcher/);
-  assert.match(styles, /\.agent-scope-switcher \{/);
+  assert.match(toolbar, /<AgentScopeSelect/);
+  assert.match(styles, /\.agent-switch-menu \{/);
+  assert.match(styles, /\.agent-switch-item \{/);
   assert.match(styles, /\.toolbar-context \{/);
   assert.match(settings, /onSubagentViewChange/);
   assert.match(settings, /画布顶栏的 MAIN \/ SUB AGENT 切换控件/);
@@ -328,11 +329,10 @@ test("topology subdomain and Agent view consume the canonical attribution", () =
   const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   assert.match(agentView, /getSubagentAttribution/);
-  assert.match(app, /<AgentScopeSwitcher/);
   assert.match(app, /<AgentScopeSelect/);
-  assert.match(styles, /\.agent-scope-switcher__chip/);
-  assert.match(styles, /\.agent-step__subagent/);
   assert.match(styles, /\.agent-scope-select \{/);
+  assert.match(styles, /\.agent-switch-item \{/);
+  assert.match(styles, /\.agent-step__subagent/);
   assert.match(styles, /\.agent-context-bar/);
   assert.match(styles, /\.agent-flow-block/);
 });

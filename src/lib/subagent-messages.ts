@@ -70,6 +70,8 @@ export type SubagentMessageLink = {
   /** Canonical correlation key (`SubagentAttribution.origin`). */
   readonly key: string;
   readonly name: string;
+  /** Host-provided task label / spawn description, when captured. */
+  readonly description: string | null;
   readonly agent: string | null;
   readonly handle: string | null;
   readonly parentSessionKey: string | null;
@@ -183,6 +185,16 @@ function payloadOf(event: TraceEvent): Record<string, unknown> {
   return payload && typeof payload === "object" && !Array.isArray(payload)
     ? (payload as Record<string, unknown>)
     : {};
+}
+
+/** Host task label on a spawn / child event (ZCode metadata description). */
+function descriptionOf(event: TraceEvent): string | null {
+  const payload = payloadOf(event);
+  return (
+    stringValue(payload.description) ??
+    stringValue(payload.subagentDescription) ??
+    null
+  );
 }
 
 /**
@@ -303,6 +315,7 @@ function childPromptPass(session: TraceSession): MessageDataPass | null {
 type MutableLink = {
   key: string;
   name: string;
+  description: string | null;
   agent: string | null;
   handle: string | null;
   parentSessionKey: string | null;
@@ -352,6 +365,7 @@ function emptyMutableLink(
   return {
     key,
     name: linkName(attribution),
+    description: null,
     agent: attribution.name,
     handle: attribution.handle,
     parentSessionKey: null,
@@ -459,6 +473,9 @@ export function buildSubagentMessageGraph(
           link.spawnSequence = eventIndex + 1;
           link.order = order;
         }
+        if (!link.description) {
+          link.description = descriptionOf(event);
+        }
         if (!link.outbound) {
           link.outbound = readMessageDataPass(event.payload, "spawn", event.id);
         }
@@ -512,6 +529,15 @@ export function buildSubagentMessageGraph(
     link.childSessionKey = child.key;
     link.childSessionId = run.subagentSessionId ?? child.id;
     link.childSessionStatus = child.status;
+    if (!link.description) {
+      for (const event of child.events) {
+        const description = descriptionOf(event);
+        if (description) {
+          link.description = description;
+          break;
+        }
+      }
+    }
     link.parentSessionKey = parentKey;
     link.parentSessionId = run.parentSessionId ?? link.parentSessionId;
     const parent = sessionByKey.get(parentKey);
@@ -613,6 +639,7 @@ export function buildSubagentMessageGraph(
     .map((link) => ({
       key: link.key,
       name: link.name,
+      description: link.description,
       agent: link.agent,
       handle: link.handle,
       parentSessionKey: link.parentSessionKey,

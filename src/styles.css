@@ -4796,17 +4796,16 @@ pre,
 }
 
 .agent-context-bar {
-  display: flex;
+  display: inline-flex;
+  width: fit-content;
   min-width: 0;
-  flex: 1 1 auto;
+  max-width: 100%;
+  flex: 0 1 auto;
   align-items: center;
   gap: 0;
   overflow: hidden;
   height: 22px;
-  padding: 0 3px;
-  border: 1px solid color-mix(in srgb, var(--line-bright) 70%, transparent);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--panel-raised) 58%, transparent);
+  padding: 0;
 }
 
 .agent-context-bar__parent {
@@ -4908,22 +4907,33 @@ pre,
   color: var(--muted-soft);
 }
 
-/* AGENT RECORD header selector: a dropdown naming the active main / child
-   agent, replacing the segment chips only in the reading view. */
+/* Header agent switcher (all views): a trigger showing the active agent and
+   a rich dropdown list styled after the host's subagent picker. */
 .agent-scope-select {
-  position: relative;
   display: inline-flex;
   min-width: 0;
-  max-width: 100%;
+  max-width: 340px;
   flex: 0 0 auto;
+  margin-left: auto;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 4px 0 2px;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 0 3px;
   border: 1px solid color-mix(in srgb, var(--teal) 46%, var(--line));
-  border-radius: 6px;
+  border-radius: 7px;
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--teal) 16%, var(--panel-raised)), color-mix(in srgb, var(--teal) 4%, var(--panel-raised)));
+  color: var(--text-strong);
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+
+.agent-scope-select:hover,
+.agent-scope-select[aria-expanded="true"] {
+  border-color: var(--teal);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 5%),
+    0 0 12px color-mix(in srgb, var(--teal) 22%, transparent);
 }
 
 .agent-scope-select[data-agent-role="subagent"] {
@@ -4932,9 +4942,22 @@ pre,
     linear-gradient(135deg, color-mix(in srgb, var(--violet) 20%, var(--panel-raised)), color-mix(in srgb, var(--violet) 5%, var(--panel-raised)));
 }
 
+.agent-scope-select[data-agent-role="subagent"]:hover,
+.agent-scope-select[data-agent-role="subagent"][aria-expanded="true"] {
+  border-color: var(--violet);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 5%),
+    0 0 12px color-mix(in srgb, var(--violet) 24%, transparent);
+}
+
+.agent-scope-select:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
 .agent-scope-select__badge {
   display: inline-flex;
-  height: 16px;
+  height: 18px;
   flex: none;
   align-items: center;
   gap: 3px;
@@ -4945,6 +4968,7 @@ pre,
   font-family: var(--font-mono, monospace);
   font-size: 8px;
   font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .agent-scope-select__badge svg {
@@ -4961,165 +4985,206 @@ pre,
   color: color-mix(in srgb, var(--violet) 80%, var(--text));
 }
 
-.agent-scope-select__control {
+.agent-scope-select__current {
+  display: inline-flex;
   min-width: 0;
-  max-width: 230px;
-  height: 20px;
-  padding: 0 18px 0 4px;
-  border: 0;
-  background: transparent;
-  color: var(--text-strong);
-  font-family: var(--font-mono, monospace);
-  font-size: 8px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  appearance: none;
-  cursor: pointer;
-  outline: none;
+  align-items: baseline;
+  gap: 6px;
 }
 
-.agent-scope-select__control option {
-  background: var(--panel-raised);
-  color: var(--text);
+.agent-scope-select__name {
+  min-width: 0;
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-scope-select__meta {
+  flex: none;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .agent-scope-select__chevron {
-  position: absolute;
-  right: 5px;
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
+  flex: none;
   color: var(--muted-soft);
-  pointer-events: none;
+  transition: transform 140ms ease;
 }
 
-.agent-scope-select:focus-within {
-  outline: 2px solid var(--violet);
-  outline-offset: 1px;
+.agent-scope-select[aria-expanded="true"] .agent-scope-select__chevron {
+  transform: rotate(180deg);
+  color: var(--text-strong);
 }
 
-/* One distinctive segmented branch control: a single inset capsule whose
-   chips read as one track, with role icons, connector dividers and an active
-   glow (teal for MAIN, violet for SUB AGENT). It renders only when the
-   session actually has a child run to switch to. */
-.agent-scope-switcher {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-  flex: 0 0 auto;
+/* Rich agent list popup: avatar, task label, agent identity + status,
+   FAN-OUT / FAN-IN positions and data summaries; matches the host's
+   subagent picker feel while staying in the console theme. */
+.agent-switch-menu {
+  width: 380px;
+  max-width: min(380px, calc(100vw - 24px));
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 32%, var(--line-bright));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 94%, var(--violet) 6%);
+  box-shadow: 0 18px 46px rgb(0 0 0 / 48%);
+}
+
+.agent-switch-menu__head {
+  display: flex;
   align-items: center;
-  padding: 2px;
-  border: 1px solid color-mix(in srgb, var(--violet) 32%, var(--line));
-  border-radius: 999px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--panel-raised) 92%, transparent), color-mix(in srgb, var(--panel) 94%, transparent));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 4%),
-    0 2px 8px rgb(0 0 0 / 22%);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.agent-scope-switcher::-webkit-scrollbar {
-  display: none;
-}
-
-.agent-scope-switcher__chip {
-  position: relative;
-  display: inline-flex;
-  height: 20px;
-  max-width: 176px;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 8px;
+  border-bottom: 1px solid var(--line);
   color: var(--muted-soft);
   font-family: var(--font-mono, monospace);
   font-size: 8px;
   font-weight: 700;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
+  letter-spacing: 0.06em;
+}
+
+.agent-switch-menu__list {
+  display: flex;
+  max-height: min(420px, 60vh);
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.agent-switch-item {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
   cursor: pointer;
   transition:
     background 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease;
+    border-color 140ms ease;
 }
 
-.agent-scope-switcher__chip + .agent-scope-switcher__chip::before {
-  content: "";
-  position: absolute;
-  left: -1px;
-  top: 5px;
-  bottom: 5px;
-  width: 1px;
-  background: color-mix(in srgb, var(--line-bright) 72%, transparent);
+.agent-switch-item:hover {
+  border-color: color-mix(in srgb, var(--violet) 34%, var(--line));
+  background: color-mix(in srgb, var(--panel-raised) 86%, var(--violet) 14%);
 }
 
-.agent-scope-switcher__chip:not(.is-active):hover {
-  background: color-mix(in srgb, var(--violet) 12%, transparent);
-  color: var(--text);
+.agent-switch-item.is-active {
+  border-color: color-mix(in srgb, var(--teal) 46%, var(--line));
+  background: color-mix(in srgb, var(--teal) 10%, var(--panel-raised));
 }
 
-.agent-scope-switcher__chip .agent-scope-switcher__icon {
-  width: 10px;
-  height: 10px;
-  flex: none;
+.agent-switch-item.is-subagent.is-active {
+  border-color: color-mix(in srgb, var(--violet) 54%, var(--line));
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
 }
 
-.agent-scope-switcher__chip[data-agent-role="main"] .agent-scope-switcher__icon,
-.agent-scope-switcher__chip[data-agent-role="main"] .agent-scope-switcher__role {
-  color: var(--teal);
-}
-
-.agent-scope-switcher__chip[data-agent-role="subagent"] .agent-scope-switcher__icon,
-.agent-scope-switcher__chip[data-agent-role="subagent"] .agent-scope-switcher__role {
-  color: color-mix(in srgb, var(--violet) 78%, var(--text));
-}
-
-.agent-scope-switcher__chip.is-active[data-agent-role="main"] {
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--teal) 30%, var(--panel-raised)), color-mix(in srgb, var(--teal) 8%, var(--panel-raised)));
-  color: var(--text-strong);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--teal) 58%, transparent),
-    0 0 12px color-mix(in srgb, var(--teal) 24%, transparent);
-}
-
-.agent-scope-switcher__chip.is-active[data-agent-role="subagent"] {
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--violet) 34%, var(--panel-raised)), color-mix(in srgb, var(--violet) 10%, var(--panel-raised)));
-  color: var(--text-strong);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--violet) 62%, transparent),
-    0 0 12px color-mix(in srgb, var(--violet) 26%, transparent);
-}
-
-.agent-scope-switcher__chip.is-active .agent-scope-switcher__role {
-  color: var(--text-strong);
-}
-
-.agent-scope-switcher__chip:focus-visible {
+.agent-switch-item:focus-visible {
   outline: 2px solid var(--violet);
   outline-offset: 1px;
 }
 
-.agent-scope-switcher__name {
-  max-width: 104px;
+.agent-switch-item__avatar {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--teal) 18%, var(--panel-raised));
+  color: var(--teal);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 30%, transparent);
+}
+
+.agent-switch-item__avatar[data-role="subagent"] {
+  background: color-mix(in srgb, var(--blue) 22%, var(--panel-raised));
+  color: color-mix(in srgb, var(--blue) 78%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 36%, transparent);
+}
+
+.agent-switch-item__avatar svg {
+  width: 14px;
+  height: 14px;
+}
+
+.agent-switch-item__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-switch-item__title {
   overflow: hidden;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.agent-scope-switcher__pos {
-  flex: none;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 70%, transparent);
+.agent-switch-item__sub {
+  overflow: hidden;
   color: var(--muted);
-  font-size: 7px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-switch-item__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 3px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-switch-item__stat {
+  color: var(--muted-soft);
+  white-space: nowrap;
+}
+
+.agent-switch-item__stat b {
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+}
+
+.agent-switch-item__stat.is-data {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+
+.agent-switch-item__check {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--teal);
+}
+
+.agent-switch-item.is-subagent .agent-switch-item__check {
+  color: color-mix(in srgb, var(--violet) 80%, var(--text));
 }
 
 .toolbar-actions [data-variant="console"],
@@ -14290,8 +14355,8 @@ pre,
 }
 
 .agent-step__call-name {
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 auto;
+  max-width: 46%;
   overflow: hidden;
   color: var(--text-strong);
   font-family: var(--font-mono, monospace);
@@ -14355,9 +14420,10 @@ pre,
    block at all, where the description is the only thing between the head
    and the raw result. */
 .agent-step__call-bar-desc {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  text-align: left;
   color: var(--text-soft, var(--muted));
   font-family: var(--font-mono, monospace);
   font-size: 0.6875rem;
@@ -14395,6 +14461,37 @@ pre,
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Delegation tool calls (ZCode `Agent` / Claude `Task`) get their own
+   distinct accent instead of the shared tool/cyan tones so an agent spawn is
+   recognisable at a glance from ordinary tools. */
+.agent-step.agent-step--agent-tool {
+  --log-tone: color-mix(in srgb, var(--violet) 62%, var(--blue));
+  --type-accent: color-mix(in srgb, var(--violet) 62%, var(--blue));
+  border-color: color-mix(in srgb, var(--violet) 40%, var(--line));
+  border-left-color: var(--log-tone);
+  background: color-mix(in srgb, var(--panel) 84%, color-mix(in srgb, var(--violet) 62%, var(--blue)) 16%);
+}
+
+.agent-step.agent-step--agent-tool .agent-step__call,
+.agent-step.agent-step--agent-tool .agent-step__command {
+  border-color: color-mix(in srgb, var(--violet) 46%, var(--line-bright));
+  background: color-mix(in srgb, var(--panel) 80%, var(--violet) 20%);
+}
+
+.agent-step.agent-step--agent-tool .agent-step__call-bar,
+.agent-step.agent-step--agent-tool .agent-step__command-bar {
+  border-color: color-mix(in srgb, var(--violet) 32%, var(--line));
+  background: color-mix(in srgb, var(--panel) 70%, var(--violet) 24%);
+}
+
+.agent-step.agent-step--agent-tool .agent-step__call-name {
+  color: color-mix(in srgb, var(--violet) 55%, var(--text-strong));
+}
+
+.agent-step.agent-step--agent-tool .agent-step__call-bar .agent-step__command-label {
+  color: color-mix(in srgb, var(--violet) 76%, var(--text));
 }
 
 /* The host's one-line summary of the result (e.g. a subagent's title): a

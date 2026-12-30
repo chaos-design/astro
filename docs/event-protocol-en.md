@@ -309,7 +309,7 @@ The parent session's `SubagentStart` payload carries the same keys; the two chai
 | `workbuddy` | `none` | `SubagentStart` / `SubagentStop` / `TeammateIdle` hooks pass `--event=` with no stdin payload | `none` |
 | `chatgpt` | `none` | `SubagentStart` / `SubagentStop` hooks carry no child session id | `none` |
 | `opencode` | `none` | current global event subscription exposes no parent field | `none` |
-| `zcode` | `none` | adapter whitelists 7 events; no subagent hook | `none` |
+| `zcode` | `independent` | `~/.zcode/cli/agents/<parentSessionId>/agent_*/metadata.json` (`childSessionId` / `profileId` / `description` / `prompt` / `status` / `parentToolUseId` / `createdAt` / `outputFile`; `ASTRO_ZCODE_AGENTS_DIR` overrides the root) + the child's own `~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl` (`querySource: "subagent"`); parent timeline mirrors `SubagentStart` / `SubagentStop` | `partial` |
 
 Hosts not marked `full` / `partial` keep today's behaviour with zero regression. The table tracks observed host capability; it does not pre-declare coverage.
 
@@ -553,6 +553,26 @@ the recorder reads the transcript's new tail and emits canonical events:
 - **Fail-open**: a missing file, a corrupt line or a read-only state
   directory costs only that read; the hook never fails. Both recovery levels
   (transcript tail + durable rollout) are idempotent on their own cursors.
+
+**ZCode subagent recovery**: ZCode creates an independent child session per
+delegated agent. The host persists each child in
+`~/.zcode/cli/agents/<parentSessionId>/agent_*/metadata.json` (`childSessionId` /
+`profileId` / `description` / `prompt` / `status` / `parentToolUseId` /
+`createdAt` / `completedAt` / `outputFile`) plus
+`~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl`. On every hook,
+`recoverZcodeSubagents` in `plugin/zcode-rollout.cjs` turns each metadata record
+into an ordinary independent child session (`SessionStart`, `UserPromptSubmit`
+using `description` as the task title while the full prompt stays on the
+parent `SubagentStart`'s `payload.prompt`, recovered `Reasoning` /
+`AgentMessage` steps from the child rollout, and a terminal `Stop` /
+`StopFailure` / `Interrupt`), with canonical attribution keys and `parentId` on
+each child event. The parent timeline mirrors `SubagentStart` (carrying
+`prompt` / `description` / `profileId` / `parentToolUseId`) and `SubagentStop`
+(carrying `result` read from `outputFile`, capped at 256 KiB, plus
+`subagentStatus` / `error`). State lives in
+`zcode-subagent-state-<parentSessionId>.json`; recovery is incremental,
+idempotent and fail-open. Hosts' `General Purpose` subagents therefore appear in
+RUN HISTORY, the header switcher, and the fan-out / fan-in data chain.
 
 ### 12.2 Retention
 

@@ -2563,6 +2563,14 @@ const StepCard = memo(function StepCard({
           : undefined) ??
         null
       : null;
+  const toolName =
+    step.kind === "tool-result"
+      ? step.toolName
+      : step.kind === "event"
+        ? step.toolName
+        : null;
+  const isAgentTool =
+    toolName != null && /^(agent|task)$/i.test(toolName.trim());
   const flowKind =
     step.kind === "event" && step.eventName === "SubagentStart"
       ? "fanout"
@@ -2627,6 +2635,7 @@ const StepCard = memo(function StepCard({
         `agent-step--${step.kind}`,
         `tone-${step.tone}`,
         hookPhase && `hook-${hookPhase}`,
+        isAgentTool && "agent-step--agent-tool",
         selected && "is-selected",
       )}
       data-step-id={step.id}

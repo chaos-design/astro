@@ -287,7 +287,7 @@ source::sessionId
 | `workbuddy` | `none` | `SubagentStart` / `SubagentStop` / `TeammateIdle` hook 仅带 `--event=`，无 stdin payload | `none` |
 | `chatgpt` | `none` | `SubagentStart` / `SubagentStop` hook 无子会话 id | `none` |
 | `opencode` | `none` | 当前全局事件订阅无 parent 字段证据 | `none` |
-| `zcode` | `none` | adapter 白名单 7 个事件，无子智能体 hook | `none` |
+| `zcode` | `independent` | `~/.zcode/cli/agents/<parentSessionId>/agent_*/metadata.json`（`childSessionId` / `profileId` / `description` / `prompt` / `status` / `parentToolUseId` / `createdAt` / `outputFile`；目录可用 `ASTRO_ZCODE_AGENTS_DIR` 改写）+ 子会话自己的 `~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl`（`querySource: "subagent"`）；父会话镜像 `SubagentStart` / `SubagentStop` | `partial` |
 
 未列入 `full` / `partial` 的宿主维持现状，零回归；证据表随宿主能力更新，不预先声明覆盖。
 
@@ -527,6 +527,21 @@ max(已记录跨度, 当前时间 - 开始时间)
   不会被撇在后面。
 - **fail-open**：文件缺失、行损坏、状态目录只读都只损失那一次读取，hook
   不会失败；两级补采（转录尾 + 持久 rollout）各自幂等。
+
+**ZCode 子 Agent 补采**：ZCode 给每个派生的子 Agent 建独立子会话，宿主持久化在
+`~/.zcode/cli/agents/<parentSessionId>/agent_*/metadata.json`（`childSessionId` /
+`profileId` / `description` / `prompt` / `status` / `parentToolUseId` / `createdAt` /
+`completedAt` / `outputFile`）与 `~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl`。
+`plugin/zcode-rollout.cjs` 的 `recoverZcodeSubagents` 在每次 hook 里按 metadata 为每个子
+Agent 建立普通独立会话（`SessionStart` + `UserPromptSubmit`（以 `description` 作为任务标题，
+完整 prompt 留在父 `SubagentStart` 的 `payload.prompt`）+ 该子 rollout 补采的
+`Reasoning` / `AgentMessage` + 终态 `Stop` / `StopFailure` / `Interrupt`），每条子事件带
+canonical 归因键与 `parentId`；同时在父时间线镜像 `SubagentStart`（含 `prompt` /
+`description` / `profileId` / `parentToolUseId`）与 `SubagentStop`（含 `result`（读
+`outputFile`，上限 256 KiB）/ `subagentStatus` / `error`）。状态写入
+`zcode-subagent-state-<parentSessionId>.json`，增量、幂等、fail-open；宿主 UI 中显示为
+`General Purpose` 的子 Agent 因此进入 RUN HISTORY / 顶栏切换列表 / fan-out 与 fan-in
+数据链路。
 
 ### 12.2 保留策略（retention）
 

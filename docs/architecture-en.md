@@ -299,7 +299,12 @@ hook reads it, so the adapter recovers both levels itself before writing the
 host event: the transcript tail plus ZCode's durable record
 `~/.zcode/cli/rollout/model-io-<session>.jsonl` (`plugin/zcode-rollout.cjs`,
 incremental, idempotent, fail open), emitting canonical `Reasoning` /
-`AgentMessage` steps. The recorder's stdout contract is unchanged. `hook.run.failed` in the
+`AgentMessage` steps. The same module recovers ZCode subagents from the host's
+`~/.zcode/cli/agents/<parent>/agent_*/metadata.json` and each child's own
+rollout into independent child sessions with canonical attribution, mirroring
+`SubagentStart` / `SubagentStop` on the parent so `General Purpose` children
+appear in RUN HISTORY, the header switcher and the fan-out / fan-in data chain.
+The recorder's stdout contract is unchanged. `hook.run.failed` in the
 host log is the acceptance signal; only the clean-session log item is currently
 verified, not the interaction closed loop.
 

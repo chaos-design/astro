@@ -72,7 +72,6 @@ import { AgentSelect } from "./components/agent-select";
 import {
   AgentContextBar,
   AgentScopeSelect,
-  AgentScopeSwitcher,
 } from "./components/agent-scope-switcher";
 import {
   ConsoleNotices,
@@ -9180,19 +9179,11 @@ export default function App() {
                   />
                 ) : null}
                 {activeSession ? (
-                  payloadView ? (
-                    <AgentScopeSelect
-                      activeSessionKey={activeSession.key}
-                      onSelect={(key) => selectSession(key)}
-                      targets={agentScopeTargets}
-                    />
-                  ) : (
-                    <AgentScopeSwitcher
-                      activeSessionKey={activeSession.key}
-                      onSelect={(key) => selectSession(key)}
-                      targets={agentScopeTargets}
-                    />
-                  )
+                  <AgentScopeSelect
+                    activeSessionKey={activeSession.key}
+                    onSelect={(key) => selectSession(key)}
+                    targets={agentScopeTargets}
+                  />
                 ) : null}
               </div>
             ) : null}
