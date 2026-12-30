@@ -1,7 +1,7 @@
 {
   "name": "astro",
   "displayName": "ASTRO",
-  "version": "0.0.11-2026-12-29_12:09:01",
+  "version": "0.1.0-2026-12-30_12:17:49",
   "description": "ASTRO captures Claude Code lifecycle events locally for search, inspection, and replay.",
   "author": {
     "name": "ASTRO Contributors"

@@ -678,9 +678,11 @@
   必须写清主体：**控制台**是当前页面构建（`appVersion`），**服务**读 `/api/health`
   的 `build`；两者不一致给出提示，`build` 为 `unknown` 时显示「未上报」并说明原因
   （服务从源码目录或缺少清单的旧安装启动），而不是甩一个 `unknown` 让用户猜。
-- 发布版本格式为 `v0.0.x-<YYYY-MM-DD_HH:mm:ss>`，例如 `v0.0.11-2026-12-21_21:53:49`。清单里写
-  `0.0.11-2026-12-21_21:53:49`，header 显示时补 `v`；纯时间戳会丢掉版本线，所以 semver 基线取自
-  `scripts/stamp-version.mjs` 的 `RELEASE_BASE`，发版打 tag 时同步递增。后缀是构建时间
+- 发布版本格式为 `v0.x.y-<YYYY-MM-DD_HH:mm:ss>`（semver 线：patch=修复、minor=特性），
+  例如 `v0.1.0-2026-12-21_21:53:49`。开发态清单里写时间戳戳的 dev 值（如
+  `0.1.0-2026-12-21_21:53:49`），header 显示时补 `v`；纯时间戳会丢掉版本线，所以 semver
+  基线取自 `scripts/stamp-version.mjs` 的 `RELEASE_BASE`。合入正式发版时写入干净 semver
+  （无后缀）并打 tag，`RELEASE_BASE` 随之同步递增。
   （`buildTimestamp`，固定 UTC+8）：本地即 `pnpm build` / 提交时刻，CI 部署即该次部署的构建时刻——
   线上页面标注的是「何时发布」而非某个 commit；显式 `ASTRO_VERSION` 可覆盖
   （完整 semver、时间戳或旧 hash）。

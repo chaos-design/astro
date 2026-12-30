@@ -18,7 +18,7 @@ const manifests = [
   "zcode-plugin/.zcode-plugin/plugin.json",
 ];
 
-const versionPattern = /^0\.0\.\d+-\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/;
+const versionPattern = /^0\.\d+\.\d+-\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/;
 
 test("all release manifests and the frontend share one semver+timestamp version", async () => {
   const root = JSON.parse(
@@ -40,12 +40,12 @@ test("all release manifests and the frontend share one semver+timestamp version"
 test("formatVersion prefixes a timestamp but keeps explicit full versions", () => {
   assert.equal(
     formatVersion(RELEASE_BASE, "2026-12-21_21:53:49"),
-    "0.0.11-2026-12-21_21:53:49",
+    "0.1.0-2026-12-21_21:53:49",
   );
   // A legacy hash still passes through for an explicit override.
-  assert.equal(formatVersion(RELEASE_BASE, "e85fac4"), "0.0.11-e85fac4");
-  assert.equal(formatVersion("0.0.11", "0.0.12-abc1234"), "0.0.12-abc1234");
-  assert.equal(formatVersion("0.0.11", ""), "0.0.11-0000000");
+  assert.equal(formatVersion(RELEASE_BASE, "e85fac4"), "0.1.0-e85fac4");
+  assert.equal(formatVersion("0.1.0", "0.1.1-abc1234"), "0.1.1-abc1234");
+  assert.equal(formatVersion("0.1.0", ""), "0.1.0-0000000");
 });
 
 test("buildTimestamp renders a fixed-width UTC+8 wall clock regardless of host TZ", () => {

@@ -739,9 +739,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `v旧(未标记)` bucket and, when stale, a copyable host-specific restart command
   (`captureRestartCommand`: `opencode service restart` or a Pi session hint) —
   it never claims to have restarted a process a browser cannot touch.
-- The release string is **`v0.0.x-<YYYY-MM-DD_HH:mm:ss>`**, never a bare
+- The release string is **`v0.x.y-<YYYY-MM-DD_HH:mm:ss>`** (semver line: patch =
+  fix, minor = feature; dev cuts may be timestamp-stamped), never a bare
   timestamp and never a hand-bumped semver alone. `scripts/stamp-version.mjs`
-  writes `0.0.11-2026-12-21_21:53:49`-style values (without the leading `v`;
+  writes `0.1.0-2026-12-21_21:53:49`-style dev values (without the leading `v`;
   the header adds it) into all eight package manifests (root +
   opencode/deepseek/pi `package.json` + the four per-client `plugin.json`
   under hidden `.*/` dirs) and `src/config/app-config.ts`'s `appVersion`.
@@ -750,7 +751,8 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   the deploy time (the run's own `pnpm build` moment) — a deployed page names
   when it was published, never a commit. An explicit `ASTRO_VERSION` still
   overrides it (full semver, timestamp or a legacy hash). The base is
-  `RELEASE_BASE` in that script, bumped alongside a release tag. It runs as
+  `RELEASE_BASE` in that script: dev builds stamp a timestamp suffix on it; a
+  formal merge writes the clean semver, cuts the tag, and bumps it. It runs as
   the `prebuild` hook (`pnpm build`); `.githooks/pre-commit` re-stamps at
   commit time so the tree is never one
   commit stale. Activate the hook once per clone with
@@ -758,8 +760,6 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   repo). Tests that assert a version read the manifest instead of pinning
   a string (`tests/opencode-index.test.ts`). After a version change, a
   local install that keeps serving the old build must be re-synced
-  (`dist`/`server`/`shared`/`plugin` into the active runtime copy) and the
-  service restarted — an older service answers new routes with its SPA
   fallback and the mapping page shows its no-JS notice instead of a blank
   screen.
 - The card's restart button is honest about the browser boundary. With a live

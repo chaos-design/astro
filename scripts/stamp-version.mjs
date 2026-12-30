@@ -3,8 +3,9 @@
 /**
  * Stamp a reproducible release string into every manifest and the frontend.
  *
- * The format is `v0.0.x-<YYYY-MM-DD_HH:mm:ss>`, written without the leading
- * `v` in manifests (the header adds it): `0.0.11-2026-12-21_21:53:49`. The
+ * The format is `v0.x.y-<YYYY-MM-DD_HH:mm:ss>` (semver line: patch = fix,
+ * minor = feature), written without the leading
+ * `v` in manifests (the header adds it): `0.1.0-2026-12-21_21:53:49`. The
  * semver base stays readable — a bare timestamp loses the release line —
  * while the timestamp says exactly when the build was stamped. In a CI
  * deploy that is the deploy time: the page names when it was published,
@@ -29,10 +30,13 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const packageDir = join(scriptDir, "..");
 
 /**
- * Development base after the latest tag (`v0.0.10`). Bump this together with
- * the release tag and the version docs when the project cuts a new minor.
+ * Development base of the current line (`v0.1.0`). Dev builds are
+ * timestamp-stamped against this base; an official cut writes the clean
+ * semver and stays stable. Bump together with the release tag and the
+ * version docs when the project cuts a new version (patch = fix line,
+ * minor = feature line, per semver).
  */
-export const RELEASE_BASE = "0.0.11";
+export const RELEASE_BASE = "0.1.0";
 
 /** Fixed UTC+8 offset so CI (usually UTC) and local builds stamp the same clock. */
 const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;

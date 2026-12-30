@@ -969,11 +969,14 @@
   called out, and `build: "unknown"` renders as "not reported" plus the reason
   (started from source, or an older install without a manifest) instead of a
   bare `unknown` the reader has to interpret.
-- Release strings are `v0.0.x-<YYYY-MM-DD_HH:mm:ss>`, e.g.
-  `v0.0.11-2026-12-21_21:53:49`. Manifests hold
-  `0.0.11-2026-12-21_21:53:49` and the header adds the `v`; a bare timestamp
-  loses the release line, so the semver base comes from `RELEASE_BASE` in
-  `scripts/stamp-version.mjs` and is bumped with a release tag. The suffix is
+- Release strings are `v0.x.y-<YYYY-MM-DD_HH:mm:ss>` (semver line:
+  patch = fix, minor = feature), e.g. `v0.1.0-2026-12-21_21:53:49`. Dev
+  manifests hold the timestamp-stamped dev value (`0.1.0-…`) and the header
+  adds the `v`; a bare timestamp loses the release line, so the semver base
+  comes from `RELEASE_BASE` in `scripts/stamp-version.mjs`. A formal merge
+  writes the clean semver (no suffix) and cuts the tag; `RELEASE_BASE` is
+  bumped with it.
+  The suffix is
   the build time (`buildTimestamp`, fixed UTC+8): locally the moment `pnpm build` or the
   pre-commit hook runs, in a CI deploy that run's own build moment — a
   published page names when it was published, never a commit. An explicit
