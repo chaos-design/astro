@@ -1561,12 +1561,16 @@ test("the progress strip yields to manual panning until the reader returns to th
   assert.match(agentTranscript, /new ResizeObserver\(\(\) => \{\s*\n\s*if \(frame !== null\)/);
 });
 
-/** A delegated step is marked from the one attribution helper, not a second
- *  payload scan in the component; main-agent steps carry no mark. */
+/** Only agent-to-agent communication inside the main timeline carries the
+ *  communicating child mark; ordinary main steps (and a child session's own
+ *  steps) carry no per-step role badge. */
 test("the agent view marks subagent steps from one shared attribution", () => {
   assert.match(traceModel, /export function getSubagentAttribution/);
   assert.match(traceModel, /subagentAgent\?\: unknown/);
-  assert.match(agentTranscript, /step\.subagent \? \(/);
+  assert.match(agentTranscript, /showsChildMessage && step\.subagent \? \(/);
+  assert.match(agentTranscript, /showCrossAgentMarks/);
+  assert.match(agentTranscript, /Agent to Agent/);
+  assert.doesNotMatch(agentTranscript, /agent-step__main/);
   assert.match(agentTranscript, /className="agent-step__subagent"/);
   assert.match(agentTranscript, /SUB AGENT/);
   assert.match(

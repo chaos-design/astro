@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { Bot, GitFork } from "lucide-react";
+import { Bot, ChevronDown, GitFork } from "lucide-react";
 
 import {
   describeMessageDataPass,
@@ -90,6 +90,67 @@ export function AgentScopeSwitcher({
   );
 }
 
+/**
+ * AGENT RECORD header variant: a compact dropdown listing MAIN and each child
+ * run, so the reading view can switch main / sub agent without spending the
+ * whole toolbar line on segment chips. Renders nothing when there is no child
+ * run to switch to.
+ */
+export function AgentScopeSelect({
+  targets,
+  activeSessionKey,
+  onSelect,
+}: {
+  targets: readonly AgentSwitchTarget[];
+  activeSessionKey: string;
+  onSelect: (sessionKey: string) => void;
+}) {
+  const children = targets.filter((target) => target.role === "subagent");
+  if (children.length === 0) {
+    return null;
+  }
+  const active =
+    targets.find((target) => target.sessionKey === activeSessionKey) ??
+    targets[0];
+  const isSubagent = active.role === "subagent";
+  const Icon = isSubagent ? GitFork : Bot;
+  return (
+    <div
+      className="agent-scope-select"
+      data-agent-role={active.role}
+      title={`当前视图：${isSubagent ? "子 Agent" : "主 Agent"} · ${active.name}（下拉切换主 / 子 Agent）`}
+    >
+      <span className="agent-scope-select__badge">
+        <Icon aria-hidden="true" />
+        <span>{isSubagent ? "SUB AGENT" : "MAIN"}</span>
+      </span>
+      <select
+        aria-label="切换主 / 子 Agent"
+        className="agent-scope-select__control"
+        onChange={(event) => onSelect(event.target.value)}
+        value={activeSessionKey}
+      >
+        {targets.map((target) => {
+          const label =
+            target.role === "main"
+              ? `MAIN · ${target.name}`
+              : `SUB AGENT · ${target.name}${
+                  target.link
+                    ? ` · ${target.link.fanout.index}/${target.link.fanout.total}`
+                    : ""
+                }${target.handle ? ` (${target.handle})` : ""}`;
+          return (
+            <option key={target.sessionKey} value={target.sessionKey}>
+              {label}
+            </option>
+          );
+        })}
+      </select>
+      <ChevronDown aria-hidden="true" className="agent-scope-select__chevron" />
+    </div>
+  );
+}
+
 function compactPass(
   pass: MessageDataPass | null,
   pending = false,
@@ -154,10 +215,6 @@ export function AgentContextBar({
   onOpenSession?: (sessionKey: string) => void;
 }) {
   const { identity, parent, link, fanout, fanin } = summary;
-  const isChild = identity.role === "subagent";
-  if (!isChild && fanout.length === 0) {
-    return null;
-  }
   return (
     <div
       aria-label="主 / 子 Agent 关联信息"
@@ -223,15 +280,23 @@ export function AgentContextBar({
           <ContextSegment
             kind="flow"
             label="FAN-OUT"
-            title={`FAN-OUT ${fanout.length} 个子 Agent：${fanout
-              .map(
-                (item) =>
-                  `${item.name} ${describeSubagentFanout(item)}（触发：${describeSubagentTrigger(item)}）`,
-              )
-              .join("；")}`}
-            value={`${fanout.length} · ${fanout
-              .map((item) => `${item.name} ${describeSubagentFanout(item)}`)
-              .join(" / ")}`}
+            title={
+              fanout.length
+                ? `FAN-OUT ${fanout.length} 个子 Agent：${fanout
+                    .map(
+                      (item) =>
+                        `${item.name} ${describeSubagentFanout(item)}（触发：${describeSubagentTrigger(item)}）`,
+                    )
+                    .join("；")}`
+                : "FAN-OUT 0 · 无子 Agent"
+            }
+            value={
+              fanout.length
+                ? `${fanout.length} · ${fanout
+                    .map((item) => `${item.name} ${describeSubagentFanout(item)}`)
+                    .join(" / ")}`
+                : "0 · 无子 Agent"
+            }
           />
           <ContextSegment
             kind="flow"

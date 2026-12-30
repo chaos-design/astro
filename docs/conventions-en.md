@@ -348,8 +348,8 @@
     `src/lib/subagent-messages.ts` from the session pool, `getSubagentAttribution`
     and the subagent run index (nothing guessed, no persisted-format change);
     the canvas-toolbar `MAIN / SUB AGENT` switcher (rendered only when a child
-    exists), the toolbar identity/correlation strip, RUN HISTORY / the LOG sequence-cell
-    role icon (stacked below `#NNN`) and the Agent view step role badges and FAN-OUT / FAN-IN blocks
+    exists), the toolbar identity/correlation strip, RUN HISTORY / the LOG event-key
+    role icon and the Agent view step role badges and FAN-OUT / FAN-IN blocks
     all read that one module.
     The displayed message's execution
     time sits in the Agent transcript header: it reads the root display state

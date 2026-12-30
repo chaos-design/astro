@@ -1,6 +1,6 @@
 {
   "name": "dsh-astro-plugin",
-  "version": "0.1.1-2026-12-30_20:19:08",
+  "version": "0.1.1-2026-12-30_20:45:02",
   "description": "ASTRO local trace capture for DeepSeek Harness sessions.",
   "type": "module",
   "main": "index.js",

@@ -1987,13 +1987,10 @@ function AgentTranscriptView({
   // tick's re-render then reuses identical child elements and React bails
   // out per card (each card's content is recorded data; the advancing clock
   // lives in the head's RunClockChip, outside this list).
-  // Main-agent steps always carry the producing main agent's name: the active
-  // session's own name when it is the root, or the parent's when reading a
-  // child session (whose write-parent steps can still be main-sourced).
-  const mainAgentName =
-    agentSummary?.identity.role === "main"
-      ? agentSummary.identity.name
-      : agentSummary?.parent?.name ?? null;
+  // Message cards are not stamped with their own agent role; only a step
+  // that crosses agents (a delegated child message or a SubagentStart/Stop
+  // handoff inside the main timeline) carries the communicating-agent mark.
+  const readingAsMain = (agentSummary?.identity.role ?? "main") === "main";
   const stepCards = useMemo(
     () =>
       view.steps.map((step) => (
@@ -2009,7 +2006,7 @@ function AgentTranscriptView({
             step.kind === "question" && step.eventId === questionEventId
           }
           registerStep={registerStep}
-          mainAgentName={mainAgentName}
+          showCrossAgentMarks={readingAsMain}
           subagentGraph={subagentGraph}
           onOpenSession={onOpenSession}
         />
@@ -2022,7 +2019,7 @@ function AgentTranscriptView({
       questionBinding,
       questionEventId,
       registerStep,
-      mainAgentName,
+      readingAsMain,
       subagentGraph,
       onOpenSession,
     ],
@@ -2535,7 +2532,7 @@ const StepCard = memo(function StepCard({
   questionBinding,
   questionIsCurrent,
   registerStep,
-  mainAgentName,
+  showCrossAgentMarks,
   subagentGraph,
   onOpenSession,
 }: {
@@ -2547,7 +2544,8 @@ const StepCard = memo(function StepCard({
   questionBinding: QuestionAnswerBinding | null;
   questionIsCurrent: boolean;
   registerStep: (stepId: string, element: HTMLElement | null) => void;
-  mainAgentName: string | null;
+  /** Reading the main timeline: cross-agent messages carry the child mark. */
+  showCrossAgentMarks: boolean;
   subagentGraph: SubagentMessageGraph | null;
   onOpenSession: ((sessionKey: string) => void) | undefined;
 }) {
@@ -2571,7 +2569,16 @@ const StepCard = memo(function StepCard({
       : step.kind === "event" && step.eventName === "SubagentStop"
         ? "fanin"
         : null;
-  const mainLabel = mainAgentName ?? "main";
+  // Only agent-to-agent communication inside the main timeline is marked:
+  // a delegated child's message (reply) or a SubagentStart/Stop handoff.
+  // Ordinary main steps and a child session's own steps stay unmarked.
+  const showsChildMessage =
+    Boolean(step.subagent) &&
+    showCrossAgentMarks &&
+    (step.kind === "reply" ||
+      (step.kind === "event" &&
+        (step.eventName === "SubagentStart" ||
+          step.eventName === "SubagentStop")));
   const header = (() => {
     switch (step.kind) {
       case "thinking":
@@ -2657,32 +2664,23 @@ const StepCard = memo(function StepCard({
           {step.kind === "tool-result" && step.pairLink ? (
             <PairLinkMarker link={step.pairLink} onLocate={onLocate} />
           ) : null}
-          {step.subagent ? (
+          {showsChildMessage && step.subagent ? (
             <span
-              aria-label={`来自子 Agent${step.subagent.name ? `：${step.subagent.name}` : ""}`}
+              aria-label={`Agent to Agent 消息 · 来自子 Agent${step.subagent.name ? `：${step.subagent.name}` : ""}`}
               className="agent-step__subagent"
               data-agent-role="subagent"
               title={
                 subagentLink
-                  ? `子 Agent · ${subagentLink.name}${subagentLink.handle ? ` · handle ${subagentLink.handle}` : ""} · 触发：${describeSubagentTrigger(subagentLink)} · FAN-OUT ${describeSubagentFanout(subagentLink)} · FAN-IN ${describeSubagentFanin(subagentLink)} · ${linkCorrelationFields(subagentLink)
+                  ? `Agent to Agent · 子 Agent · ${subagentLink.name}${subagentLink.handle ? ` · handle ${subagentLink.handle}` : ""} · 触发：${describeSubagentTrigger(subagentLink)} · FAN-OUT ${describeSubagentFanout(subagentLink)} · FAN-IN ${describeSubagentFanin(subagentLink)} · ${linkCorrelationFields(subagentLink)
                       .map((field) => `${field.label}=${field.value}`)
                       .join(" · ")}`
-                  : `子 Agent${step.subagent.name ? ` · ${step.subagent.name}` : ""}`
+                  : `Agent to Agent · 子 Agent${step.subagent.name ? ` · ${step.subagent.name}` : ""}`
               }
             >
               SUB AGENT
               {step.subagent.name ? ` · ${step.subagent.name}` : ""}
             </span>
-          ) : (
-            <span
-              aria-label={`来自主 Agent：${mainLabel}`}
-              className="agent-step__main"
-              data-agent-role="main"
-              title={`主 Agent · ${mainLabel}`}
-            >
-              MAIN · {mainLabel}
-            </span>
-          )}
+          ) : null}
           {/* The sequence / turn is the card's anchor and always sits at the
              row's far right, so it never jumps between a mid-row slot and the
              edge depending on whether a duration badge is present. */}
@@ -2741,7 +2739,7 @@ function stepCardPropsEqual(
     registerStep: (stepId: string, element: HTMLElement | null) => void;
     questionBinding: QuestionAnswerBinding | null;
     questionIsCurrent: boolean;
-    mainAgentName: string | null;
+    showCrossAgentMarks: boolean;
     subagentGraph: SubagentMessageGraph | null;
     onOpenSession: ((sessionKey: string) => void) | undefined;
   },
@@ -2752,7 +2750,7 @@ function stepCardPropsEqual(
     registerStep: (stepId: string, element: HTMLElement | null) => void;
     questionBinding: QuestionAnswerBinding | null;
     questionIsCurrent: boolean;
-    mainAgentName: string | null;
+    showCrossAgentMarks: boolean;
     subagentGraph: SubagentMessageGraph | null;
     onOpenSession: ((sessionKey: string) => void) | undefined;
   },
@@ -2763,7 +2761,7 @@ function stepCardPropsEqual(
     previous.onSelectEvent === next.onSelectEvent &&
     previous.registerStep === next.registerStep &&
     previous.questionIsCurrent === next.questionIsCurrent &&
-    previous.mainAgentName === next.mainAgentName &&
+    previous.showCrossAgentMarks === next.showCrossAgentMarks &&
     previous.subagentGraph === next.subagentGraph &&
     previous.onOpenSession === next.onOpenSession &&
     (previous.questionBinding === next.questionBinding ||

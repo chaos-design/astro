@@ -71,6 +71,7 @@ import { JsonViewer } from "./components/json-viewer";
 import { AgentSelect } from "./components/agent-select";
 import {
   AgentContextBar,
+  AgentScopeSelect,
   AgentScopeSwitcher,
 } from "./components/agent-scope-switcher";
 import {
@@ -3234,10 +3235,18 @@ const AtomicLogRow = memo(function AtomicLogRow({
         }
       }}
     >
-      <span className="log-sequence atomic-log__seq">
-        <span className="atomic-log__seq-num">
-          {formatLogSequence(index + 1)}
-        </span>
+      <span className="log-sequence">{formatLogSequence(index + 1)}</span>
+      <i className="phase-dot" />
+      <strong className="atomic-log__name">
+        {atomType?.label.trim() ? (
+          <span
+            className={cn("atomic-log__type", `tone-${atomType.tone}`)}
+            title={`原子类型 ${atomType.label} · ${atomType.key} / ${atomType.kind}`}
+          >
+            {atomType.label}
+          </span>
+        ) : null}
+        <span className="atomic-log__key">{getTraceEventKey(event)}</span>
         <span
           aria-label={
             agentMark.role === "subagent"
@@ -3258,18 +3267,6 @@ const AtomicLogRow = memo(function AtomicLogRow({
             <Bot aria-hidden="true" />
           )}
         </span>
-      </span>
-      <i className="phase-dot" />
-      <strong className="atomic-log__name">
-        {atomType?.label.trim() ? (
-          <span
-            className={cn("atomic-log__type", `tone-${atomType.tone}`)}
-            title={`原子类型 ${atomType.label} · ${atomType.key} / ${atomType.kind}`}
-          >
-            {atomType.label}
-          </span>
-        ) : null}
-        <span className="atomic-log__key">{getTraceEventKey(event)}</span>
       </strong>
       <time dateTime={event.capturedAt} title={event.capturedAt}>
         <span>{dateLabel}</span>
@@ -9183,11 +9180,19 @@ export default function App() {
                   />
                 ) : null}
                 {activeSession ? (
-                  <AgentScopeSwitcher
-                    activeSessionKey={activeSession.key}
-                    onSelect={(key) => selectSession(key)}
-                    targets={agentScopeTargets}
-                  />
+                  payloadView ? (
+                    <AgentScopeSelect
+                      activeSessionKey={activeSession.key}
+                      onSelect={(key) => selectSession(key)}
+                      targets={agentScopeTargets}
+                    />
+                  ) : (
+                    <AgentScopeSwitcher
+                      activeSessionKey={activeSession.key}
+                      onSelect={(key) => selectSession(key)}
+                      targets={agentScopeTargets}
+                    />
+                  )
                 ) : null}
               </div>
             ) : null}

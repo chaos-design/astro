@@ -822,18 +822,20 @@ The inspector provides:
   flashes no highlight. Passed turns show a green dot and
   the executing turn a breathing blue one. Once the run ends it keeps the
   window you last chose. A two-layer shadow under the strip lifts it off the
-  message list below. Main / subagent markers are explicit everywhere: every
-  Agent view step card header carries a role badge — `MAIN · <agent>` for the
-  main agent, `SUB AGENT · <name>` for a delegated child. The canvas toolbar's second line opens with an
+  message list below. Step cards do not stamp main-agent steps with a `MAIN` badge, nor every step
+  of a child session with `SUB AGENT`; only agent-to-agent communication in
+  the main timeline (a child's reply message and the session's `SubagentStart`
+  / `SubagentStop` handoffs) carries a `SUB AGENT · <name>` marker, with the
+  communicating agent, trigger and correlation keys in its hover title. The canvas toolbar's second line opens with an
   icon-bearing role badge (Bot for the main agent, GitFork for a child) plus
   name/handle/event count, then folds the former identity card into compact
   divider-separated segments on that same line instead of taking its own row
   above the transcript: a child session shows a `← MAIN` return, `TRIGGER`
   (main message title plus the `SubagentStart` LOG row), `FLOW` (`OUT i/N ·
   IN i/N`), `LINK` (`parentSessionId → subagentSessionId · handle`) and `DATA`
-  (`↓` outbound / `↑` inbound summary); a main session with children shows
-  `FAN-OUT` / `FAN-IN` / `DATA` counts, with full details in each segment's
-  hover title.
+  (`↓` outbound / `↑` inbound summary); a main session always shows `FAN-OUT` / `FAN-IN` / `DATA`
+  segments (with no child agent: `0 · no sub agent`, `0/0 returned`,
+  `↓0 ↑0`), with full details in each segment's hover title.
   `SubagentStart` / `SubagentStop` steps also render structured FAN-OUT /
   FAN-IN blocks: the route (`MAIN · <agent> →/← SUB AGENT · <name>`), the
   trigger, correlation keys, sibling children with their fan-out position and
@@ -847,18 +849,18 @@ The inspector provides:
   `PARENT · <main>` jump and `FAN-OUT i/N` / `FAN-IN i/N` positions; the hover
   card adds `ROLE`, `TRIGGERED BY`, `CORRELATION`, `DATA TO CHILD` and
   `DATA FROM CHILD`. LOG rows no longer put a role text badge before the
-  name: the role mark moves into the sequence cell as a small icon stacked below
-  `#NNN` (Bot for main, GitFork for child, colored by role), whose hover title
-  carries the full identity, trigger, correlation keys, fan-in/out and data
-  summaries, while a click keeps the existing selection/locate tracing; child runs use the same live and `N LIVE` judgement
+  name: the role mark is a small icon right after the event key (Bot for main,
+  GitFork for child, colored by role), whose hover title carries the full
+  identity, trigger, correlation keys, fan-in/out and data summaries, while a
+  click keeps the existing selection/locate tracing; child runs use the same live and `N LIVE` judgement
   as main runs. The `MAIN / SUB AGENT` switcher sits on the canvas toolbar's
-  second line (beside `MAIN · <agent> · N events`) and applies to EXECUTION
-  TOPOLOGY, RUN TRAJECTORY and AGENT RECORD together: a segmented capsule
-  track with role icons (Bot for MAIN, GitFork for children), dividers and an
-  active glow, listing MAIN plus every child run of the current main session
-  (name, fan-out position `i/N`, status, triggering message) and switching in
-  one click; with no child runs the whole switcher is not rendered (no
-  disabled placeholder). The right-hand LOG header no longer carries a
+  second line (beside `MAIN · <agent> · N events`): EXECUTION TOPOLOGY and RUN
+  TRAJECTORY use a segmented capsule track with role icons (Bot for MAIN,
+  GitFork for children), dividers and an active glow; the AGENT RECORD header
+  uses a dropdown list (`MAIN · <name>` and each `SUB AGENT · <name> · i/N
+  (handle)`). Both list MAIN plus every child run of the current main session
+  and switch directly; with no child runs neither is rendered (no disabled
+  placeholder). The right-hand LOG header no longer carries a
   switcher. Settings → "Message list default view" persists
   `ASTROX_SUBAGENT_VIEW` (default `main`, reset per session). The
   scroll test is throttled to one layout read per frame, so the console's

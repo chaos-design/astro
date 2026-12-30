@@ -4908,6 +4908,95 @@ pre,
   color: var(--muted-soft);
 }
 
+/* AGENT RECORD header selector: a dropdown naming the active main / child
+   agent, replacing the segment chips only in the reading view. */
+.agent-scope-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px 0 2px;
+  border: 1px solid color-mix(in srgb, var(--teal) 46%, var(--line));
+  border-radius: 6px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--teal) 16%, var(--panel-raised)), color-mix(in srgb, var(--teal) 4%, var(--panel-raised)));
+}
+
+.agent-scope-select[data-agent-role="subagent"] {
+  border-color: color-mix(in srgb, var(--violet) 52%, var(--line));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--violet) 20%, var(--panel-raised)), color-mix(in srgb, var(--violet) 5%, var(--panel-raised)));
+}
+
+.agent-scope-select__badge {
+  display: inline-flex;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.agent-scope-select__badge svg {
+  width: 9px;
+  height: 9px;
+  color: var(--teal);
+}
+
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__badge {
+  background: color-mix(in srgb, var(--violet) 18%, var(--panel-raised));
+}
+
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__badge svg {
+  color: color-mix(in srgb, var(--violet) 80%, var(--text));
+}
+
+.agent-scope-select__control {
+  min-width: 0;
+  max-width: 230px;
+  height: 20px;
+  padding: 0 18px 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  appearance: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.agent-scope-select__control option {
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.agent-scope-select__chevron {
+  position: absolute;
+  right: 5px;
+  width: 10px;
+  height: 10px;
+  color: var(--muted-soft);
+  pointer-events: none;
+}
+
+.agent-scope-select:focus-within {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
 /* One distinctive segmented branch control: a single inset capsule whose
    chips read as one track, with role icons, connector dividers and an active
    glow (teal for MAIN, violet for SUB AGENT). It renders only when the
@@ -9343,7 +9432,7 @@ pre,
   min-width: 0;
   position: relative;
   min-height: 46px;
-  grid-template-columns: 34px 6px minmax(42px, 1fr) 68px;
+  grid-template-columns: 27px 6px minmax(42px, 1fr) 68px;
   align-items: center;
   gap: 4px;
   padding: 5px 6px;
@@ -9404,38 +9493,25 @@ pre,
   text-align: right;
 }
 
-/* LOG row sequence cell: the #NNN number on top with a tiny role icon (Bot =
-   main, GitFork = child) stacked underneath it. The icon alone marks the role;
-   hovering it shows the full identity / trigger / correlation / fan-in-out /
-   data-passing tooltip. */
-.atomic-log__row .atomic-log__seq {
-  display: inline-flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 1px;
-}
-
-.atomic-log__seq-num {
-  flex: none;
-}
-
+/* LOG row event line tail: a tiny role icon after the event key (Bot = main,
+   GitFork = child). The icon alone marks the role; hovering it shows the full
+   identity / trigger / correlation / fan-in-out / data-passing tooltip. */
 .atomic-log__role-icon {
   display: inline-flex;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   flex: none;
   align-items: center;
   justify-content: center;
+  margin-left: 1px;
   border-radius: 3px;
   border: 1px solid transparent;
   cursor: help;
 }
 
 .atomic-log__role-icon svg {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
 }
 
 .atomic-log__role-icon.is-main {
@@ -14041,24 +14117,6 @@ pre,
   border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
   border-radius: 999px;
   background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
-  color: var(--text-strong);
-  font-family: var(--font-mono, monospace);
-  font-size: var(--text-overline);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Main-agent steps carry an explicit MAIN badge with the producing agent
-   name, so role is visible on every card instead of implied by absence. */
-.agent-step__main {
-  display: inline-flex;
-  align-items: center;
-  max-width: 132px;
-  overflow: hidden;
-  padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, var(--teal) 44%, var(--line));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--teal) 11%, var(--panel-raised));
   color: var(--text-strong);
   font-family: var(--font-mono, monospace);
   font-size: var(--text-overline);

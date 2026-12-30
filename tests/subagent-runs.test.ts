@@ -269,6 +269,7 @@ test("main/subagent switching lives in the canvas toolbar, not the LOG header", 
   assert.match(app, /useState<MessageAgentFocus>\(\{ kind: "main" \}\)/);
   assert.match(app, /storageKeys\.subagentView/);
   assert.match(app, /<AgentScopeSwitcher/);
+  assert.match(app, /<AgentScopeSelect/);
   assert.match(app, /agentSwitchTargets\(activeSession\.key, subagentMessageGraph\)/);
   assert.match(switcher, /className="agent-scope-switcher"/);
   assert.match(switcher, /role="group"/);
@@ -328,8 +329,10 @@ test("topology subdomain and Agent view consume the canonical attribution", () =
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   assert.match(agentView, /getSubagentAttribution/);
   assert.match(app, /<AgentScopeSwitcher/);
+  assert.match(app, /<AgentScopeSelect/);
   assert.match(styles, /\.agent-scope-switcher__chip/);
-  assert.match(styles, /\.agent-step__main/);
+  assert.match(styles, /\.agent-step__subagent/);
+  assert.match(styles, /\.agent-scope-select \{/);
   assert.match(styles, /\.agent-context-bar/);
   assert.match(styles, /\.agent-flow-block/);
 });

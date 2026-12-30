@@ -437,6 +437,7 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /buildSubagentMessageGraph\(/);
   assert.match(app, /const subagentMessageGraph = useMemo/);
   assert.match(app, /<AgentScopeSwitcher/);
+  assert.match(app, /<AgentScopeSelect/);
   assert.match(app, /className="toolbar-context /);
   assert.match(app, /<AgentContextBar/);
   assert.match(app, /className="run-history__subagent-tag"[\s\S]{0,900}SUB AGENT ·/);
@@ -446,7 +447,7 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /"atomic-log__role-icon"/);
   assert.match(app, /data-agent-role=\{agentMark\.role\}/);
   assert.match(app, /title=\{agentTitle\}/);
-  assert.match(app, /atomic-log__seq/);
+  assert.match(app, /atomic-log__key[\s\S]{0,500}atomic-log__role-icon/);
   assert.doesNotMatch(app, /atomic-log__subagent-tag/);
   assert.doesNotMatch(app, /atomic-log__main-tag/);
   assert.match(app, /TRIGGERED BY/);
@@ -465,6 +466,11 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(switcher, /export function AgentContextBar/);
   assert.match(switcher, /function ContextSegment/);
   assert.match(switcher, /agent-context-seg/);
+  assert.match(switcher, /export function AgentScopeSelect/);
+  assert.match(switcher, /aria-label="切换主 \/ 子 Agent"/);
+  assert.match(switcher, /className="agent-scope-select__control"/);
+  assert.match(switcher, /0 · 无子 Agent/);
+  assert.doesNotMatch(switcher, /if \(!isChild && fanout\.length === 0\)/);
   assert.match(app, /GitFork/);
   assert.match(app, /hostDiffers/);
   assert.match(app, /role === "subagent" && hostDiffers/);
@@ -473,8 +479,12 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(surface, /subagentGraph=\{subagentGraph\}/);
   assert.match(surface, /onOpenSession=\{onOpenSession\}/);
   assert.doesNotMatch(transcript, /AgentIdentityCard/);
-  assert.match(transcript, /className="agent-step__main"/);
+  assert.doesNotMatch(transcript, /agent-step__main/);
+  assert.match(transcript, /showsChildMessage/);
+  assert.match(transcript, /showCrossAgentMarks/);
+  assert.match(transcript, /step\.kind === "reply" \|\|/);
   assert.match(transcript, /className="agent-step__subagent"/);
+  assert.match(transcript, /Agent to Agent/);
   assert.match(transcript, /<SubagentFlowBlock/);
   assert.match(transcript, /"agent-flow-block"/);
   assert.match(transcript, /DATA TO CHILD/);
@@ -484,11 +494,11 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(styles, /\.toolbar-agent-badge \{/);
   assert.match(styles, /\.agent-context-seg \{/);
   assert.match(styles, /\.atomic-log__role-icon \{/);
-  assert.match(styles, /\.atomic-log__seq \{[\s\S]*?flex-direction: column/);
-  assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 34px 6px/);
+  assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 27px 6px/);
+  assert.match(styles, /\.agent-scope-select \{/);
+  assert.match(styles, /\.agent-scope-select__control \{/);
   assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="main"\]/);
   assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="subagent"\]/);
   assert.doesNotMatch(styles, /\.agent-identity-card/);
   assert.match(styles, /\.agent-flow-block \{/);
-  assert.match(styles, /\.agent-step__main \{/);
 });
