@@ -1,0 +1,118 @@
+[
+  {
+    "id": "pi-model-prompt-01a2c734-e98e-7482-8b16-d91f41885c92-1",
+    "capturedAt": "2026-12-30T13:47:44.629Z",
+    "eventName": "ModelPrompt",
+    "payload": {
+      "sessionId": "01a2c734-e98e-7482-8b16-d91f41885c92",
+      "cwd": "/private/tmp/astro-pi-proj-yDr8",
+      "eventName": "ModelPrompt",
+      "id": "pi-model-prompt-01a2c734-e98e-7482-8b16-d91f41885c92-1",
+      "modelPrompt": {
+        "version": 1,
+        "parentVersion": null,
+        "change": {
+          "kind": "initial",
+          "inferred": false
+        },
+        "system": {
+          "text": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.\n\n<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise fil \u2026(trimmed fixture)",
+          "truncated": true,
+          "truncatedBytes": 18733
+        },
+        "tools": [
+          {
+            "name": "read",
+            "description": "Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete."
+          },
+          {
+            "name": "bash",
+            "description": "Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds."
+          },
+          {
+            "name": "edit",
+            "description": "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes."
+          },
+          {
+            "name": "write",
+            "description": "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories."
+          }
+        ],
+        "history": [
+          {
+            "role": "user",
+            "messageId": "h-67a7f20eb169",
+            "contentLength": 17
+          }
+        ],
+        "requestMeta": {
+          "model": "mock-model"
+        }
+      },
+      "captureVersion": "0.1.1-2026-12-30_20:45:02"
+    }
+  },
+  {
+    "id": "pi-model-prompt-01a2c734-e98e-7482-8b16-d91f41885c92-2",
+    "capturedAt": "2026-12-30T13:47:44.629Z",
+    "eventName": "ModelPrompt",
+    "payload": {
+      "sessionId": "01a2c734-e98e-7482-8b16-d91f41885c92",
+      "cwd": "/private/tmp/astro-pi-proj-yDr8",
+      "eventName": "ModelPrompt",
+      "id": "pi-model-prompt-01a2c734-e98e-7482-8b16-d91f41885c92-2",
+      "modelPrompt": {
+        "version": 2,
+        "parentVersion": 1,
+        "change": {
+          "kind": "history",
+          "inferred": true
+        },
+        "system": {
+          "text": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.\n\n<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise fil \u2026(trimmed fixture)",
+          "truncated": true,
+          "truncatedBytes": 18733
+        },
+        "tools": [
+          {
+            "name": "read",
+            "description": "Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete."
+          },
+          {
+            "name": "bash",
+            "description": "Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds."
+          },
+          {
+            "name": "edit",
+            "description": "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes."
+          },
+          {
+            "name": "write",
+            "description": "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories."
+          }
+        ],
+        "history": [
+          {
+            "role": "user",
+            "messageId": "h-67a7f20eb169",
+            "contentLength": 17
+          },
+          {
+            "role": "assistant",
+            "messageId": "h-d94d3e1f769d",
+            "contentLength": 43
+          },
+          {
+            "role": "tool",
+            "messageId": "call_1",
+            "contentLength": 3
+          }
+        ],
+        "requestMeta": {
+          "model": "mock-model"
+        }
+      },
+      "captureVersion": "0.1.1-2026-12-30_20:45:02"
+    }
+  }
+]

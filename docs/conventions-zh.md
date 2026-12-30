@@ -49,6 +49,7 @@
 - 原始 `TraceEvent` 不可变。状态、时长、拓扑、轨迹一律在读取/渲染时派生，不得
   回写或补造事件。
 - 单一职责的单一定义：
+  - 模型 prompt 快照与变更序列（issue #43）：canonical payload 解析、标签、摘要与单版本 Markdown 渲染只在 `src/lib/model-prompt-state.ts`（经 `payloadToMarkdown` 调用，不造第二渲染器）；版本序列、断链与 `diffModelPrompt`（system / tools / history / memory 块级对齐，唯一 diff 源）只在 `src/lib/model-prompt.ts`；Pi 采集、归一化与变更类型推导只在 `pi-plugin/model-prompt.ts`；面板只在 `src/components/model-prompt-panel.tsx`。`history` 只存 `role` / `messageId` / `contentLength`，不复制结果正文；宿主未提供 `modelPrompt` 时零占位；`ModelPrompt` 落在既有 `model-invoke` 原子，不新增原子或视图；
   - 异常与错误判定只在 `src/lib/exception-events.ts`；
   - RUN HISTORY 的 live 判定只在 `src/lib/run-history-state.ts`（`isLiveRunStatus`
     + `isFreshLiveRun` + `collectLiveRunKeys`）；等待用户提问的展示口径也只在

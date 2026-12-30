@@ -24,6 +24,7 @@ const runtimeDependencies = ["dotenv", "yaml"];
 const pluginFiles = [
   "index.ts",
   "mapping.ts",
+  "model-prompt.ts",
   "claim.ts",
   "session.ts",
   "package.json",

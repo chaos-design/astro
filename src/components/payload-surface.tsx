@@ -392,6 +392,9 @@ export type PayloadSurfaceProps = {
   subagentGraph?: SubagentMessageGraph | null;
   /** Switch to another session from a child link in the transcript. */
   onOpenSession?: (sessionKey: string) => void;
+  /** Shared timestamp formatters (LOG clock / date), for model prompt versions. */
+  formatClock: (timestamp: string | number) => string;
+  formatDate: (timestamp: string | number) => string;
 };
 
 export function PayloadSurface({
@@ -414,6 +417,8 @@ export function PayloadSurface({
   agentSummary = null,
   subagentGraph = null,
   onOpenSession,
+  formatClock,
+  formatDate,
 }: PayloadSurfaceProps) {
   const {
     atoms,
@@ -1285,6 +1290,9 @@ export function PayloadSurface({
               agentSummary={agentSummary}
               subagentGraph={subagentGraph}
               onOpenSession={onOpenSession}
+              modelPrompt={document.modelPrompt}
+              formatClock={formatClock}
+              formatDate={formatDate}
             />
           ) : viewMode === "preview" ? (
             <div className="payload-surface__preview-grid">

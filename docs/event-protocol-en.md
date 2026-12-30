@@ -84,7 +84,7 @@ Custom producers should use a durable product identifier rather than embedding a
 
 ## 4. Canonical Event Names
 
-ASTRO currently recognizes 17 core canonical events:
+ASTRO currently recognizes 18 core canonical events:
 
 | Category | Event | Meaning |
 | --- | --- | --- |
@@ -92,6 +92,7 @@ ASTRO currently recognizes 17 core canonical events:
 | Session | `SessionEnd` | Session explicitly ended. |
 | Session | `Interrupt` | Session or turn was aborted, cancelled, or interrupted. |
 | Interaction | `UserPromptSubmit` | A user submitted one turn, including repeated text. |
+| Model input | `ModelPrompt` | A snapshot (version) of the complete prompt the model read when a request was sent; see §9.1. |
 | Message | `AgentMessage` | Visible intermediate or final agent message. |
 | Message | `Reasoning` | Producer-provided reasoning summary or update. |
 | Tool | `PreToolUse` | Tool execution started. |
@@ -460,6 +461,39 @@ Never deduplicate by message text, and never compare sequence numbers across unr
 `AgentMessage` also carries optional `messageId` and `streamed`. Throttled accumulated snapshots and the final complete message of one reply share the same `messageId`; snapshots are marked `streamed: true` so consumers can merge the prefixes into a single reply. Older events without these fields are still shown as independent events.
 
 String tool arguments are parsed as JSON when possible and otherwise preserved verbatim.
+
+### 9.1 Model Input Snapshot (`ModelPrompt`)
+
+`ModelPrompt` carries `payload.modelPrompt`: the complete prompt state (one version) the host exposes when a model request is sent. Capture only host-provided evidence; a host that exposes nothing produces no such event (zero regression), and captured events are never used to reconstruct a "full prompt". The event does not carry result content: assistant replies and tool results stay on `AgentMessage` / tool events, and `history` only anchors existing events by `messageId` without copying their body.
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Monotonic version number within one agent's (attribution-grouped) session, starting at 1 |
+| `parentVersion` | Previous version number; `null` for the chain head |
+| `executedAt` | Host-provided time the model read / the request was sent (ISO 8601). When absent, consumers fall back to the event `capturedAt` and mark `executedAtInferred: true` |
+| `change.kind` | Why this version exists: `initial` / `system` / `tool` / `history` / `memory`, combinable as `system+tool` |
+| `change.inferred` | `true` when the capture side derived the kind from the structural diff against the previous version; `false` when the host provided it |
+| `system` | `{ text, source? }`; omitted when the host does not expose a system prompt |
+| `tools` | `[{ name, description? }]`; aligned by `name` |
+| `history` | `[{ role, messageId, contentLength }]`; no result body is copied |
+| `memory` | `[{ id, label, content? }]`; omitted when the host exposes no memory / rules channel, never an empty array |
+| `postCompaction` / `compactEventId` | `true` on the first version after compaction, pointing at the same-turn `PostCompact` event id |
+| `requestMeta` | `{ model?, requestId? }` |
+| `truncated` / `truncatedBytes` | Set when a volume cap truncated the snapshot; visible, never silent |
+
+Change-point driven: a request whose structural state equals the previous version produces no new version. Versions are browsed and diffed only inside one agent's sequence (no cross-agent diff); post-compaction history changes correlate with the same-turn `PreCompact` / `PostCompact` events. The front end has one definition for sequences, chain breaks and diff (`buildModelPromptSequences` / `diffModelPrompt` in `src/lib/model-prompt.ts`); previews go through `payloadToMarkdown`, never a second renderer.
+
+Host capability matrix (v1 implements `pi` only; every other host keeps zero regression and produces no placeholder):
+
+| Host | Full request | Messages only | Initial state | Post-compaction | Channel | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| pi | ✅ | ✅ | ✅ | ✅ | `before_provider_request` + `before_agent_start` + `session_compact` | First covered host; the provider payload is the final serialized request |
+| opencode | ⚠️ partial | ✅ | ✅ | ✅ | plugin hooks / server events | System prompt only; no tool declarations; not covered in v1 |
+| claude | ❌ | ✅ | ❌ | TBD | hook (`transcript_path`) | Hooks see no request body; transcript has no system / tools; not covered in v1 |
+| zcode | ❌ | ⚠️ tail window | ❌ | ✅ | rollout `model-io-*.jsonl` | Has `tools` and a tail-windowed `messages`, no system prompt; not presented as a full prompt; not covered in v1 |
+| chatgpt / deepseek / workbuddy / others | ❌ | ❌ | ❌ | ❌ | no model-input hook | Zero regression |
+
+Volume policy: `system.text` ≤ 256 KiB, one tool `description` ≤ 8 KiB, one `memory.content` ≤ 64 KiB; over-cap content is truncated with `truncated` / `truncatedBytes`. `history` stores no body and is therefore bounded by construction.
 
 ## 10. Redaction Before Write
 

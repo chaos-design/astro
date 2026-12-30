@@ -37,7 +37,7 @@
 
 封闭性与白名单（校验失败则整份拒绝，不部分应用）：
 
-- `event` / `then.eventName` ∈ `docs/event-protocol-zh.md` §4 的 17 个规范事件名；
+- `event` / `then.eventName` ∈ `docs/event-protocol-zh.md` §4 的 18 个规范事件名；
 - `then.atom` ∈ 原子表 id；
 - `match` 为封闭谓词词表 `eq` / `in` / `exists` / `gt`，无表达式、无脚本；**仅采集段（`kind: capture`）支持**：投影段只覆盖 atom 落点（静态表，画布按事件名路由），`when.match` 非空的投影规则会被验证器拒绝，否则画布与映射页预览会对同一事件给出不同结果；
 - `then.status` 只写入 `status` 字段，不改变终态 / 失败语义；`then.rename` 只做字段改名，`then.drop` 只丢弃整条。

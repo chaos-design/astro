@@ -283,6 +283,11 @@ import {
   type PayloadDocument,
 } from "./lib/payload-document";
 import {
+  buildModelPromptSequences,
+  type ModelPromptSequences,
+} from "./lib/model-prompt";
+import { ModelPromptPanel } from "./components/model-prompt-panel";
+import {
   OTHERS_AGENT_ID,
   canLoadMoreRunHistory,
   filterSessionsByAgent,
@@ -3831,10 +3836,17 @@ function TraceInspector({
   questionDocked,
   settledQuestion,
   onOpenPayloadView,
+  modelPrompt,
+  formatClock,
+  formatDate,
 }: {
   activeTab: string;
   /** Switch the canvas to AGENT RECORD — the record's only home. */
   onOpenPayloadView: () => void;
+  /** Model prompt version sequences of the active run (#43). */
+  modelPrompt: ModelPromptSequences | null;
+  formatClock: (timestamp: string | number) => string;
+  formatDate: (timestamp: string | number) => string;
   atom: HarnessNodeData | null;
   event: TraceEvent | null;
   index: number;
@@ -3907,6 +3919,11 @@ function TraceInspector({
     : node?.data.startEvent.eventName === "UserPromptSubmit"
       ? node.data.startEvent
       : null;
+  const modelPromptVersion = event && modelPrompt
+    ? modelPrompt.groups
+        .flatMap((group) => group.versions)
+        .find((version) => version.eventId === event.id) ?? null
+    : null;
   // A user.question event gets the same preview treatment as a prompt: its
   // question renders as the rich text the reader's client showed, while the
   // raw payload stays one Code toggle away. The decision rides the same
@@ -4060,12 +4077,21 @@ function TraceInspector({
                 value={tab}
                 className={cn(
                   "inspector-tabs__content m-0 min-h-0",
-                  tab === "input" && (promptEvent || questionEvent)
+                  tab === "input" && (promptEvent || questionEvent || modelPromptVersion)
                     ? "inspector-tabs__content--prompt overflow-hidden"
                     : "inspector-tabs__content--json overflow-hidden",
                 )}
               >
-                {tab === "input" && promptEvent ? (
+                {tab === "input" && modelPromptVersion && modelPrompt ? (
+                  <ModelPromptPanel
+                    activeAgentKey={modelPromptVersion.agentKey}
+                    formatClock={formatClock}
+                    formatDate={formatDate}
+                    selectedEventId={event?.id ?? null}
+                    sequences={modelPrompt}
+                    variant="inspector"
+                  />
+                ) : tab === "input" && promptEvent ? (
                   <PromptContent
                     key={promptEvent.id}
                     payload={promptEvent.payload}
@@ -7742,6 +7768,12 @@ export default function App() {
   // other surface renders it — so switching to the topology costs nothing. The
   // per-second `now` clock is a separate surface prop, so a live run never
   // rebuilds the chain.
+  // Model prompt version sequences for the active run (#43): one projection
+  // read by the inspector (version list + diff) and the Agent view Prompt step.
+  const modelPromptSequences = useMemo<ModelPromptSequences>(
+    () => buildModelPromptSequences(activeEvents),
+    [activeEvents],
+  );
   const payloadDocument = useMemo<PayloadDocument>(() => {
     if (activeView !== "payload") {
       return EMPTY_PAYLOAD_DOCUMENT;
@@ -9311,6 +9343,8 @@ export default function App() {
                   onSelectAtom={handlePayloadSelectEvent}
                   selectedEventId={selectedEventId || ""}
                   subagentGraph={subagentMessageGraph}
+                  formatClock={formatClock}
+                  formatDate={formatDate}
                   viewMode={payloadViewMode}
                   onViewModeChange={setPayloadViewMode}
                 />
@@ -9409,6 +9443,9 @@ export default function App() {
                 settledQuestion={
                   settlingMatchesView ? settlingInteraction : null
                 }
+                modelPrompt={modelPromptSequences}
+                formatClock={formatClock}
+                formatDate={formatDate}
               />
             </>
           ) : (

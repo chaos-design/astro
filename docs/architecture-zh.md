@@ -174,10 +174,10 @@ sequenceDiagram
 
 ### 5.1 规范事件类型
 
-系统识别 17 类标准事件：
+系统识别 18 类标准事件：
 
 `SessionStart`、`SessionEnd`、`Interrupt`、`UserPromptSubmit`、
-`AgentMessage`、`Reasoning`、`PreToolUse`、`PostToolUse`、
+`ModelPrompt`、`AgentMessage`、`Reasoning`、`PreToolUse`、`PostToolUse`、
 `PostToolUseFailure`、`PermissionRequest`、`Elicitation`、
 `ElicitationResult`、`Notification`、`SubagentStart`、`SubagentStop`、
 `Stop`、`StopFailure`。事件日志把 `Notification` 标记为 `user.question`

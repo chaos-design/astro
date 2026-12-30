@@ -1,0 +1,47 @@
+{
+  "model": "claude-test",
+  "system": [
+    { "type": "text", "text": "You are Pi, a coding agent." },
+    { "type": "text", "text": "Follow the repository AGENTS.md." }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [{ "type": "text", "text": "Inspect the build" }]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        { "type": "text", "text": "Running the directory listing." },
+        {
+          "type": "tool_use",
+          "id": "toolu_1",
+          "name": "bash",
+          "input": { "command": "ls" }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_1",
+          "content": "README.md\npackage.json"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "bash",
+      "description": "Run a shell command in the workspace.",
+      "input_schema": { "type": "object", "properties": { "command": { "type": "string" } } }
+    },
+    {
+      "name": "read",
+      "description": "Read a file from disk.",
+      "input_schema": { "type": "object", "properties": { "path": { "type": "string" } } }
+    }
+  ]
+}

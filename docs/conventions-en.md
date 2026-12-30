@@ -56,6 +56,18 @@
 - Raw `TraceEvent` data is immutable. Status, duration, topology, and trajectory
   state are derived at read/render time; never rewrite or synthesize events.
 - One definition per concept:
+  - model prompt snapshots and their change sequence (issue #43): canonical
+    payload parsing, labels, summary and the single-state Markdown render live
+    only in `src/lib/model-prompt-state.ts` (called from `payloadToMarkdown`,
+    never a second renderer); the version sequence, chain breaks and
+    `diffModelPrompt` (block alignment for system / tools / history / memory,
+    the only diff source) live only in `src/lib/model-prompt.ts`; Pi capture,
+    normalization and change-kind inference live only in
+    `pi-plugin/model-prompt.ts`; the panel is
+    `src/components/model-prompt-panel.tsx`. `history` stores only `role` /
+    `messageId` / `contentLength`, never result bodies; a host exposing no
+    `modelPrompt` produces no placeholder; `ModelPrompt` lands on the existing
+    `model-invoke` atom (no new atom or view);
   - error/exception classification lives only in
     `src/lib/exception-events.ts`;
   - RUN HISTORY liveness lives only in `src/lib/run-history-state.ts`

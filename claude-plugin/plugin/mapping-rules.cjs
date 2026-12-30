@@ -17,7 +17,7 @@
  * detection, N LIVE and the sync budget do not read from here.
  */
 
-// Canonical event names from docs/event-protocol-*.md §4 (17 core names).
+// Canonical event names from docs/event-protocol-*.md §4 (18 core names).
 // Unknown names still pass through as built-in behavior; a rule may only ever
 // target one of these names.
 const CANONICAL_EVENT_NAMES = Object.freeze([
@@ -25,6 +25,7 @@ const CANONICAL_EVENT_NAMES = Object.freeze([
   'SessionEnd',
   'Interrupt',
   'UserPromptSubmit',
+  'ModelPrompt',
   'AgentMessage',
   'Reasoning',
   'PreToolUse',
@@ -107,6 +108,7 @@ const statusSet = new Set(STATUSES);
 const BUILTIN_EVENT_ATOM_MAP = Object.freeze({
   SessionStart: 'session-resume',
   UserPromptSubmit: 'run',
+  ModelPrompt: 'model-invoke',
   Reasoning: 'model-invoke',
   PreToolUse: 'tool-call',
   PostToolUse: 'tool-result',

@@ -86,7 +86,7 @@ The current `schemaVersion` is `2`. Field semantics and generation rules:
 
 ## 6. Canonical Event Types
 
-17 core event types are currently recognized:
+18 core event types are currently recognized:
 
 | Category | Event | Meaning |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ The current `schemaVersion` is `2`. Field semantics and generation rules:
 | Session | `SessionEnd` | Session explicitly ended. |
 | Session | `Interrupt` | Session or turn aborted, cancelled, or interrupted. |
 | Interaction | `UserPromptSubmit` | User submitted one turn of input. |
+| Model input | `ModelPrompt` | Snapshot (version) of the complete prompt the model read when a request was sent; see `event-protocol-en.md` §9.1. |
 | Message | `AgentMessage` | Intermediate or final visible agent message. |
 | Message | `Reasoning` | Reasoning summary or update. |
 | Tool | `PreToolUse` | Tool call started. |

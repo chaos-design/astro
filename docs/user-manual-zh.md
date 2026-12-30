@@ -499,6 +499,8 @@ chatgpt 的 Hook）不显示该标签，与「没有模型」不加区分。一�
 一致的 27 原子语义。
 平台选择写入 `ASTROX_PLATFORM`。
 
+**模型 prompt 版本序列（`ModelPrompt`）**：宿主（v1 为 Pi）在模型请求发出时捕获的完整 prompt 状态（system / tools / history / memory）按变更点存为版本。AGENT RECORD 的 Prompt 步骤下方显示当前 Agent 的 `MODEL PROMPT` 面板：版本列表（版本号、变更类型、`推导` / `已截断` / `post-compaction` 标记、执行时间；宿主未提供 `executedAt` 时时间取事件 `capturedAt` 并带 `~` 悬停说明）、任意两版本对比（`基准` / `对比` 下拉，默认最新版对 `parentVersion`，git-diff 风格展示四块增删改，版本间隔用 `formatDurationMs`），以及每个版本的完整 prompt 状态。`history` 只显示 `role · messageId · 长度`，不承载回复或工具结果正文（正文仍在 Agent 步骤里读）。同一运行里有子 Agent 时，面板头部可在 `MAIN` 与 `SUB AGENT · <名称>` 序列之间切换；缺版本处显示「断链 · 缺少 vN」分隔。选中 `ModelPrompt` 事件时，检查器 `Input` 标签展示同一面板。宿主未提供模型输入时不显示任何占位。
+
 ### 5.5 右侧事件面板
 
 上半部分是 LOG：

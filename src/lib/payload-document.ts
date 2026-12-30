@@ -30,6 +30,7 @@ import {
   getEventSummary,
   type TracePairLink,
 } from "./trace-model";
+import { buildModelPromptSequences, type ModelPromptSequences } from "./model-prompt";
 import { getTraceEventKey } from "./trace-event-kind";
 import { hasPlanContent } from "./user-question-content";
 import type {
@@ -94,6 +95,8 @@ export interface PayloadDocument {
   /** The LOG's own chain, built once and shared by both surfaces. */
   readonly atoms: readonly PayloadOverlayAtom[];
   readonly agentView: AgentView;
+  /** Model prompt version sequences of this run, grouped by agent (#43). */
+  readonly modelPrompt: ModelPromptSequences;
   /** Latest captured todos checklist, including an all-completed one. */
   readonly todos: readonly TodoItem[] | null;
   readonly eventById: ReadonlyMap<string, TraceEvent>;
@@ -218,6 +221,7 @@ export function buildPayloadDocument(
     platform,
     atoms,
     agentView,
+    modelPrompt: buildModelPromptSequences(input.events),
     todos: latestTodoList(input.events),
     eventById,
     resolvePayload,

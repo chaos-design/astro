@@ -617,6 +617,23 @@ preserve the same stable 27-atom semantics.
 The agent dropdown also narrows Run History to the selected agent.
 The platform choice is stored in `ASTROX_PLATFORM`.
 
+**Model prompt version sequence (`ModelPrompt`)**: the complete prompt state
+(system / tools / history / memory) a host (Pi in v1) exposes when a model
+request is sent, stored as one version per change point. Below the Prompt step
+in AGENT RECORD the `MODEL PROMPT` panel lists the current agent's versions
+(version number, change kind, `推导` / `已截断` / `post-compaction` marks,
+execution time; when the host provides no `executedAt` the event `capturedAt`
+is used and marked with `~` on hover), compares any two versions (`基准` /
+`对比` selects, defaulting to the latest version against its `parentVersion`,
+showing the four blocks as a git-diff style unified diff and the gap through
+`formatDurationMs`), and expands each version's full prompt state. `history`
+prints only `role · messageId · length` — reply and tool-result bodies stay in
+the Agent steps. When one run carries subagents the panel header switches
+between the `MAIN` and `SUB AGENT · <name>` sequences; a missing version shows
+a `断链 · 缺少 vN` separator. Selecting a `ModelPrompt` event shows the same
+panel in the inspector `Input` tab. A host that exposes no model input shows
+no placeholder.
+
 ### 5.5 Event Panel
 
 The upper LOG area:

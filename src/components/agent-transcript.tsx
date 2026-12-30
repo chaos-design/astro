@@ -85,6 +85,9 @@ import {
   type RelatedField,
 } from "@/lib/payload-preview";
 import { payloadToMarkdown } from "@/lib/payload-markdown";
+import { isModelPromptPayload } from "@/lib/model-prompt-state";
+import type { ModelPromptSequences } from "@/lib/model-prompt";
+import { ModelPromptPanel } from "@/components/model-prompt-panel";
 import { markdownWithEmbeddedImages } from "@/lib/embedded-image";
 import { classifyCapturedResource } from "@/lib/captured-image";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
@@ -1360,6 +1363,9 @@ function AgentTranscriptView({
   agentSummary = null,
   subagentGraph = null,
   onOpenSession,
+  modelPrompt = null,
+  formatClock,
+  formatDate,
 }: {
   view: AgentView;
   /** Latest captured checklist, appended after the execution steps. */
@@ -1387,6 +1393,10 @@ function AgentTranscriptView({
     reason: RunTerminalReason | null;
     detail: string | null;
   } | null;
+  /** Model prompt version sequences of this run, grouped by agent (#43). */
+  modelPrompt?: ModelPromptSequences | null;
+  formatClock: (timestamp: string | number) => string;
+  formatDate: (timestamp: string | number) => string;
   /** This session's main / child identity, trigger, fan-out and fan-in. */
   agentSummary?: SessionAgentSummary | null;
   /** The one message graph used for step badges and fan-out/fan-in blocks. */
@@ -1991,6 +2001,11 @@ function AgentTranscriptView({
   // that crosses agents (a delegated child message or a SubagentStart/Stop
   // handoff inside the main timeline) carries the communicating-agent mark.
   const readingAsMain = (agentSummary?.identity.role ?? "main") === "main";
+  const modelPromptAgentKey = agentSummary
+    ? agentSummary.identity.role === "subagent"
+      ? agentSummary.identity.agentId
+      : "main"
+    : "main";
   const stepCards = useMemo(
     () =>
       view.steps.map((step) => (
@@ -2009,6 +2024,10 @@ function AgentTranscriptView({
           showCrossAgentMarks={readingAsMain}
           subagentGraph={subagentGraph}
           onOpenSession={onOpenSession}
+          modelPrompt={modelPrompt}
+          modelPromptAgentKey={modelPromptAgentKey}
+          formatClock={formatClock}
+          formatDate={formatDate}
         />
       )),
     [
@@ -2022,6 +2041,10 @@ function AgentTranscriptView({
       readingAsMain,
       subagentGraph,
       onOpenSession,
+      modelPrompt,
+      modelPromptAgentKey,
+      formatClock,
+      formatDate,
     ],
   );
 
@@ -2535,6 +2558,10 @@ const StepCard = memo(function StepCard({
   showCrossAgentMarks,
   subagentGraph,
   onOpenSession,
+  modelPrompt,
+  modelPromptAgentKey,
+  formatClock,
+  formatDate,
 }: {
   step: AgentStep;
   selected: boolean;
@@ -2548,6 +2575,10 @@ const StepCard = memo(function StepCard({
   showCrossAgentMarks: boolean;
   subagentGraph: SubagentMessageGraph | null;
   onOpenSession: ((sessionKey: string) => void) | undefined;
+  modelPrompt: ModelPromptSequences | null;
+  modelPromptAgentKey: string;
+  formatClock: (timestamp: string | number) => string;
+  formatDate: (timestamp: string | number) => string;
 }) {
   const onSelect = () => onSelectEvent(step.eventId);
   const register = (element: HTMLElement | null) =>
@@ -2715,7 +2746,15 @@ const StepCard = memo(function StepCard({
             answer={questionIsCurrent ? questionBinding : null}
           />
         ) : (
-          <GenericBody apiBase={apiBase} step={step} />
+          <GenericBody
+            apiBase={apiBase}
+            step={step}
+            modelPrompt={modelPrompt}
+            modelPromptAgentKey={modelPromptAgentKey}
+            onLocateEvent={onSelectEvent}
+            formatClock={formatClock}
+            formatDate={formatDate}
+          />
         )}
       </div>
     </section>
@@ -2742,6 +2781,10 @@ function stepCardPropsEqual(
     showCrossAgentMarks: boolean;
     subagentGraph: SubagentMessageGraph | null;
     onOpenSession: ((sessionKey: string) => void) | undefined;
+    modelPrompt: ModelPromptSequences | null;
+    modelPromptAgentKey: string;
+    formatClock: (timestamp: string | number) => string;
+    formatDate: (timestamp: string | number) => string;
   },
   next: {
     step: AgentStep;
@@ -2753,6 +2796,10 @@ function stepCardPropsEqual(
     showCrossAgentMarks: boolean;
     subagentGraph: SubagentMessageGraph | null;
     onOpenSession: ((sessionKey: string) => void) | undefined;
+    modelPrompt: ModelPromptSequences | null;
+    modelPromptAgentKey: string;
+    formatClock: (timestamp: string | number) => string;
+    formatDate: (timestamp: string | number) => string;
   },
 ) {
   return (
@@ -2764,6 +2811,10 @@ function stepCardPropsEqual(
     previous.showCrossAgentMarks === next.showCrossAgentMarks &&
     previous.subagentGraph === next.subagentGraph &&
     previous.onOpenSession === next.onOpenSession &&
+    previous.modelPrompt === next.modelPrompt &&
+    previous.modelPromptAgentKey === next.modelPromptAgentKey &&
+    previous.formatClock === next.formatClock &&
+    previous.formatDate === next.formatDate &&
     (previous.questionBinding === next.questionBinding ||
       !next.questionIsCurrent)
   );
@@ -2956,7 +3007,23 @@ function QuestionBody({
   );
 }
 
-function GenericBody({ apiBase, step }: { apiBase: string; step: GenericStep }) {
+function GenericBody({
+  apiBase,
+  step,
+  modelPrompt,
+  modelPromptAgentKey,
+  onLocateEvent,
+  formatClock,
+  formatDate,
+}: {
+  apiBase: string;
+  step: GenericStep;
+  modelPrompt: ModelPromptSequences | null;
+  modelPromptAgentKey: string;
+  onLocateEvent?: (eventId: string) => void;
+  formatClock: (timestamp: string | number) => string;
+  formatDate: (timestamp: string | number) => string;
+}) {
   const source = useMemo(
     () => markdownWithEmbeddedImages(contentToMarkdown(step.summary), step.payload),
     [step.summary, step.payload],
@@ -2976,6 +3043,21 @@ function GenericBody({ apiBase, step }: { apiBase: string; step: GenericStep }) 
     () => extractTodoList(step.payload),
     [step.payload],
   );
+  // A ModelPrompt event previews its full prompt state (system / tools /
+  // anchored history / memory) through the one payload renderer, so every
+  // version can be expanded here (issue #43, S6).
+  const modelPromptSource = useMemo(
+    () => (isModelPromptPayload(step.payload) ? payloadToMarkdown(step.payload) : ""),
+    [step.payload],
+  );
+  if (modelPromptSource) {
+    return (
+      <>
+        <MarkdownView source={modelPromptSource} />
+        <StepRelated payload={step.payload} resetToken={step.id} />
+      </>
+    );
+  }
   if (todoItems) {
     return (
       <>
@@ -3001,6 +3083,19 @@ function GenericBody({ apiBase, step }: { apiBase: string; step: GenericStep }) 
         </div>
       ) : null}
       {inputs ? null : description ? null : <MarkdownView source={source} />}
+      {step.eventName === "UserPromptSubmit" &&
+      modelPrompt &&
+      modelPrompt.totalVersions > 0 ? (
+        <ModelPromptPanel
+          activeAgentKey={modelPromptAgentKey}
+          formatClock={formatClock}
+          formatDate={formatDate}
+          onLocateEvent={onLocateEvent}
+          sequences={modelPrompt}
+          selectedEventId={step.eventId}
+          variant="agent"
+        />
+      ) : null}
       <StepRelated payload={step.payload} resetToken={step.id} />
     </>
   );

@@ -6,6 +6,7 @@ import {
 import { isWaitingTraceEvent } from "./trace-status.ts";
 import { isUserQuestionStartEvent } from "./trace-event-kind.ts";
 import { nonEmptyRecord } from "./payload-preview.ts";
+import { modelPromptSummary, readModelPromptState } from "./model-prompt-state.ts";
 import { userQuestionSummary } from "./user-question-content.ts";
 import {
   hashEventPrefixKey,
@@ -31,6 +32,7 @@ import type {
 const eventOrder = [
   "SessionStart",
   "UserPromptSubmit",
+  "ModelPrompt",
   "AgentMessage",
   "Reasoning",
   "PreToolUse",
@@ -53,6 +55,7 @@ export const eventMeta: Record<string, EventMeta> = {
   SessionStart: { label: "Session", tone: "session", lane: 0 },
   SessionEnd: { label: "Session end", tone: "complete", lane: 0 },
   UserPromptSubmit: { label: "Prompt", tone: "prompt", lane: 0 },
+  ModelPrompt: { label: "Model prompt", tone: "prompt", lane: 2 },
   AgentMessage: { label: "Agent", tone: "agent", lane: 0 },
   Reasoning: { label: "Reasoning", tone: "reasoning", lane: 2 },
   PreToolUse: { label: "Tool call", tone: "tool", lane: 1 },
@@ -103,6 +106,7 @@ const messageCategoryByEvent: Record<string, MessageCategory> = {
   SessionEnd: "session",
   Interrupt: "session",
   UserPromptSubmit: "prompt",
+  ModelPrompt: "prompt",
   AgentMessage: "agent",
   Stop: "agent",
   StopFailure: "agent",
@@ -586,6 +590,10 @@ function getSummaryValue(event: TraceEvent): unknown {
       extractText(payload.content || payload.payload?.content) ||
       "Prompt submitted"
     );
+  }
+  if (event.eventName === "ModelPrompt") {
+    const state = readModelPromptState(payload);
+    return state ? modelPromptSummary(state) : "Model prompt";
   }
   if (event.eventName === "AgentMessage") {
     return (
@@ -1115,7 +1123,15 @@ export function extractRunModel(
       continue;
     }
     let candidate: string | undefined;
-    if (event.eventName === "AgentMessage") {
+    if (event.eventName === "ModelPrompt") {
+      const meta = payload.modelPrompt as
+        | { requestMeta?: { model?: unknown } }
+        | undefined;
+      const reported = meta?.requestMeta?.model;
+      if (typeof reported === "string") {
+        candidate = normalizeModelName(reported);
+      }
+    } else if (event.eventName === "AgentMessage") {
       const reported = payload.model;
       if (typeof reported === "string") {
         candidate = normalizeModelName(reported);

@@ -25,6 +25,7 @@ import {
   isPayloadMetaKey,
 } from "./payload-preview.ts";
 import { findPayloadFilePath } from "./numbered-code.ts";
+import { modelPromptStateToMarkdown, readModelPromptState } from "./model-prompt-state.ts";
 
 const TEXT_KEYS = [
   "message",
@@ -755,6 +756,20 @@ function readableFields(
  * questions/answers and a readable result text win first; otherwise the
  * result is shown as readable fields rather than a JSON structure.
  */
+/**
+ * A canonical `modelPrompt` payload segment renders as its block document
+ * (system / tools / anchored history / memory), never as a generic JSON wall.
+ * Only the canonical `modelPrompt` key is claimed; a direct state object in an
+ * unrelated payload keeps the generic view.
+ */
+function modelPromptToMarkdown(value: unknown): string {
+  if (!isRecord(value) || !("modelPrompt" in value)) {
+    return "";
+  }
+  const state = readModelPromptState(value);
+  return state ? modelPromptStateToMarkdown(state) : "";
+}
+
 function capturedResultToMarkdown(
   value: unknown,
   depth: number,
@@ -762,6 +777,10 @@ function capturedResultToMarkdown(
   filePath: string | null | undefined,
   deduped: Set<string>,
 ): string {
+  const modelPrompt = modelPromptToMarkdown(value);
+  if (modelPrompt) {
+    return modelPrompt;
+  }
   const structured = findStructured(value, depth, new WeakSet());
   if (structured) {
     return structured;
@@ -830,6 +849,11 @@ export function payloadToMarkdown(
       findPayloadFilePath(value),
       deduped,
     );
+  }
+
+  const modelPrompt = modelPromptToMarkdown(record);
+  if (modelPrompt) {
+    return modelPrompt;
   }
 
   const structured = findStructured(value, depth, new WeakSet());

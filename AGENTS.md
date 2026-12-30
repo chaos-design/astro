@@ -92,6 +92,18 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   — pi's `model`/`provider` keys, deepseek's model source object, opencode's
   step notification, zcode's session-start model — into one display string;
   the UI shows the tag only when a run reports a model.
+  Model prompt snapshots (issue #43) have one definition per layer: canonical
+  payload parsing, labels, summary and the single-state Markdown render live
+  only in `src/lib/model-prompt-state.ts` (called from `payloadToMarkdown`,
+  never a second renderer); the version sequence, chain breaks and the
+  block-structured `diffModelPrompt` live only in `src/lib/model-prompt.ts`
+  (`buildModelPromptSequences` / `diffModelPrompt`, rendered through the shared
+  `diff` fence); Pi capture, normalization and change-kind inference live only in
+  `pi-plugin/model-prompt.ts`; the panel is
+  `src/components/model-prompt-panel.tsx`. `history` stores only `role` /
+  `messageId` / `contentLength` — never result bodies; a host that exposes no
+  `modelPrompt` produces no placeholder, and `ModelPrompt` maps to the existing
+  `model-invoke` atom (no new atom/view).
   The atomic mapping-rule engine, the builtin event→atom table and the rule
   resolution algorithm live only in `shared/mapping-rules.cjs`; the browser uses
   the typed facade `shared/mapping-rules.ts` and the service/hooks require the

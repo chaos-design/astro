@@ -184,10 +184,10 @@ The persisted protocol is `schemaVersion: 2`. The frontend also accepts earlier 
 
 ### 5.1 Canonical Event Types
 
-The model recognizes 17 canonical types:
+The model recognizes 18 canonical types:
 
-`SessionStart`, `SessionEnd`, `Interrupt`, `UserPromptSubmit`, `AgentMessage`,
-`Reasoning`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`,
+`SessionStart`, `SessionEnd`, `Interrupt`, `UserPromptSubmit`, `ModelPrompt`,
+`AgentMessage`, `Reasoning`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`,
 `PermissionRequest`, `Elicitation`, `ElicitationResult`, `Notification`,
 `SubagentStart`, `SubagentStop`, `Stop`, and `StopFailure`. The event log labels
 `Notification` as `user.question` (`AskUserQuestion`) without rewriting the

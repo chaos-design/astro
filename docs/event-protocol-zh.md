@@ -86,7 +86,7 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 
 ## 4. 规范事件类型
 
-当前识别 17 类核心规范事件：
+当前识别 18 类核心规范事件：
 
 | 类别 | 事件 | 语义 |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 | 会话 | `SessionEnd` | 会话明确结束。 |
 | 会话 | `Interrupt` | 会话或轮次被中止、取消或打断。 |
 | 交互 | `UserPromptSubmit` | 用户提交一轮输入；同文案重复提交也必须保留。 |
+| 模型输入 | `ModelPrompt` | 模型请求发出前读取到的完整 prompt 状态快照（版本），见 §9.1。 |
 | 消息 | `AgentMessage` | 智能体中间或最终可见消息。 |
 | 消息 | `Reasoning` | 来源提供的推理摘要或推理更新。 |
 | 工具 | `PreToolUse` | 工具调用开始。 |
@@ -424,6 +425,39 @@ max(已记录跨度, 当前时间 - 开始时间)
 `AgentMessage` 另带可选 `messageId` 与 `streamed`：同一消息的流式累积快照与最终完整消息共享同一个 `messageId`，快照以 `streamed: true` 标记；消费端据此把多个前缀快照合并为一条回复，老数据缺少这些字段时按独立事件呈现。
 
 字符串形式的工具参数会优先尝试 JSON 解析，解析失败则保留原字符串。
+
+### 9.1 模型输入快照（`ModelPrompt`）
+
+`ModelPrompt` 携带 `payload.modelPrompt`：宿主在模型请求发出时提供的完整 prompt 状态快照（一个版本）。只捕获宿主提供的证据；宿主不提供时不产生该事件（零回归），也不用已捕获事件重建一份「伪完整 prompt」。本事件不承载结果内容：助手回复与工具结果仍归既有 `AgentMessage` / 工具事件，`history` 只按 `messageId` 锚定既有事件，不复制正文。
+
+| 字段 | 说明 |
+| --- | --- |
+| `version` | 同一 Agent（按归因分组）会话内单调递增的版本序号，从 1 开始 |
+| `parentVersion` | 上一版本序号；`null` 表示链首 |
+| `executedAt` | 宿主提供的模型读取 / 请求发出时刻（ISO 8601）。缺失时消费端退化为事件 `capturedAt` 并标 `executedAtInferred: true`，不静默混同 |
+| `change.kind` | 产生该版本的变更类型：`initial` / `system` / `tool` / `history` / `memory`，可组合为 `system+tool` |
+| `change.inferred` | 采集端按与上一版的结构差异推导时为 `true`；宿主直接提供时为 `false` |
+| `system` | `{ text, source? }`；宿主未暴露 system prompt 时整块缺省 |
+| `tools` | `[{ name, description? }]`；按 `name` 对齐 |
+| `history` | `[{ role, messageId, contentLength }]`；不复制结果正文 |
+| `memory` | `[{ id, label, content? }]`；宿主不暴露记忆 / 规则通道时整块缺省，不造空数组 |
+| `postCompaction` / `compactEventId` | 压缩后的首个版本为 `true`，并指向同轮 `PostCompact` 事件 id |
+| `requestMeta` | `{ model?, requestId? }` |
+| `truncated` / `truncatedBytes` | 超出体积上限时截断并带可见标注，不静默截断 |
+
+变更点驱动：与上一版无结构差异的请求不产生新版本。版本只在同一 Agent 的序列内浏览与对比（跨 Agent 对比不做）；压缩后的历史变更与 `PreCompact` / `PostCompact` 同轮关联。前端版本序列、断链与 diff 只有一份定义（`src/lib/model-prompt.ts` 的 `buildModelPromptSequences` / `diffModelPrompt`），预览走 `payloadToMarkdown`，不造第二渲染器。
+
+宿主能力矩阵（v1 只实现 `pi`；其余宿主零回归，不产生占位）：
+
+| 宿主 | 完整请求 | 仅 messages | 初始状态 | 压缩后 | 通道 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| pi | ✅ | ✅ | ✅ | ✅ | `before_provider_request` + `before_agent_start` + `session_compact` | 首个覆盖宿主；provider payload 为最终序列化请求 |
+| opencode | ⚠️ 部分 | ✅ | ✅ | ✅ | 插件 hook / 服务器事件 | 仅 system 可观测，无工具声明；v1 不覆盖 |
+| claude | ❌ | ✅ | ❌ | TBD | hook（`transcript_path`） | hook 层拿不到请求体；transcript 无 system / tools；v1 不覆盖 |
+| zcode | ❌ | ⚠️ 尾部窗口 | ❌ | ✅ | rollout `model-io-*.jsonl` | 有 `tools` 与尾部 messages 窗口，无 system prompt；不冒充完整 prompt，v1 不覆盖 |
+| chatgpt / deepseek / workbuddy / 其他 | ❌ | ❌ | ❌ | ❌ | 无模型输入 hook | 零回归 |
+
+体积策略：`system.text` ≤ 256 KiB、单个 tool `description` ≤ 8 KiB、单条 `memory.content` ≤ 64 KiB；超限截断并置 `truncated` / `truncatedBytes`。`history` 不存正文，因此天然有界。
 
 ## 10. 写入前脱敏
 

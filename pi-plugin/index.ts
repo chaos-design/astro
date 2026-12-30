@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claimSession } from "./claim.ts";
+import { createPiModelPromptTracker } from "./model-prompt.ts";
 import { readSubagentIdentity, resolvePiSessionId } from "./session.ts";
 import {
   isTerminalEventName,
@@ -146,6 +147,10 @@ export default function (pi: PiExtensionApi) {
   // cheap, the persisted delegation entry is read only on a continuation.
   const subagentIdentities = new Map<string, ReturnType<typeof readSubagentIdentity>>();
   const mappingContext: { pendingPrompt?: string } = {};
+  // One model-prompt chain per origin session (so each subagent keeps its
+  // own version sequence); the tracker derives `change` from the structural
+  // diff against that chain's previous version.
+  const modelPromptTracker = createPiModelPromptTracker();
   let queue: AstroPayload[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -228,6 +233,30 @@ export default function (pi: PiExtensionApi) {
           }
         : {};
 
+      // Model prompt capture (issue #43): the host exposes the final
+      // serialized provider payload at `before_provider_request`, which is
+      // the exact prompt the model reads. Only host-provided evidence is
+      // captured; an unchanged payload emits no new version.
+      if (type === "before_agent_start") {
+        modelPromptTracker.noteHostContext(sessionId, event);
+      } else if (type === "session_before_compact") {
+        modelPromptTracker.noteBeforeCompact(sessionId);
+      } else if (type === "before_provider_request") {
+        const modelPromptPayload = modelPromptTracker.observeProviderRequest(
+          sessionId,
+          event?.payload,
+        );
+        if (modelPromptPayload) {
+          enqueue({
+            sessionId: displaySessionId,
+            cwd,
+            ...modelPromptPayload,
+            ...attribution,
+          });
+        }
+        return;
+      }
+
       // Live assistant text. `message_start` opens a new buffer, each update
       // advances it and emits a throttled snapshot, and `message_end` clears
       // it before the final complete AgentMessage is written below. Snapshots
@@ -295,6 +324,13 @@ export default function (pi: PiExtensionApi) {
 
       const payloads = mapPiEvent(type, event, mappingContext);
       for (const payload of payloads) {
+        if (payload.eventName === "PostCompact") {
+          // A stable id lets the next ModelPrompt version point at this
+          // compaction event (`compactEventId`).
+          const compactEventId = `pi-compact-${sessionId}-${Date.now()}`;
+          payload.id = compactEventId;
+          modelPromptTracker.noteCompact(sessionId, compactEventId);
+        }
         if (isTerminalEventName(payload.eventName)) {
           if (lastTerminal.get(sessionId) === payload.eventName) {
             continue;
@@ -335,6 +371,7 @@ export default function (pi: PiExtensionApi) {
     "model_select",
     "session_before_compact",
     "session_compact",
+    "before_provider_request",
   ];
   for (const type of observedEvents) {
     pi.on(type, (event, ctx) => {
