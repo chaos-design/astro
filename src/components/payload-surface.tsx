@@ -22,6 +22,7 @@ import {
   type RefObject,
   type UIEvent,
 } from "react";
+import { AgentCommunicationPanel } from "@/components/agent-communication";
 import { AgentTranscript, stepRelatedFieldsOf } from "@/components/agent-transcript";
 import { JsonViewer } from "@/components/json-viewer";
 import { useMermaidHtml } from "@/components/mermaid-html";
@@ -1268,7 +1269,15 @@ export function PayloadSurface({
           )}
         >
           {viewMode === "agent" ? (
-            <AgentTranscript
+            <>
+              {agentSummary && subagentGraph ? (
+                <AgentCommunicationPanel
+                  graph={subagentGraph}
+                  onOpenSession={onOpenSession}
+                  summary={agentSummary}
+                />
+              ) : null}
+              <AgentTranscript
               view={agentView}
               selectedEventId={selectedEventId || null}
               onSelectEvent={handleAgentSelectEvent}
@@ -1286,6 +1295,7 @@ export function PayloadSurface({
               subagentGraph={subagentGraph}
               onOpenSession={onOpenSession}
             />
+            </>
           ) : viewMode === "preview" ? (
             <div className="payload-surface__preview-grid">
               {preview.showQuestion ? (

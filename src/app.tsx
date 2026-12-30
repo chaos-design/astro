@@ -9124,60 +9124,54 @@ export default function App() {
             </div>
             {!mappingView ? (
               <div className="toolbar-context flex min-w-0 items-center gap-2">
-                <span
-                  className="toolbar-summary__stream"
-                  title={
-                    activeSession
-                      ? `${activeAgentSummary?.identity.role === "subagent" ? "子 Agent" : "主 Agent"} · ${activeAgentSummary?.identity.name ?? activeSession.source} · session ${activeSession.id}`
-                      : undefined
-                  }
-                >
-                  {activeSession ? (
-                    <>
+                {activeSession && activeAgentSummary ? (
+                  <div
+                    aria-label="Agent 会话信息"
+                    className="agent-header-block"
+                    data-agent-role={activeAgentSummary.identity.role}
+                  >
+                    <span
+                      className="toolbar-summary__stream"
+                      title={`${activeAgentSummary.identity.role === "subagent" ? "子 Agent" : "主 Agent"} · ${activeAgentSummary.identity.name} · session ${activeSession.id}`}
+                    >
                       <span
                         className="toolbar-agent-badge"
-                        data-agent-role={
-                          activeAgentSummary?.identity.role === "subagent"
-                            ? "subagent"
-                            : "main"
-                        }
+                        data-agent-role={activeAgentSummary.identity.role}
                       >
-                        {activeAgentSummary?.identity.role === "subagent" ? (
+                        {activeAgentSummary.identity.role === "subagent" ? (
                           <GitFork aria-hidden="true" />
                         ) : (
                           <Bot aria-hidden="true" />
                         )}
                         <span>
-                          {activeAgentSummary?.identity.role === "subagent"
+                          {activeAgentSummary.identity.role === "subagent"
                             ? "SUB AGENT"
                             : "MAIN"}
                         </span>
                       </span>
                       <span className="toolbar-summary__stream-text">
-                        {activeAgentSummary?.identity.name ?? activeSession.source}
-                        {activeAgentSummary?.identity.handle
+                        {activeAgentSummary.identity.name}
+                        {activeAgentSummary.identity.handle
                           ? ` · ${activeAgentSummary.identity.handle}`
                           : ""}{" "}
                         · {activeEvents.length} events
                       </span>
-                    </>
-                  ) : (
-                    <>
-                      <Radio size={11} aria-hidden="true" />
-                      <span className="toolbar-summary__stream-text">
-                        {!eventsLoaded && !isDemo
-                          ? "正在载入捕获事件…"
-                          : "No captured events"}
-                      </span>
-                    </>
-                  )}
-                </span>
-                {activeSession && activeAgentSummary ? (
-                  <AgentContextBar
-                    onOpenSession={(key) => selectSession(key)}
-                    summary={activeAgentSummary}
-                  />
-                ) : null}
+                    </span>
+                    <AgentContextBar
+                      onOpenSession={(key) => selectSession(key)}
+                      summary={activeAgentSummary}
+                    />
+                  </div>
+                ) : (
+                  <span className="toolbar-summary__stream">
+                    <Radio size={11} aria-hidden="true" />
+                    <span className="toolbar-summary__stream-text">
+                      {!eventsLoaded && !isDemo
+                        ? "正在载入捕获事件…"
+                        : "No captured events"}
+                    </span>
+                  </span>
+                )}
                 {activeSession ? (
                   <AgentScopeSelect
                     activeSessionKey={activeSession.key}

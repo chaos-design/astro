@@ -16,7 +16,7 @@ import {
 import { formatLogSequence } from "@/lib/trace-model";
 import { cn } from "@/lib/utils";
 
-function statusLabel(status: string | null): string {
+export function statusLabel(status: string | null): string {
   switch (status) {
     case "active":
       return "运行中";
@@ -301,8 +301,8 @@ export function AgentContextBar({
           <ContextSegment
             kind="flow"
             label="FLOW"
-            title={`FAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${describeSubagentFanin(link)}`}
-            value={`OUT ${describeSubagentFanout(link)} · IN ${describeSubagentFanin(link)}`}
+            title={`FAN-OUT ${describeSubagentFanout(link)}（同名派发组内位置） · FAN-IN ${describeSubagentFanin(link)}（已返回位置）`}
+            value={`FAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${describeSubagentFanin(link)}`}
           />
           <ContextSegment
             kind="link"
@@ -316,11 +316,11 @@ export function AgentContextBar({
             kind="data"
             label="DATA"
             pending={!link.returned}
-            title={`DATA TO CHILD：${describeMessageDataPass(link.outbound)}\nDATA FROM CHILD：${describeMessageDataPass(link.inbound)}`}
-            value={`↓ ${compactPass(link.outbound, false, 22)}  ↑ ${compactPass(
+            title={`下发（主 → 子，DATA TO CHILD）：${describeMessageDataPass(link.outbound)}\n回传（子 → 主，DATA FROM CHILD）：${describeMessageDataPass(link.inbound)}`}
+            value={`↓ 下发 ${compactPass(link.outbound, false, 20)} · ↑ 回传 ${compactPass(
               link.inbound,
               !link.returned,
-              22,
+              20,
             )}`}
           />
         </>
@@ -360,15 +360,23 @@ export function AgentContextBar({
           <ContextSegment
             kind="data"
             label="DATA"
-            title={fanout
-              .map(
-                (item) =>
-                  `${item.name} → ${describeMessageDataPass(item.outbound)}\n${item.name} ← ${describeMessageDataPass(item.inbound)}`,
-              )
-              .join("\n")}
-            value={`↓${fanout.filter((item) => item.outbound).length} ↑${
-              fanout.filter((item) => item.inbound).length
-            }`}
+            title={
+              fanout.length
+                ? fanout
+                    .map(
+                      (item) =>
+                        `${item.description || item.name} 下发（主 → 子）：${describeMessageDataPass(item.outbound)}\n${item.description || item.name} 回传（子 → 主）：${describeMessageDataPass(item.inbound)}`,
+                    )
+                    .join("\n")
+                : "DATA：没有子 Agent 通信数据"
+            }
+            value={
+              fanout.length
+                ? `↓${fanout.filter((item) => item.outbound).length} 下发 ↑${
+                    fanout.filter((item) => item.inbound).length
+                  } 回传`
+                : "无通信"
+            }
           />
         </>
       )}

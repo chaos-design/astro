@@ -828,16 +828,17 @@ The inspector provides:
   of a child session with `SUB AGENT`; only agent-to-agent communication in
   the main timeline (a child's reply message and the session's `SubagentStart`
   / `SubagentStop` handoffs) carries a `SUB AGENT · <name>` marker, with the
-  communicating agent, trigger and correlation keys in its hover title. The canvas toolbar's second line opens with an
-  icon-bearing role badge (Bot for the main agent, GitFork for a child) plus
-  name/handle/event count, then folds the former identity card into compact
-  divider-separated segments on that same line instead of taking its own row
-  above the transcript: a child session shows a `← MAIN` return, `TRIGGER`
-  (main message title plus the `SubagentStart` LOG row), `FLOW` (`OUT i/N ·
-  IN i/N`), `LINK` (`parentSessionId → subagentSessionId · handle`) and `DATA`
-  (`↓` outbound / `↑` inbound summary); a main session always shows `FAN-OUT` / `FAN-IN` / `DATA`
-  segments (with no child agent: `0 · no sub agent`, `0/0 returned`,
-  `↓0 ↑0`), with full details in each segment's hover title.
+  communicating agent, trigger and correlation keys in its hover title. The canvas toolbar's second line renders the session facts as **one
+  bordered card** (no longer two separate strips): inside it an icon-bearing
+  role badge (Bot for the main agent, GitFork for a child) plus
+  name/handle/event count, then the former identity card as compact
+  divider-separated segments — a child session shows a `← MAIN` return,
+  `TRIGGER` (main message title plus the `SubagentStart` LOG row), `FLOW`
+  (`FAN-OUT i/N · FAN-IN i/N`), `LINK` (`parentSessionId → subagentSessionId ·
+  handle`) and `DATA` (`↓ outbound` / `↑ inbound` summary); a main session
+  always shows `FAN-OUT` / `FAN-IN` / `DATA` segments (with no child agent:
+  `0 · no sub agent`, `0/0 returned`, `no traffic`), with full details in each
+  segment's hover title.
   `SubagentStart` / `SubagentStop` steps also render structured FAN-OUT /
   FAN-IN blocks: the route (`MAIN · <agent> →/← SUB AGENT · <name>`), the
   trigger, correlation keys, sibling children with their fan-out position and
@@ -864,7 +865,16 @@ The inspector provides:
   failed…), `FAN-OUT i/N`, `FAN-IN i/N` and `↓` / `↑` data summaries for quick
   switching between agents' flow data. With no child runs nothing is rendered
   (no disabled placeholder). ZCode's `General Purpose` subagents join that list
-  after child-session recovery. The right-hand LOG header no longer carries a
+  after child-session recovery. Above the transcript the Agent view also
+  renders the **AGENT communication panel**: on a main session every delegated
+  task is a card — task name, `FAN-OUT i/N`, return state (returned / running ·
+  waiting / failed…), `SUB AGENT · <type> · <handle>`, trigger and `↓ outbound`
+  / `↑ inbound` data snippets (full text on hover) — and **clicking a card
+  opens that child's messages**; the list collapses. While reading a child the
+  same spot becomes a navigator: `← back to MAIN`, `task i/N`, previous / next
+  subagent for fast switching between sibling tasks, plus the trigger, group
+  position (FAN-OUT / FAN-IN) and both data summaries; with nothing to
+  correlate the panel is not rendered at all. The right-hand LOG header no longer carries a
   switcher. Settings → "Message list default view" persists
   `ASTROX_SUBAGENT_VIEW` (default `main`, reset per session). The
   scroll test is throttled to one layout read per frame, so the console's

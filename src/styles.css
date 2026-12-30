@@ -4795,6 +4795,34 @@ pre,
   margin-top: 0;
 }
 
+/* One session card in the header: role badge + name/handle/events and the
+   fan-out / fan-in / data facts used to be two separate strips; they now
+   read as a single segmented block so the header looks like one unit. */
+.agent-header-block {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0;
+  height: 24px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line-bright) 70%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel-raised) 58%, transparent);
+}
+
+.agent-header-block .toolbar-summary__stream {
+  flex: 0 1 auto;
+  margin-top: 0;
+  padding: 0 7px 0 4px;
+}
+
+.agent-header-block .agent-context-bar {
+  border-left: 1px solid color-mix(in srgb, var(--line-bright) 64%, transparent);
+  padding-left: 2px;
+}
+
 .agent-context-bar {
   display: inline-flex;
   width: fit-content;
@@ -13265,6 +13293,369 @@ pre,
 /* Agent view: one card per captured artifact. The tone map mirrors the LOG
  * rail, so a reasoning block and a tool result keep the same colour from the
  * canvas to the overlay. */
+
+/* AGENT RECORD communication panel above the transcript: the readable task
+   list of the main session's children (description, agent, status, fan-out /
+   fan-in, both data directions) with one-click switching into each child's
+   messages; in a child session it turns into sibling navigation + the trigger
+   and the data passed in both directions. */
+.agent-comm-panel {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 12px 8px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, var(--violet) 12%);
+}
+
+.agent-comm-panel__head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-comm-panel__title {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-comm-panel__title svg {
+  width: 11px;
+  height: 11px;
+}
+
+.agent-comm-panel__summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-panel__toggle {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.agent-comm-panel__toggle:hover {
+  border-color: var(--violet);
+  color: var(--text);
+}
+
+.agent-comm-panel__toggle svg {
+  width: 10px;
+  height: 10px;
+  transition: transform 140ms ease;
+}
+
+.agent-comm-panel__toggle svg.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+.agent-comm-list {
+  display: grid;
+  gap: 4px;
+  max-height: 166px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  list-style: none;
+}
+
+.agent-comm-card {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--line-bright) 66%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--panel-raised) 72%, transparent);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.agent-comm-card:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--violet) 50%, var(--line));
+  background: color-mix(in srgb, var(--violet) 10%, var(--panel-raised));
+}
+
+.agent-comm-card:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.agent-comm-card:focus-visible,
+.agent-comm-nav__back:focus-visible,
+.agent-comm-nav__step:focus-visible,
+.agent-comm-panel__toggle:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.agent-comm-card__avatar {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--violet) 24%, var(--panel-raised));
+  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--violet) 40%, transparent);
+}
+
+.agent-comm-card__avatar svg {
+  width: 13px;
+  height: 13px;
+}
+
+.agent-comm-card__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-comm-card__line {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.agent-comm-card__title {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-card__pos,
+.agent-comm-card__state {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-comm-card__pos {
+  background: color-mix(in srgb, var(--violet) 16%, var(--panel-raised));
+  color: color-mix(in srgb, var(--violet) 80%, var(--text));
+}
+
+.agent-comm-card__state.is-returned {
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  color: var(--teal);
+}
+
+.agent-comm-card__state.is-pending {
+  background: color-mix(in srgb, var(--amber) 14%, var(--panel-raised));
+  color: var(--amber);
+}
+
+.agent-comm-card__meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-card__data {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 1px 10px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-comm-card__pass {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-card__pass.is-out {
+  color: color-mix(in srgb, var(--amber) 82%, var(--text));
+}
+
+.agent-comm-card__pass.is-in {
+  color: color-mix(in srgb, var(--cyan) 82%, var(--text));
+}
+
+.agent-comm-card__pass.is-pending {
+  color: var(--muted-soft);
+}
+
+.agent-comm-card__open {
+  flex: none;
+  align-self: center;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.agent-comm-card:hover:not(:disabled) .agent-comm-card__open {
+  color: var(--text-strong);
+}
+
+.agent-comm-panel.is-child {
+  gap: 5px;
+  padding: 6px 12px;
+}
+
+.agent-comm-nav {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-comm-nav__back,
+.agent-comm-nav__step {
+  display: inline-flex;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.agent-comm-nav__back {
+  border-color: color-mix(in srgb, var(--teal) 46%, var(--line));
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel-raised));
+  color: var(--text-strong);
+}
+
+.agent-comm-nav__back:hover {
+  border-color: var(--teal);
+}
+
+.agent-comm-nav__step:hover:not(:disabled) {
+  border-color: var(--violet);
+  color: var(--text-strong);
+}
+
+.agent-comm-nav__step:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.agent-comm-nav svg {
+  width: 10px;
+  height: 10px;
+}
+
+.agent-comm-nav__position {
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.agent-comm-facts {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 3px 14px;
+  margin: 0;
+}
+
+.agent-comm-facts > div {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.agent-comm-facts dt {
+  width: 76px;
+  flex: none;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-comm-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-facts .is-out dd {
+  color: color-mix(in srgb, var(--amber) 82%, var(--text));
+}
+
+.agent-comm-facts .is-in dd {
+  color: color-mix(in srgb, var(--cyan) 82%, var(--text));
+}
+
+.agent-comm-facts .is-pending dd {
+  color: var(--muted-soft);
+}
+
 .agent-transcript {
   display: flex;
   flex: 1;

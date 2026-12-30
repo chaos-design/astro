@@ -1292,7 +1292,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
   reuses that same helper for reply grouping, so tests that put the fields on
   the envelope and real captures that write them into the payload cannot drift.
-  Main-Agent steps carry an explicit `MAIN · <agent>` badge. Issue #42 extends the same single reader with
+  Step cards are not stamped per step; only agent-to-agent communication in
+  the main timeline (a child's reply and the session's `SubagentStart` /
+  `SubagentStop` handoffs) carries the `SUB AGENT · <name>` mark. Issue #42
+  extends the same single reader with
   canonical `parentSessionId` / `subagentSessionId` / `handle` fields;
   `src/lib/subagent-runs.ts` derives `messageSubagent`, `buildSubagentRunIndex`
   and `messageAgentFocus` from it only (WeakMap-cached, no second attribution
@@ -1300,23 +1303,31 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   are ordinary RUN HISTORY rows with a `SUB AGENT` message-type marker, a
   `PARENT` jump and live semantics reused from `collectLiveRunKeys` /
   `scopeLiveRunIndex` / `pinLiveRunHistory`; Pi's `write-parent` mode stays
-  unchanged. The main / child switcher lives in the canvas toolbar
-  (`toolbar-context`, second toolbar line, covering topology, trajectory and AGENT RECORD),
-  not in the LOG header: it is a segmented capsule rendered only when a child
-  run exists, lists MAIN plus every child run with names/fan-out position/
-  status, and writes one focus field to re-project existing selection; only
-  `ASTROX_SUBAGENT_VIEW` (default `main`) is persisted. Message-level role
-  names, triggering parent message, fan-out / fan-in groups, correlation keys
-  and both data-passing directions live only in `src/lib/subagent-messages.ts`
-  (session pool + `getSubagentAttribution` + `buildSubagentRunIndex`; nothing
-  guessed, no persisted-format change). RUN HISTORY / LOG rows mark `MAIN` or
-  `SUB AGENT · <name>` with flow tags, and The canvas toolbar's second line carries the correlation strip (trigger,
-  link keys, fan-out/fan-in, both data summaries) and the segmented switcher
-  (rendered only when a child run exists); LOG rows put a role icon after the event key
-  (hover title carries the full correlation), and AGENT RECORD renders step role badges and
-  FAN-OUT / FAN-IN blocks from that one module — no separate identity card.
-  Main-agent steps carry an explicit `MAIN · <agent>` badge rather than being
-  unmarked. Once armed, a live run's pill carries the pending-step
+  unchanged. The main / child switcher lives in the canvas toolbar's second
+  line and is one rich dropdown (`AgentScopeSelect`) shared by topology,
+  trajectory and AGENT RECORD — rendered only when a child run exists, the
+  trigger shows the active role / task name / fan counts, the menu lists MAIN
+  plus every child run (avatar, task description, agent type / handle /
+  status, FAN-OUT / FAN-IN position, both data summaries), and it writes one
+  focus field to re-project existing selection; only `ASTROX_SUBAGENT_VIEW`
+  (default `main`) is persisted. The toolbar's session facts (role badge,
+  name/handle/event count, trigger, link keys, fan-out/fan-in, both data
+  summaries) read as one bordered block (`agent-header-block`), and AGENT
+  RECORD renders the `AgentCommunicationPanel` above the transcript — the main
+  session's subagent task cards (clicking a card opens that child's messages)
+  and, in a child, the back-to-MAIN / previous / next sibling navigator. A
+  prompt run stays closed at its terminal event, but a late `SubagentStart` /
+  `SubagentStop` mirror still binds to the prompt that launched it; the
+  inbound data pass prefers result / output / response / error over the task
+  description. Message-level role names, triggering parent message, fan-out /
+  fan-in groups, correlation keys and both data-passing directions live only
+  in `src/lib/subagent-messages.ts` (session pool + `getSubagentAttribution` +
+  `buildSubagentRunIndex`; nothing guessed, no persisted-format change).
+  RUN HISTORY / LOG rows mark `MAIN` or `SUB AGENT · <name>` with flow tags;
+  LOG rows put a role icon after the event key (hover title carries the full
+  correlation), and AGENT RECORD renders the communication panel, step role
+  marks and FAN-OUT / FAN-IN blocks from that one module — no separate
+  identity card. Once armed, a live run's pill carries the pending-step
   count and an ended run's becomes a plain scroll-to-bottom control. Locating
   the *newest* step — a live follow, a
   jump, or an explicit pick of the last step alike — pins the container to the
@@ -1642,7 +1653,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   reasoning+replies / terminal Stop) with canonical attribution and mirrors
   `SubagentStart` / `SubagentStop` on the parent (`prompt`, `description`,
   `result` from `outputFile`; capped; state in
-  `zcode-subagent-state-<parent>.json`, incremental and fail-open).
+  `zcode-subagent-state-<parent>.json`, incremental and fail-open). Captures
+  recorded before that recovery shipped are restored by
+  `scripts/backfill-zcode-subagents.cjs` (dry-run by default, `--apply`
+  writes idempotent canonical events).
 - ZCode plan approval arrives as `PermissionRequest` with
   `toolName: "ExitPlanMode"` and `tool_input: { plan: "<Markdown>",
   allowedPrompts? }`. The adapter preserves it verbatim; the capture side does

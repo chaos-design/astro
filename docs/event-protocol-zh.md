@@ -296,7 +296,7 @@ source::sessionId
 - **Q1 子会话模式**：允许共存。Pi = `write-parent`（维持现状）；DeepSeek = `independent` + canonical 归因关联。
 - **Q2 呈现形态**：子会话作为 RUN HISTORY 独立行（主会话 Prompt 线程之外），带 `SUB AGENT · <名称>` 消息类型标记、`PARENT` 父会话跳转与 `FAN-OUT i/N` / `FAN-IN i/N` 位置；主 Agent 行显式带 `MAIN · <source>`，不再重复显示同名的 `AGENT <source>`（仅当子 Agent 名称与宿主 source 不同才补宿主标签）。无归因的孤儿行退化为普通行，不猜归属。
 - **Q3 live 语义**：子运行计入 `N LIVE`，完全复用 `isLiveRunStatus` / `isFreshLiveRun` / `collectLiveRunKeys` / `scopeLiveRunIndex` / `pinLiveRunHistory`，不生长第二套判定。
-- **Q4 主子切换**：`MAIN / SUB AGENT` 切换控件放在画布顶栏第二行（`canvas-toolbar` 的 `toolbar-context`，与 `MAIN · <source> · N events` 同一行），覆盖 EXECUTION TOPOLOGY / RUN TRAJECTORY / AGENT RECORD 三视图，不再占用右边狭窄的 LOG 列表头。拓扑/轨迹视图用带角色图标（MAIN=Bot、子 Agent=GitFork）、分隔线、fan-out 位置 `i/N` 与激活辉光的胶囊分段轨道；AGENT RECORD 视图的 header 改用**下拉列表**（`<select>`，选项为 `MAIN · <name>` 与各 `SUB AGENT · <name> · i/N (handle)`）。两者都列出 MAIN 与当前主会话的全部子运行；**仅在存在子运行时渲染，没有子运行整个控件不展示（不存在禁用占位）**。切换只写根状态 `messageAgentFocus` 并重投影既有选择，不新增视图面；偏好 `ASTROX_SUBAGENT_VIEW` 默认 `main`、按会话重置。顶栏第二行先是带角色图标（Bot=MAIN、GitFork=SUB AGENT）的角色徽标与名称/handle/事件数，随后融合原身份关联卡信息为用分隔线分开的紧凑段：子会话 `← MAIN` 回跳、`TRIGGER` 触发消息与 LOG 行号、`FLOW`（`OUT i/N · IN i/N`）、`LINK` 关联键、`DATA`（`↓` 下发 / `↑` 回传摘要）；主会话**始终显示** `FAN-OUT` / `FAN-IN` / `DATA` 段（无子 Agent 时为 `0 · 无子 Agent` / `0/0 已返回` / `↓0 ↑0`），每段悬停 title 给完整内容；AGENT RECORD 内不再单独占一行卡片，为步骤列表让出高度。
+- **Q4 主子切换**：`MAIN / SUB AGENT` 切换控件放在画布顶栏第二行（`canvas-toolbar` 的 `toolbar-context`，与 `MAIN · <source> · N events` 同一行），覆盖 EXECUTION TOPOLOGY / RUN TRAJECTORY / AGENT RECORD 三视图，不再占用右边狭窄的 LOG 列表头。所有视图共用同一个富下拉（`AgentScopeSelect`，Popover 实现）：触发按钮显示当前角色（MAIN / SUB AGENT）、任务名（子 Agent 取捕获的 `description`）与 FAN-OUT / FAN-IN 计数，点开的菜单列出 MAIN 与当前主会话的全部子运行——每项带角色头像、任务标题、Agent 类型 / handle / 运行状态、`FAN-OUT i/N`、`FAN-IN i/N` 与 `↓`/`↑` 双向数据摘要；**仅在存在子运行时渲染，没有子运行整个控件不展示（不存在禁用占位）**。切换只写根状态 `messageAgentFocus` 并重投影既有选择，不新增视图面；偏好 `ASTROX_SUBAGENT_VIEW` 默认 `main`、按会话重置。顶栏第二行的会话信息读作**一个带边框的块**（`agent-header-block`）：先是带角色图标（Bot=MAIN、GitFork=SUB AGENT）的角色徽标与名称/handle/事件数，随后融合原身份关联卡信息为块内用分隔线分开的紧凑段——子会话 `← MAIN` 回跳、`TRIGGER` 触发消息与 LOG 行号、`FLOW`（`FAN-OUT i/N · FAN-IN i/N`）、`LINK` 关联键、`DATA`（`↓ 下发 / ↑ 回传` 摘要）；主会话**始终显示** `FAN-OUT` / `FAN-IN` / `DATA` 段（无子 Agent 时为 `0 · 无子 Agent` / `0/0 已返回` / `无通信`），每段悬停 title 给完整内容；AGENT RECORD 内不再单独占一行卡片，为步骤列表让出高度。
 
 #### 6.3.4 消息关联、fan-out / fan-in 与数据传递
 
@@ -309,7 +309,9 @@ source::sessionId
   - 下发（main → child）：优先读 `SubagentStart` payload 中除归因键（`parentSessionId` / `subagentAgent` / `subagentHandle` / `subagentSessionId` / `runtime` / `parentId`）以外的字段（主文本取 `prompt` / `task` / `message` 等）；payload 只有归因键时回退到子会话首条 `UserPromptSubmit`；write-parent 模式在父会话内按同一 origin 查找。
   - 回传（child → main）：优先读 `SubagentStop` payload 的非归因字段，缺失时回退到子会话最后一条 `AgentMessage` 或 `Stop` 的响应文本。
   - 全部缺失时界面显示「未捕获」或「等待返回（未捕获 SubagentStop）」，绝不编造。
-- **呈现**：RUN HISTORY 行显式标记 `MAIN · <agent>` 或 `SUB AGENT · <name>`（不重复同名宿主标签），展示 `FAN-OUT` / `FAN-IN` 与父跳转，悬停卡补充 `ROLE` / `TRIGGERED BY` / `CORRELATION` / `DATA TO CHILD` / `DATA FROM CHILD`；LOG 行不再在名称前放角色文字徽标：角色标记是**事件键（event key）之后**的一个小图标（主 Agent=Bot、子 Agent=GitFork，按角色着色），悬停图标的 `title` 给出完整身份、触发者、关联键、fan-in/out 与数据摘要；点击行仍按既有选中态定位（可追溯即可）；画布顶栏第二行渲染会话的关联条（子会话含 `← MAIN` 回跳、`TRIGGER` 触发消息与 LOG 行号、`FAN OUT i/N · IN i/N`、`LINK` 关联键、`TO CHILD` / `FROM CHILD` 数据摘要；主子运行含 `FAN-OUT` / `FAN-IN` / `DATA` 计数，标题携带完整明细），AGENT RECORD 不再渲染单独的身份卡；消息步骤卡片不再给主 Agent 步骤加 `MAIN` 徽标，子会话自己的步骤也不逐个加 `SUB AGENT` 徽标；只有主时间线里的 Agent-to-Agent 通信（子 Agent 的回复消息与本会话的 `SubagentStart` / `SubagentStop` 交接）才在卡片头部带 `SUB AGENT · <name>` 标记，`SubagentStart` / `SubagentStop` 步骤额外渲染 FAN-OUT / FAN-IN 结构化块（路由、触发消息、关联键、同组兄弟、双向数据与打开子会话入口）。所有派生只经 `src/lib/subagent-messages.ts`。
+- **迟到事件归属**：prompt run 在终止事件处关闭，宿主在运行结束后才写入的迟到 `SubagentStart` / `SubagentStop` 镜像仍在 `session.events` 里、但不在任何 `run.events` 里；派生把它们归属到其前的 prompt run（触发消息不读「未捕获」），已关闭的 run 不会被重新打开。
+- **主文本按键方向取值**：下发（spawn / child-prompt）优先 `prompt` / `task` / `message` / `query` / `instructions` / `description`…；回传（stop / child-reply）优先 `result` / `output` / `response` / `responseText` / `responsePreview` / `last_assistant_message` / `message` / `summary` / `content` / `text` / `error`。`description` 在 stop 方向只作为普通字段保留，不再把任务标签误当成回传数据；失败的子 Agent 优先显示宿主记录的 `error`。
+- **呈现**：RUN HISTORY 行显式标记 `MAIN · <agent>` 或 `SUB AGENT · <name>`（不重复同名宿主标签），展示 `FAN-OUT` / `FAN-IN` 与父跳转，悬停卡补充 `ROLE` / `TRIGGERED BY` / `CORRELATION` / `DATA TO CHILD` / `DATA FROM CHILD`；LOG 行不再在名称前放角色文字徽标：角色标记是**事件键（event key）之后**的一个小图标（主 Agent=Bot、子 Agent=GitFork，按角色着色），悬停图标的 `title` 给出完整身份、触发者、关联键、fan-in/out 与数据摘要；点击行仍按既有选中态定位（可追溯即可）；画布顶栏第二行把会话信息渲染为一个块（见 Q4）。AGENT RECORD 在转录上方渲染 **`AgentCommunicationPanel`（AGENT 通信）**：主会话列出全部子任务卡（任务名、`FAN-OUT i/N`、返回状态、Agent 类型 / handle、触发消息与 `↓ 下发` / `↑ 回传` 摘要，悬停给全文；点击整卡即切到该子 Agent 的消息，可整体收起）；子会话渲染兄弟导航（`← 返回 MAIN`、上一个 / 下一个子 Agent）与触发消息、组内位置、双向数据；无可关联内容时整个面板不渲染。消息步骤卡片不再给主 Agent 步骤加 `MAIN` 徽标，子会话自己的步骤也不逐个加 `SUB AGENT` 徽标；只有主时间线里的 Agent-to-Agent 通信（子 Agent 的回复消息与本会话的 `SubagentStart` / `SubagentStop` 交接）才在卡片头部带 `SUB AGENT · <name>` 标记，`SubagentStart` / `SubagentStop` 步骤额外渲染 FAN-OUT / FAN-IN 结构化块（路由、触发消息、关联键、同组兄弟、双向数据与打开子会话入口）。所有派生只经 `src/lib/subagent-messages.ts`。
 
 ### 6.4 轮次关系
 
@@ -542,6 +544,8 @@ canonical 归因键与 `parentId`；同时在父时间线镜像 `SubagentStart`�
 `zcode-subagent-state-<parentSessionId>.json`，增量、幂等、fail-open；宿主 UI 中显示为
 `General Purpose` 的子 Agent 因此进入 RUN HISTORY / 顶栏切换列表 / fan-out 与 fan-in
 数据链路。
+旧捕获（恢复逻辑上线前录制的会话）用 `scripts/backfill-zcode-subagents.cjs` 补采：默认 dry-run，
+`--apply` 后经 canonical recorder 写入，事件 id 稳定、可重复执行。
 
 ### 12.2 保留策略（retention）
 

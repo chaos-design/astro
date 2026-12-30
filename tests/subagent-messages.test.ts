@@ -516,3 +516,127 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(styles, /\.agent-step__call-bar-desc \{[\s\S]*?text-align: left/);
   assert.match(styles, /\.agent-step__call-name \{[\s\S]*?flex: 0 0 auto/);
 });
+
+test("late SubagentStart/Stop mirrors after the run terminal still bind to the trigger message", () => {
+  const [base] = createDemoEvents(now);
+  const child = {
+    parentSessionId: "main-1",
+    subagentAgent: "general-purpose",
+    subagentHandle: "agent_a1",
+    subagentSessionId: "child-1",
+  };
+  const events = [
+    event(base, "p1", "main-1", {
+      eventName: "UserPromptSubmit",
+      capturedAt: new Date(now).toISOString(),
+      payload: { prompt: "Launch a child" },
+    }),
+    event(base, "done", "main-1", {
+      eventName: "Stop",
+      capturedAt: new Date(now + 1_000).toISOString(),
+      payload: { responseText: "done" },
+    }),
+    event(base, "spawn", "main-1", {
+      eventName: "SubagentStart",
+      capturedAt: new Date(now + 2_000).toISOString(),
+      payload: { ...child, prompt: "do work", description: "Worker task" },
+    }),
+    event(base, "end", "main-1", {
+      eventName: "SubagentStop",
+      capturedAt: new Date(now + 3_000).toISOString(),
+      payload: { ...child, description: "Worker task", result: "Child report" },
+    }),
+    event(base, "child-prompt", "child-1", {
+      eventName: "UserPromptSubmit",
+      capturedAt: new Date(now + 2_100).toISOString(),
+      payload: { ...child, prompt: "do work" },
+    }),
+  ];
+  const { sessions, promptRunsBySession, graph } = buildGraph(events);
+  const main = sessions.find((session) => session.id === "main-1")!;
+  const mainRun = promptRunsBySession.get(main.key)![0];
+  const [link] = graph.links;
+
+  // The closed run stays closed at its terminal event; the late mirrors are
+  // attributed to the prompt that launched them instead of reading 未捕获.
+  assert.equal(mainRun.events.length, 2);
+  assert.equal(link.parentMessageKey, mainRun.key);
+  assert.equal(link.parentMessageTitle, "Launch a child");
+  assert.equal(link.spawnSequence, 3);
+  assert.equal(link.description, "Worker task");
+  assert.equal(link.returned, true);
+  assert.equal(link.inbound?.source, "stop");
+  assert.equal(link.inbound?.text, "Child report");
+  assert.equal(link.outbound?.source, "spawn");
+  assert.equal(link.outbound?.text, "do work");
+});
+
+test("inbound data pass prefers the child's result over the task description", () => {
+  const pass = readMessageDataPass(
+    {
+      parentSessionId: "main-1",
+      subagentSessionId: "child-1",
+      description: "Worker task",
+      result: "Final child report",
+    },
+    "stop",
+    "evt-2",
+  );
+  assert.equal(pass?.text, "Final child report");
+  assert.deepEqual(pass?.fields, [{ label: "description", value: "Worker task" }]);
+});
+
+test("AGENT RECORD renders the communication panel and one unified header block", () => {
+  const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
+  const surface = readFileSync(
+    new URL("../src/components/payload-surface.tsx", import.meta.url),
+    "utf8",
+  );
+  const communication = readFileSync(
+    new URL("../src/components/agent-communication.tsx", import.meta.url),
+    "utf8",
+  );
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+  assert.match(app, /className="agent-header-block"/);
+  assert.match(app, /className="agent-header-block"[\s\S]{0,2600}<AgentContextBar/);
+  assert.match(surface, /<AgentCommunicationPanel/);
+  assert.match(surface, /graph=\{subagentGraph\}/);
+  assert.match(surface, /summary=\{agentSummary\}/);
+  assert.match(communication, /export function AgentCommunicationPanel/);
+  assert.match(communication, /AGENT 通信/);
+  assert.match(communication, /查看子 Agent 消息/);
+  assert.match(communication, /查看消息 →/);
+  assert.match(communication, /返回 MAIN/);
+  assert.match(communication, /上一个子 Agent/);
+  assert.match(communication, /下一个子 Agent/);
+  assert.match(communication, /下发 · 主 → 子/);
+  assert.match(communication, /回传 · 子 → 主/);
+  assert.match(communication, /describeSubagentFanout/);
+  assert.match(communication, /describeSubagentFanin/);
+  assert.match(communication, /if \(fanout\.length === 0\) \{\s*\n\s*return null;/);
+  assert.match(styles, /\.agent-header-block \{/);
+  assert.match(styles, /\.agent-header-block \.agent-context-bar \{/);
+  assert.match(styles, /\.agent-comm-panel \{/);
+  assert.match(styles, /\.agent-comm-card \{/);
+  assert.match(styles, /\.agent-comm-nav__back,/);
+});
+
+test("a failed child surfaces the host error instead of the task label", () => {
+  const pass = readMessageDataPass(
+    {
+      parentSessionId: "main-1",
+      subagentSessionId: "child-1",
+      description: "Worker task",
+      subagentStatus: "failed",
+      error: "quota exhausted",
+    },
+    "stop",
+    "evt-3",
+  );
+  assert.equal(pass?.text, "quota exhausted");
+  assert.deepEqual(
+    pass?.fields.map((field) => field.label),
+    ["description", "subagentStatus"],
+  );
+});

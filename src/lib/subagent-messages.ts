@@ -140,23 +140,61 @@ const IDENTITY_KEYS = new Set([
   "parentId",
 ]);
 
-const PRIMARY_TEXT_KEYS = [
-  "prompt",
-  "task",
-  "message",
-  "query",
-  "instructions",
-  "description",
-  "content",
-  "text",
-  "result",
-  "output",
-  "response",
-  "responseText",
-  "responsePreview",
-  "last_assistant_message",
-  "summary",
-] as const;
+/**
+ * Primary free-text preference per direction. Outbound reads what the main
+ * agent handed to the child (prompt/task/description…); inbound reads what the
+ * child returned (result/output/response…), so a `SubagentStop` payload that
+ * carries both `description` and `result` shows the result, not the label.
+ */
+const PRIMARY_TEXT_KEYS: Record<MessageDataPass["source"], readonly string[]> = {
+  spawn: [
+    "prompt",
+    "task",
+    "message",
+    "query",
+    "instructions",
+    "description",
+    "content",
+    "text",
+    "result",
+    "output",
+    "response",
+    "responseText",
+    "responsePreview",
+    "last_assistant_message",
+    "summary",
+  ],
+  "child-prompt": [
+    "prompt",
+    "message",
+    "task",
+    "query",
+    "instructions",
+    "description",
+    "content",
+    "text",
+  ],
+  stop: [
+    "result",
+    "output",
+    "response",
+    "responseText",
+    "responsePreview",
+    "last_assistant_message",
+    "message",
+    "summary",
+    "content",
+    "text",
+    "error",
+  ],
+  "child-reply": [
+    "message",
+    "content",
+    "text",
+    "responseText",
+    "result",
+  ],
+};
 
 function stringValue(value: unknown): string | null {
   if (typeof value === "string") {
@@ -214,7 +252,7 @@ export function readMessageDataPass(
       : {};
   let text: string | null = null;
   let textKey: string | null = null;
-  for (const key of PRIMARY_TEXT_KEYS) {
+  for (const key of PRIMARY_TEXT_KEYS[source] ?? PRIMARY_TEXT_KEYS.spawn) {
     const candidate = stringValue(record[key]);
     if (candidate) {
       text = candidate;
@@ -350,12 +388,31 @@ function findMessageForEvent(
   eventId: string,
   promptRunsBySession?: ReadonlyMap<string, readonly TracePromptRun[]>,
 ): TracePromptRun | null {
-  for (const run of promptRunsOf(session, promptRunsBySession)) {
+  const runs = promptRunsOf(session, promptRunsBySession);
+  for (const run of runs) {
     if (run.events.some((event) => event.id === eventId)) {
       return run;
     }
   }
-  return null;
+  // A prompt run closes at its terminal event, so a late SubagentStart /
+  // SubagentStop mirror (written when the host reports a delegated child
+  // after the run stopped) sits in `session.events` but outside `run.events`.
+  // It still belongs to the prompt that launched it: attribute trailing
+  // events to the latest run whose prompt precedes them.
+  const eventIndex = session.events.findIndex((event) => event.id === eventId);
+  if (eventIndex < 0) {
+    return null;
+  }
+  let fallback: TracePromptRun | null = null;
+  for (const run of runs) {
+    const promptIndex = session.events.findIndex(
+      (event) => event.id === run.prompt.id,
+    );
+    if (promptIndex >= 0 && promptIndex <= eventIndex) {
+      fallback = run;
+    }
+  }
+  return fallback;
 }
 
 function emptyMutableLink(
