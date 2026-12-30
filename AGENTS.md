@@ -1312,8 +1312,8 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   guessed, no persisted-format change). RUN HISTORY / LOG rows mark `MAIN` or
   `SUB AGENT · <name>` with flow tags, and The canvas toolbar's second line carries the correlation strip (trigger,
   link keys, fan-out/fan-in, both data summaries) and the segmented switcher
-  (rendered only when a child run exists); LOG rows keep a compact `MAIN` /
-  `SUB · <name>` badge, and AGENT RECORD renders step role badges and
+  (rendered only when a child run exists); LOG rows put a role icon beside `#NNN`
+  (hover title carries the full correlation), and AGENT RECORD renders step role badges and
   FAN-OUT / FAN-IN blocks from that one module — no separate identity card.
   Main-agent steps carry an explicit `MAIN · <agent>` badge rather than being
   unmarked. Once armed, a live run's pill carries the pending-step

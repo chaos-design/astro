@@ -194,12 +194,13 @@ test("RUN HISTORY and LOG markers read the single attribution source", () => {
   assert.match(app, /className="run-history__subagent-tag"/);
   assert.match(app, /className="run-history__main-tag"/);
   assert.match(app, /className="run-history__parent-link"/);
-  assert.match(app, /className="atomic-log__subagent-tag"/);
-  assert.match(app, /className="atomic-log__main-tag"/);
+  assert.match(app, /"atomic-log__role-icon"/);
+  assert.match(app, /className="toolbar-agent-badge"/);
   assert.match(styles, /\.run-history__tags \.run-history__subagent-tag/);
   assert.match(styles, /\.run-history__tags \.run-history__main-tag/);
-  assert.match(styles, /\.atomic-log__row \.atomic-log__subagent-tag/);
-  assert.match(styles, /\.atomic-log__row \.atomic-log__main-tag/);
+  assert.match(styles, /\.atomic-log__role-icon \{/);
+  assert.match(styles, /\.atomic-log__role-icon\.is-subagent \{/);
+  assert.match(styles, /\.toolbar-agent-badge \{/);
   assert.match(styles, /\.run-history__tags \.run-history__parent-link/);
 });
 

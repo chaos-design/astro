@@ -824,14 +824,16 @@ The inspector provides:
   window you last chose. A two-layer shadow under the strip lifts it off the
   message list below. Main / subagent markers are explicit everywhere: every
   Agent view step card header carries a role badge — `MAIN · <agent>` for the
-  main agent, `SUB AGENT · <name>` for a delegated child. The former identity
-  card is merged into the canvas toolbar's second line instead of taking its
-  own row above the transcript: a child session shows a `← MAIN` return, the
-  triggering message (main message title plus the `SubagentStart` LOG row),
-  `FAN OUT i/N · IN i/N`, the correlation keys (`parentSessionId →
-  subagentSessionId · handle`) and `TO CHILD` / `FROM CHILD` data summaries;
-  a main session with children shows `FAN-OUT` / `FAN-IN` / `DATA` counts,
-  with full details in the hover title.
+  main agent, `SUB AGENT · <name>` for a delegated child. The canvas toolbar's second line opens with an
+  icon-bearing role badge (Bot for the main agent, GitFork for a child) plus
+  name/handle/event count, then folds the former identity card into compact
+  divider-separated segments on that same line instead of taking its own row
+  above the transcript: a child session shows a `← MAIN` return, `TRIGGER`
+  (main message title plus the `SubagentStart` LOG row), `FLOW` (`OUT i/N ·
+  IN i/N`), `LINK` (`parentSessionId → subagentSessionId · handle`) and `DATA`
+  (`↓` outbound / `↑` inbound summary); a main session with children shows
+  `FAN-OUT` / `FAN-IN` / `DATA` counts, with full details in each segment's
+  hover title.
   `SubagentStart` / `SubagentStop` steps also render structured FAN-OUT /
   FAN-IN blocks: the route (`MAIN · <agent> →/← SUB AGENT · <name>`), the
   trigger, correlation keys, sibling children with their fan-out position and
@@ -844,10 +846,11 @@ The inspector provides:
   child sessions appear as first-class rows with `SUB AGENT · <name>`, a
   `PARENT · <main>` jump and `FAN-OUT i/N` / `FAN-IN i/N` positions; the hover
   card adds `ROLE`, `TRIGGERED BY`, `CORRELATION`, `DATA TO CHILD` and
-  `DATA FROM CHILD`. LOG rows keep only a compact `MAIN` / `SUB · <name>`
-  badge so the narrow rail stays readable, with the full trigger, correlation
-  keys, fan-in/out and data summaries in the hover title and the existing
-  click-to-locate tracing; child runs use the same live and `N LIVE` judgement
+  `DATA FROM CHILD`. LOG rows no longer put a role text badge before the
+  name: the role mark moves into the sequence cell as a small icon next to
+  `#NNN` (Bot for main, GitFork for child, colored by role), whose hover title
+  carries the full identity, trigger, correlation keys, fan-in/out and data
+  summaries, while a click keeps the existing selection/locate tracing; child runs use the same live and `N LIVE` judgement
   as main runs. The `MAIN / SUB AGENT` switcher sits on the canvas toolbar's
   second line (beside `MAIN · <agent> · N events`) and applies to EXECUTION
   TOPOLOGY, RUN TRAJECTORY and AGENT RECORD together: a segmented capsule

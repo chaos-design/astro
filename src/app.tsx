@@ -19,6 +19,7 @@ import {
   FileInput,
   Focus,
   Folder,
+  GitFork,
   Grid2X2,
   History,
   ListTree,
@@ -3233,26 +3234,33 @@ const AtomicLogRow = memo(function AtomicLogRow({
         }
       }}
     >
-      <span className="log-sequence">{formatLogSequence(index + 1)}</span>
+      <span className="log-sequence atomic-log__seq">
+        <span className="atomic-log__seq-num">
+          {formatLogSequence(index + 1)}
+        </span>
+        <span
+          aria-label={
+            agentMark.role === "subagent"
+              ? `子 Agent · ${agentMark.name}`
+              : `主 Agent · ${agentMark.name}`
+          }
+          className={cn(
+            "atomic-log__role-icon",
+            agentMark.role === "subagent" ? "is-subagent" : "is-main",
+          )}
+          data-agent-role={agentMark.role}
+          role="img"
+          title={agentTitle}
+        >
+          {agentMark.role === "subagent" ? (
+            <GitFork aria-hidden="true" />
+          ) : (
+            <Bot aria-hidden="true" />
+          )}
+        </span>
+      </span>
       <i className="phase-dot" />
       <strong className="atomic-log__name">
-        {agentMark.role === "subagent" ? (
-          <span
-            className="atomic-log__subagent-tag"
-            data-agent-role="subagent"
-            title={agentTitle}
-          >
-            SUB · {agentMark.name}
-          </span>
-        ) : (
-          <span
-            className="atomic-log__main-tag"
-            data-agent-role="main"
-            title={agentTitle}
-          >
-            MAIN
-          </span>
-        )}
         {atomType?.label.trim() ? (
           <span
             className={cn("atomic-log__type", `tone-${atomType.tone}`)}
@@ -9128,16 +9136,45 @@ export default function App() {
                       : undefined
                   }
                 >
-                  <Radio size={11} aria-hidden="true" />
-                  {activeSession
-                    ? `${
-                        activeAgentSummary?.identity.role === "subagent"
-                          ? `SUB AGENT · ${activeAgentSummary.identity.name}`
-                          : `MAIN · ${activeAgentSummary?.identity.name ?? activeSession.source}`
-                      } · ${activeEvents.length} events`
-                    : !eventsLoaded && !isDemo
-                      ? "正在载入捕获事件…"
-                      : "No captured events"}
+                  {activeSession ? (
+                    <>
+                      <span
+                        className="toolbar-agent-badge"
+                        data-agent-role={
+                          activeAgentSummary?.identity.role === "subagent"
+                            ? "subagent"
+                            : "main"
+                        }
+                      >
+                        {activeAgentSummary?.identity.role === "subagent" ? (
+                          <GitFork aria-hidden="true" />
+                        ) : (
+                          <Bot aria-hidden="true" />
+                        )}
+                        <span>
+                          {activeAgentSummary?.identity.role === "subagent"
+                            ? "SUB AGENT"
+                            : "MAIN"}
+                        </span>
+                      </span>
+                      <span className="toolbar-summary__stream-text">
+                        {activeAgentSummary?.identity.name ?? activeSession.source}
+                        {activeAgentSummary?.identity.handle
+                          ? ` · ${activeAgentSummary.identity.handle}`
+                          : ""}{" "}
+                        · {activeEvents.length} events
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Radio size={11} aria-hidden="true" />
+                      <span className="toolbar-summary__stream-text">
+                        {!eventsLoaded && !isDemo
+                          ? "正在载入捕获事件…"
+                          : "No captured events"}
+                      </span>
+                    </>
+                  )}
                 </span>
                 {activeSession && activeAgentSummary ? (
                   <AgentContextBar

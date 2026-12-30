@@ -523,7 +523,7 @@ Prompt 运行；RUN HISTORY 在行上渲染 `RESUMED` 徽标、并在悬浮卡�
 
 动态子智能体节点中没有直接事件证据的步骤会标记为 `INFERRED`，用于明确区分事实和结构化推断。
 
-子会话捕获有两种模式（issue #42）：Pi 采用 `write-parent`，子 Agent 事件写入父会话目录并携带 canonical 归因键；DeepSeek 采用 `independent`，子会话作为普通 session 目录写入并由 `session.header.parentSession` 派生 `parentSessionId` / `subagentSessionId` / `subagentAgent`，同时在父会话镜像 `SubagentStart` / `SubagentStop`。服务侧零新路由：子会话直接走既有 liveness / window / live-index 管线；前端经 `getSubagentAttribution` 单一读取器派生 `subagent-runs.ts` 子运行索引，再由 `subagent-messages.ts` 派生消息级主子身份与名称、触发消息、fan-out / fan-in 分组、关联键与双向数据传递。主子切换控件位于画布顶栏第二行（覆盖 topology / trajectory / AGENT RECORD，仅在有子运行时渲染）；身份与关联信息融合进同一顶栏（触发消息、关联键、fan-out/fan-in、双向数据摘要），RUN HISTORY / LOG / Agent 视图的消息均显式标记主子角色与名称（LOG 用简短 `MAIN` / `SUB · <name>`），Agent 视图步骤卡片有角色徽标、`SubagentStart` / `SubagentStop` 步骤有 FAN-OUT / FAN-IN 结构化块，不再有单独的身份卡。逐宿主 spawn 证据表见 `docs/event-protocol-zh.md` §6.3.2，消息关联派生见 §6.3.4。
+子会话捕获有两种模式（issue #42）：Pi 采用 `write-parent`，子 Agent 事件写入父会话目录并携带 canonical 归因键；DeepSeek 采用 `independent`，子会话作为普通 session 目录写入并由 `session.header.parentSession` 派生 `parentSessionId` / `subagentSessionId` / `subagentAgent`，同时在父会话镜像 `SubagentStart` / `SubagentStop`。服务侧零新路由：子会话直接走既有 liveness / window / live-index 管线；前端经 `getSubagentAttribution` 单一读取器派生 `subagent-runs.ts` 子运行索引，再由 `subagent-messages.ts` 派生消息级主子身份与名称、触发消息、fan-out / fan-in 分组、关联键与双向数据传递。主子切换控件位于画布顶栏第二行（覆盖 topology / trajectory / AGENT RECORD，仅在有子运行时渲染）；身份与关联信息融合进同一顶栏（触发消息、关联键、fan-out/fan-in、双向数据摘要），RUN HISTORY / LOG / Agent 视图的消息均显式标记主子角色与名称（LOG 把角色图标放在 `#NNN` 序号旁，悬停提示完整身份与关联），Agent 视图步骤卡片有角色徽标、`SubagentStart` / `SubagentStop` 步骤有 FAN-OUT / FAN-IN 结构化块，不再有单独的身份卡。逐宿主 spawn 证据表见 `docs/event-protocol-zh.md` §6.3.2，消息关联派生见 §6.3.4。
 
 ## 10. 正交路由
 

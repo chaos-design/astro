@@ -441,8 +441,14 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /<AgentContextBar/);
   assert.match(app, /className="run-history__subagent-tag"[\s\S]{0,900}SUB AGENT ·/);
   assert.match(app, /className="run-history__main-tag"[\s\S]{0,900}MAIN ·/);
-  assert.match(app, /className="atomic-log__subagent-tag"[\s\S]{0,900}SUB ·/);
-  assert.match(app, /className="atomic-log__main-tag"[\s\S]{0,900}MAIN\s*<\/span>/);
+  assert.match(app, /className="toolbar-agent-badge"/);
+  assert.match(app, /className="toolbar-summary__stream-text"/);
+  assert.match(app, /"atomic-log__role-icon"/);
+  assert.match(app, /data-agent-role=\{agentMark\.role\}/);
+  assert.match(app, /title=\{agentTitle\}/);
+  assert.match(app, /atomic-log__seq/);
+  assert.doesNotMatch(app, /atomic-log__subagent-tag/);
+  assert.doesNotMatch(app, /atomic-log__main-tag/);
   assert.match(app, /TRIGGERED BY/);
   assert.match(app, /CORRELATION/);
   assert.match(app, /DATA TO CHILD/);
@@ -457,6 +463,9 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(switcher, /GitFork/);
   assert.match(switcher, /Bot/);
   assert.match(switcher, /export function AgentContextBar/);
+  assert.match(switcher, /function ContextSegment/);
+  assert.match(switcher, /agent-context-seg/);
+  assert.match(app, /GitFork/);
   assert.match(app, /hostDiffers/);
   assert.match(app, /role === "subagent" && hostDiffers/);
 
@@ -472,6 +481,11 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(transcript, /DATA FROM CHILD/);
   assert.match(transcript, /TRIGGERED BY/);
   assert.match(styles, /\.agent-context-bar \{/);
+  assert.match(styles, /\.toolbar-agent-badge \{/);
+  assert.match(styles, /\.agent-context-seg \{/);
+  assert.match(styles, /\.atomic-log__role-icon \{/);
+  assert.match(styles, /\.atomic-log__seq \{/);
+  assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 44px 6px/);
   assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="main"\]/);
   assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="subagent"\]/);
   assert.doesNotMatch(styles, /\.agent-identity-card/);

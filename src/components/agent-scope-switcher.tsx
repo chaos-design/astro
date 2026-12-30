@@ -90,13 +90,17 @@ export function AgentScopeSwitcher({
   );
 }
 
-function compactPass(pass: MessageDataPass | null, pending = false): string {
+function compactPass(
+  pass: MessageDataPass | null,
+  pending = false,
+  max = 42,
+): string {
   if (!pass) {
     return pending ? "等待返回" : "未捕获";
   }
   const source = pass.text ?? pass.fields[0]?.value ?? "";
   const flat = source.replace(/\s+/g, " ").trim();
-  return flat.length > 42 ? `${flat.slice(0, 42)}…` : flat;
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
 }
 
 function correlationSummary(link: SubagentMessageLink | null): string {
@@ -110,12 +114,37 @@ function correlationSummary(link: SubagentMessageLink | null): string {
   );
 }
 
+function ContextSegment({
+  kind,
+  label,
+  value,
+  title,
+  pending = false,
+}: {
+  kind: "trigger" | "flow" | "link" | "data";
+  label: string;
+  value: string;
+  title: string;
+  pending?: boolean;
+}) {
+  return (
+    <span
+      className={cn("agent-context-seg", `is-${kind}`)}
+      data-pending={pending ? "true" : undefined}
+      title={title}
+    >
+      <span className="agent-context-seg__label">{label}</span>
+      <span className="agent-context-seg__value">{value}</span>
+    </span>
+  );
+}
+
 /**
  * Session correlation strip merged into the canvas toolbar — the identity card
  * used to take a whole block inside AGENT RECORD; its facts now fill the
- * (previously empty) header: trigger message, fan-out / fan-in position,
- * correlation keys and both data directions. A main session with no child runs
- * renders nothing (nothing to correlate).
+ * header as light, divider-separated segments (trigger, flow, link, data) on
+ * one line, with full detail in each segment's title. A main session with no
+ * child runs renders nothing (nothing to correlate).
  */
 export function AgentContextBar({
   summary,
@@ -136,7 +165,7 @@ export function AgentContextBar({
     >
       {parent ? (
         <button
-          className="agent-context-bar__chip is-parent"
+          className="agent-context-bar__parent"
           disabled={!onOpenSession || !parent.sessionKey}
           onClick={() => {
             if (parent.sessionKey) {
@@ -146,90 +175,67 @@ export function AgentContextBar({
           title={`返回主 Agent 会话 · ${parent.name}`}
           type="button"
         >
-          <span className="agent-context-bar__label">← MAIN</span>
-          <span className="agent-context-bar__value">{parent.name}</span>
+          <span aria-hidden="true">←</span>
+          <span className="agent-context-bar__parent-role">MAIN</span>
+          <span className="agent-context-bar__parent-name">{parent.name}</span>
         </button>
       ) : null}
       {link ? (
         <>
-          <span
-            className="agent-context-bar__chip is-trigger"
-            title={`触发消息：${describeSubagentTrigger(link)} · 触发位置 ${
+          <ContextSegment
+            kind="trigger"
+            label="TRIGGER"
+            title={`触发消息：${describeSubagentTrigger(link)} · 关联键：${correlationSummary(link)}`}
+            value={`${link.parentMessageTitle ?? "未捕获"}${
               link.spawnSequence
-                ? `LOG ${formatLogSequence(link.spawnSequence)}`
-                : "未捕获"
-            }`}
-          >
-            <span className="agent-context-bar__label">TRIGGER</span>
-            <span className="agent-context-bar__value">
-              {link.parentMessageTitle ?? "未捕获"}
-              {link.spawnSequence
                 ? ` · ${formatLogSequence(link.spawnSequence)}`
-                : ""}
-            </span>
-          </span>
-          <span
-            className="agent-context-bar__chip is-flow"
+                : ""
+            }`}
+          />
+          <ContextSegment
+            kind="flow"
+            label="FLOW"
             title={`FAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${describeSubagentFanin(link)}`}
-          >
-            <span className="agent-context-bar__label">FAN</span>
-            <span className="agent-context-bar__value">
-              OUT {describeSubagentFanout(link)} · IN{" "}
-              {describeSubagentFanin(link)}
-            </span>
-          </span>
-          <span
-            className="agent-context-bar__chip is-link"
+            value={`OUT ${describeSubagentFanout(link)} · IN ${describeSubagentFanin(link)}`}
+          />
+          <ContextSegment
+            kind="link"
+            label="LINK"
             title={`关联键：${correlationSummary(link)}`}
-          >
-            <span className="agent-context-bar__label">LINK</span>
-            <span className="agent-context-bar__value">
-              {link.parentSessionId ?? "?"} →{" "}
-              {link.childSessionId ?? link.handle ?? "?"}
-              {link.handle ? ` · ${link.handle}` : ""}
-            </span>
-          </span>
-          <span
-            className="agent-context-bar__chip is-data-out"
-            title={`DATA TO CHILD：${describeMessageDataPass(link.outbound)}`}
-          >
-            <span className="agent-context-bar__label">TO CHILD</span>
-            <span className="agent-context-bar__value">
-              {compactPass(link.outbound)}
-            </span>
-          </span>
-          <span
-            className="agent-context-bar__chip is-data-in"
-            data-pending={link.returned ? "false" : "true"}
-            title={`DATA FROM CHILD：${describeMessageDataPass(link.inbound)}`}
-          >
-            <span className="agent-context-bar__label">FROM CHILD</span>
-            <span className="agent-context-bar__value">
-              {compactPass(link.inbound, !link.returned)}
-            </span>
-          </span>
+            value={`${link.parentSessionId ?? "?"} → ${
+              link.childSessionId ?? link.handle ?? "?"
+            }${link.handle ? ` · ${link.handle}` : ""}`}
+          />
+          <ContextSegment
+            kind="data"
+            label="DATA"
+            pending={!link.returned}
+            title={`DATA TO CHILD：${describeMessageDataPass(link.outbound)}\nDATA FROM CHILD：${describeMessageDataPass(link.inbound)}`}
+            value={`↓ ${compactPass(link.outbound, false, 22)}  ↑ ${compactPass(
+              link.inbound,
+              !link.returned,
+              22,
+            )}`}
+          />
         </>
       ) : (
         <>
-          <span
-            className="agent-context-bar__chip is-flow"
+          <ContextSegment
+            kind="flow"
+            label="FAN-OUT"
             title={`FAN-OUT ${fanout.length} 个子 Agent：${fanout
               .map(
                 (item) =>
                   `${item.name} ${describeSubagentFanout(item)}（触发：${describeSubagentTrigger(item)}）`,
               )
               .join("；")}`}
-          >
-            <span className="agent-context-bar__label">FAN-OUT</span>
-            <span className="agent-context-bar__value">
-              {fanout.length} ·{" "}
-              {fanout
-                .map((item) => `${item.name} ${describeSubagentFanout(item)}`)
-                .join(" / ")}
-            </span>
-          </span>
-          <span
-            className="agent-context-bar__chip is-flow"
+            value={`${fanout.length} · ${fanout
+              .map((item) => `${item.name} ${describeSubagentFanout(item)}`)
+              .join(" / ")}`}
+          />
+          <ContextSegment
+            kind="flow"
+            label="FAN-IN"
             title={`FAN-IN ${fanin.length}/${fanout.length} 已返回${
               fanin.length
                 ? `：${fanin
@@ -239,27 +245,21 @@ export function AgentContextBar({
                     .join("、")}`
                 : ""
             }`}
-          >
-            <span className="agent-context-bar__label">FAN-IN</span>
-            <span className="agent-context-bar__value">
-              {fanin.length}/{fanout.length} 已返回
-            </span>
-          </span>
-          <span
-            className="agent-context-bar__chip is-data-out"
+            value={`${fanin.length}/${fanout.length} 已返回`}
+          />
+          <ContextSegment
+            kind="data"
+            label="DATA"
             title={fanout
               .map(
                 (item) =>
-                  `${item.name} → ${describeMessageDataPass(item.outbound)}`,
+                  `${item.name} → ${describeMessageDataPass(item.outbound)}\n${item.name} ← ${describeMessageDataPass(item.inbound)}`,
               )
               .join("\n")}
-          >
-            <span className="agent-context-bar__label">DATA</span>
-            <span className="agent-context-bar__value">
-              下发 {fanout.filter((item) => item.outbound).length} · 回传{" "}
-              {fanout.filter((item) => item.inbound).length}
-            </span>
-          </span>
+            value={`↓${fanout.filter((item) => item.outbound).length} ↑${
+              fanout.filter((item) => item.inbound).length
+            }`}
+          />
         </>
       )}
     </div>

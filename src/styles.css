@@ -4730,6 +4730,48 @@ pre,
   flex: none;
 }
 
+.toolbar-summary__stream-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Explicit role badge in the view header: icon + MAIN / SUB AGENT, colored by
+   role so the active agent is readable before the name text. */
+.toolbar-agent-badge {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 48%, var(--line));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--teal) 14%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.toolbar-agent-badge svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  color: var(--teal);
+}
+
+.toolbar-agent-badge[data-agent-role="subagent"] {
+  border-color: color-mix(in srgb, var(--violet) 52%, var(--line));
+  background: color-mix(in srgb, var(--violet) 16%, var(--panel-raised));
+}
+
+.toolbar-agent-badge[data-agent-role="subagent"] svg {
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+}
+
 /* Second toolbar line: session identity + correlation facts, then the main /
    child agent switcher. Shared by every view; the identity facts used to sit
    in a separate card inside AGENT RECORD, now they fill the toolbar header. */
@@ -4758,54 +4800,83 @@ pre,
   min-width: 0;
   flex: 1 1 auto;
   align-items: center;
-  gap: 5px;
+  gap: 0;
   overflow: hidden;
+  height: 22px;
+  padding: 0 3px;
+  border: 1px solid color-mix(in srgb, var(--line-bright) 70%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel-raised) 58%, transparent);
 }
 
-.agent-context-bar__chip {
+.agent-context-bar__parent {
   display: inline-flex;
-  height: 20px;
-  min-width: 0;
-  flex: 0 1 auto;
+  height: 18px;
+  flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--line-bright) 82%, transparent);
+  gap: 3px;
+  padding: 0 8px 0 6px;
+  margin-right: 2px;
+  border: 1px solid color-mix(in srgb, var(--teal) 48%, var(--line));
   border-radius: 4px;
-  background: color-mix(in srgb, var(--panel-raised) 72%, transparent);
-  color: var(--muted-soft);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--teal) 22%, var(--panel-raised)), color-mix(in srgb, var(--teal) 6%, var(--panel-raised)));
+  color: var(--text-strong);
   font-family: var(--font-mono, monospace);
   font-size: 8px;
   font-weight: 700;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  cursor: default;
-  text-align: left;
-}
-
-button.agent-context-bar__chip {
   cursor: pointer;
 }
 
-button.agent-context-bar__chip:hover {
+.agent-context-bar__parent:hover:not(:disabled) {
   border-color: var(--teal);
-  color: var(--text-strong);
 }
 
-button.agent-context-bar__chip:disabled {
+.agent-context-bar__parent:disabled {
   cursor: default;
   opacity: 0.7;
 }
 
-.agent-context-bar__label {
+.agent-context-bar__parent-role {
+  color: var(--teal);
+  letter-spacing: 0.04em;
+}
+
+.agent-context-bar__parent-name {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-context-seg {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  height: 16px;
+  padding: 0 9px;
+  border-left: 1px solid color-mix(in srgb, var(--line-bright) 64%, transparent);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-context-bar__parent + .agent-context-seg,
+.agent-context-seg:first-child {
+  border-left: 0;
+}
+
+.agent-context-seg__label {
   flex: none;
   color: var(--muted-soft);
   font-size: 7px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
 }
 
-.agent-context-bar__value {
+.agent-context-seg__value {
   min-width: 0;
   overflow: hidden;
   color: var(--text);
@@ -4813,55 +4884,28 @@ button.agent-context-bar__chip:disabled {
   white-space: nowrap;
 }
 
-.agent-context-bar__chip.is-parent {
-  border-color: color-mix(in srgb, var(--teal) 46%, var(--line));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--teal) 18%, var(--panel-raised)), color-mix(in srgb, var(--teal) 5%, var(--panel-raised)));
-}
-
-.agent-context-bar__chip.is-parent .agent-context-bar__label {
+.agent-context-seg.is-trigger .agent-context-seg__label {
   color: var(--teal);
 }
 
-.agent-context-bar__chip.is-trigger {
-  border-color: color-mix(in srgb, var(--teal) 34%, var(--line));
+.agent-context-seg.is-flow .agent-context-seg__label {
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
 }
 
-.agent-context-bar__chip.is-trigger .agent-context-bar__label {
-  color: var(--teal);
+.agent-context-seg.is-link .agent-context-seg__value {
+  color: var(--muted-soft);
 }
 
-.agent-context-bar__chip.is-flow {
-  border-color: color-mix(in srgb, var(--violet) 42%, var(--line));
-  background: color-mix(in srgb, var(--violet) 9%, var(--panel-raised));
-}
-
-.agent-context-bar__chip.is-flow .agent-context-bar__label {
-  color: color-mix(in srgb, var(--violet) 76%, var(--text));
-}
-
-.agent-context-bar__chip.is-link .agent-context-bar__label {
-  color: var(--muted);
-}
-
-.agent-context-bar__chip.is-data-out {
-  border-color: color-mix(in srgb, var(--amber) 38%, var(--line));
-}
-
-.agent-context-bar__chip.is-data-out .agent-context-bar__label {
+.agent-context-seg.is-data .agent-context-seg__label {
   color: var(--amber);
 }
 
-.agent-context-bar__chip.is-data-in {
-  border-color: color-mix(in srgb, var(--cyan) 38%, var(--line));
+.agent-context-seg.is-data .agent-context-seg__value {
+  color: var(--text-strong);
 }
 
-.agent-context-bar__chip.is-data-in .agent-context-bar__label {
-  color: var(--cyan);
-}
-
-.agent-context-bar__chip[data-pending="true"] {
-  border-style: dashed;
-  opacity: 0.72;
+.agent-context-seg.is-data[data-pending="true"] .agent-context-seg__value {
+  color: var(--muted-soft);
 }
 
 /* One distinctive segmented branch control: a single inset capsule whose
@@ -9299,7 +9343,7 @@ button.agent-context-bar__chip:disabled {
   min-width: 0;
   position: relative;
   min-height: 46px;
-  grid-template-columns: 27px 6px minmax(42px, 1fr) 68px;
+  grid-template-columns: 44px 6px minmax(42px, 1fr) 68px;
   align-items: center;
   gap: 4px;
   padding: 5px 6px;
@@ -9360,6 +9404,51 @@ button.agent-context-bar__chip:disabled {
   text-align: right;
 }
 
+/* LOG row sequence cell: the #NNN number plus a tiny role icon (Bot = main,
+   GitFork = child). The icon alone marks the role; hovering it shows the full
+   identity / trigger / correlation / fan-in-out / data-passing tooltip. */
+.atomic-log__row .atomic-log__seq {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.atomic-log__seq-num {
+  flex: none;
+}
+
+.atomic-log__role-icon {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  cursor: help;
+}
+
+.atomic-log__role-icon svg {
+  width: 9px;
+  height: 9px;
+}
+
+.atomic-log__role-icon.is-main {
+  color: var(--teal);
+  border-color: color-mix(in srgb, var(--teal) 38%, transparent);
+  background: color-mix(in srgb, var(--teal) 10%, transparent);
+}
+
+.atomic-log__role-icon.is-subagent {
+  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+  border-color: color-mix(in srgb, var(--violet) 44%, transparent);
+  background: color-mix(in srgb, var(--violet) 12%, transparent);
+}
+
+
 /* The name cell carries the atom TYPE badge plus the event key. Both keep the
    row's one meta text size; colour separates the category from the key, not a
    second font size (the LOG used to mix sizes and read as two kinds of data). */
@@ -9404,32 +9493,6 @@ button.agent-context-bar__chip:disabled {
   font-size: var(--text-overline);
   font-weight: var(--weight-medium);
   line-height: 1.5;
-}
-
-/* Same canonical attribution as the Agent view badge and RUN HISTORY tag.
-   Main rows carry the explicit MAIN marker with the agent name; child rows
-   carry SUB AGENT with the child's own name. */
-.atomic-log__row .atomic-log__subagent-tag,
-.atomic-log__row .atomic-log__main-tag {
-  max-width: 92px;
-  flex: 0 0 auto;
-  overflow: hidden;
-  padding: 0 4px;
-  border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
-  color: var(--text-strong);
-  font-family: var(--font-mono, monospace);
-  font-size: var(--text-overline);
-  font-weight: 700;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.atomic-log__row .atomic-log__main-tag {
-  border-color: color-mix(in srgb, var(--teal) 44%, var(--line));
-  background: color-mix(in srgb, var(--teal) 11%, var(--panel-raised));
 }
 
 .atomic-log__row time {
