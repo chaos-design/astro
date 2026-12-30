@@ -48,6 +48,12 @@ export interface MappingRule {
   id: string;
   kind: RuleKind;
   source?: string;
+  /**
+   * `match` is evaluated by the capture path only. Projection rules overlay
+   * the static atom landing table, so a non-empty `match` on a projection
+   * rule is rejected by `validateMappingRules` — keep the two read-time
+   * surfaces (canvas, mapping-page preview) on one semantics.
+   */
   when: { event: CanonicalEventName; match?: Record<string, MatchClause> };
   then: RuleThen;
   /** Attached by the loader, never stored in the rule file. */

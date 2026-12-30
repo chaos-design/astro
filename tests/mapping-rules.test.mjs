@@ -30,6 +30,7 @@ test("v1 schema: minimal valid document passes", () => {
     rules: [
       rule({
         id: "oc-stop",
+        kind: "capture",
         source: "opencode",
         when: { event: "Stop", match: { finish: { in: ["length"] } } },
         then: { eventName: "Stop", status: "failed", atom: "model-invoke" },
@@ -38,6 +39,68 @@ test("v1 schema: minimal valid document passes", () => {
   };
   const result = validateMappingRules(doc);
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+});
+
+test("projection rules cannot carry a non-empty match clause", () => {
+  // The canvas routes a projection overlay by event name alone (the static
+  // table), while the mapping-page preview evaluates match — letting both
+  // disagree is what the validator now forbids.
+  const result = validateMappingRules({
+    version: 1,
+    rules: [
+      rule({
+        id: "proj-match",
+        when: { event: "Stop", match: { status: { eq: "ok" } } },
+        then: { atom: "final-reply" },
+      }),
+    ],
+  });
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.diagnostics.some(
+      (d) => d.path.endsWith(".when.match") && /投影段/.test(d.message),
+    ),
+  );
+  // An empty match object stays valid on projections (nothing to desync).
+  const empty = validateMappingRules({
+    version: 1,
+    rules: [rule({ id: "p", when: { event: "Stop", match: {} }, then: { atom: "output-commit" } })],
+  });
+  assert.equal(empty.ok, true, JSON.stringify(empty.diagnostics));
+  // Capture rules keep match — that is the capture path's job.
+  const capture = validateMappingRules({
+    version: 1,
+    rules: [
+      rule({
+        id: "c",
+        kind: "capture",
+        source: "opencode",
+        when: { event: "Stop", match: { finish: { in: ["length"] } } },
+        then: { status: "failed" },
+      }),
+    ],
+  });
+  assert.equal(capture.ok, true, JSON.stringify(capture.diagnostics));
+});
+
+test("projection match rejection keeps canvas and preview on one semantics", () => {
+  // The exact shape the validator now rejects: previewEvent would have
+  // claimed a no-hit for a payload the canvas already routed.
+  const rules = [
+    {
+      id: "p1",
+      layer: "local",
+      kind: "projection",
+      when: { event: "Stop", match: { "payload.status": { eq: "ok" } } },
+      then: { atom: "final-reply" },
+    },
+  ];
+  const table = effectiveEventAtomMap(null, rules);
+  const fail = previewEvent({ eventName: "Stop", payload: { status: "failed" } }, rules, null);
+  // The table routes ANY Stop; the preview's no-hit must point at the same
+  // atom the table gives — one semantics, no divergence to surface.
+  assert.equal(table.Stop, "final-reply");
+  assert.equal(fail.atom, "final-reply");
 });
 
 test("closed vocabularies reject unknown event / atom / predicate / status", () => {
@@ -241,10 +304,10 @@ test("form ↔ JSON round trip is lossless", () => {
     rules: [
       {
         id: "round",
-        kind: "projection",
+        kind: "capture",
         source: "workbuddy",
         when: { event: "AgentMessage", match: { tag: { in: ["final"] } } },
-        then: { atom: "final-reply" },
+        then: { status: "failed" },
       },
     ],
   };

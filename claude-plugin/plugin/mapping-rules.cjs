@@ -226,6 +226,18 @@ function validateMappingRules(doc, docText) {
       if (!isRecord(rule.when.match)) {
         pushDiagnostic(diagnostics, `${base}.when.match`, 'match 必须是对象', docText);
       } else {
+        // Projection rules only overlay the static atom landing table: the
+        // canvas routes by event name alone and cannot evaluate a match
+        // clause, while the mapping page preview would. Letting one land
+        // desyncs the two surfaces, so a non-empty match is rejected here.
+        if (rule.kind === "projection" && Object.keys(rule.when.match).length > 0) {
+          pushDiagnostic(
+            diagnostics,
+            `${base}.when.match`,
+            '投影段只覆盖 atom 落点（静态表），match 子句无法在画布求值——匹配条件仅采集段（kind: capture）支持',
+            docText,
+          );
+        }
         for (const [field, clause] of Object.entries(rule.when.match)) {
           if (!isRecord(clause) || Object.keys(clause).length !== 1) {
             pushDiagnostic(

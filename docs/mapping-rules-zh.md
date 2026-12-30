@@ -25,11 +25,11 @@
   "version": 1,
   "rules": [
     {
-      "id": "oc-stop-error",
-      "kind": "projection",
+      "id": "oc-stop-failed",
+      "kind": "capture",
       "source": "opencode",
-      "when": { "event": "Stop", "match": { "finish": { "in": ["error", "failed"] } } },
-      "then": { "atom": "model-invoke" }
+      "when": { "event": "Stop", "match": { "payload.status": { eq: "failed" } } },
+      "then": { "status": "failed" }
     }
   ]
 }
@@ -39,7 +39,7 @@
 
 - `event` / `then.eventName` ∈ `docs/event-protocol-zh.md` §4 的 17 个规范事件名；
 - `then.atom` ∈ 原子表 id；
-- `match` 为封闭谓词词表 `eq` / `in` / `exists` / `gt`，无表达式、无脚本；
+- `match` 为封闭谓词词表 `eq` / `in` / `exists` / `gt`，无表达式、无脚本；**仅采集段（`kind: capture`）支持**：投影段只覆盖 atom 落点（静态表，画布按事件名路由），`when.match` 非空的投影规则会被验证器拒绝，否则画布与映射页预览会对同一事件给出不同结果；
 - `then.status` 只写入 `status` 字段，不改变终态 / 失败语义；`then.rename` 只做字段改名，`then.drop` 只丢弃整条。
 
 解析确定性：`specificity` 降序 → 层降序（远程 > 本地 > 内置）→ 规则 id 字典升序，取首条命中。无时钟依赖，结果可重放。`specificity = match 非平凡项数 + 是否有 event + 是否有 source`。

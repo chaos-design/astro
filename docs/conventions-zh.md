@@ -823,6 +823,7 @@ ASTRO_HOME=/tmp/astro-check ASTRO_PORT=4401 node server/server.mjs
 
 - 规则只叠加画布原子落点：`getAtomIdForEvent` 的 `effectiveAtomMap` 是唯一点；异常分类、waiting、N LIVE、同步超时都不读规则。
 - 谓词词表封闭（`eq`/`in`/`exists`/`gt`），整份文档校验失败即拒绝，解析无时钟依赖。
+- `match` 只属于采集段：投影段叠加静态 atom 落点表，`kind: "projection"` 且 `when.match` 非空的规则被 `validateMappingRules` 拒绝（编辑器对投影规则隐藏匹配条件），否则画布与映射页预览会对同一事件给出两种结果。
 - L1 的单一写者是服务 `POST /api/mapping-rules`；L2 只服务侧拉取，allowlist + TLS + 512 KiB + 10 s，默认关闭。
 - 新增规则行为须补差分门禁：无规则文件时逐位等于 `defaultEventAtomMap`。
 

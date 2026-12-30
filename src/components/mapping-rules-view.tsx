@@ -1705,7 +1705,9 @@ function FormEditor({
                   />
                 </label>
 
-                <MatchEditor rule={rule} onChange={(patch) => updateRule(index, patch)} />
+                {rule.kind === "capture" ? (
+                  <MatchEditor rule={rule} onChange={(patch) => updateRule(index, patch)} />
+                ) : null}
                 <RenameEditor rule={rule} onChange={(patch) => updateRule(index, patch)} />
 
                 <label className="mapping-form-check">

@@ -1175,6 +1175,7 @@ The rule engine, the builtin event→atom table and the resolution algorithm eac
 
 - Rules only overlay the canvas atom landing: `effectiveAtomMap` in `getAtomIdForEvent` is the single point; exception classification, waiting, N LIVE and the sync timeout never read rules.
 - Predicates are a closed vocabulary (`eq`/`in`/`exists`/`gt`); a document that fails validation is rejected whole, and resolution has no clock dependency.
+- `match` belongs to the capture path: projection rules overlay the static atom-landing table, so a `kind: "projection"` rule with a non-empty `when.match` is rejected by `validateMappingRules` (the editor hides the match fields for projections) — otherwise the canvas and the mapping-page preview would disagree on one event.
 - The single writer of L1 is the service `POST /api/mapping-rules`; L2 is server-fetch-only with allowlist + TLS + 512 KiB + 10 s, off by default.
 - New rule behavior needs a differential gate: with no rules the table is bit-for-bit `defaultEventAtomMap`.
 

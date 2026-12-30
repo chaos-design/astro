@@ -25,11 +25,11 @@ Every effective rule carries a layer badge (builtin / local file / remote URL); 
   "version": 1,
   "rules": [
     {
-      "id": "oc-stop-error",
-      "kind": "projection",
+      "id": "oc-stop-failed",
+      "kind": "capture",
       "source": "opencode",
-      "when": { "event": "Stop", "match": { "finish": { "in": ["error", "failed"] } } },
-      "then": { "atom": "model-invoke" }
+      "when": { "event": "Stop", "match": { "payload.status": { "eq": "failed" } } },
+      "then": { "status": "failed" }
     }
   ]
 }
@@ -39,7 +39,7 @@ Closed vocabularies (an invalid document is rejected whole, never partially appl
 
 - `event` / `then.eventName` ∈ the 17 canonical names in `docs/event-protocol-en.md` §4;
 - `then.atom` ∈ the atom id table;
-- `match` is a closed predicate vocabulary `eq` / `in` / `exists` / `gt` — no expressions, no scripts;
+- `match` is a closed predicate vocabulary `eq` / `in` / `exists` / `gt` — no expressions, no scripts; **capture rules only**: a projection rule overlays the static atom landing table (the canvas routes by event name alone), so a projection rule whose `when.match` is non-empty is rejected by the validator — otherwise the canvas and the mapping-page preview would disagree on the same event;
 - `then.status` only writes the `status` field, never a new terminal/failure semantic; `then.rename` only renames fields; `then.drop` drops the whole event.
 
 Deterministic resolution: specificity desc → layer desc (remote > local > builtin) → rule id ascending; first match wins. No clock dependency, replayable. `specificity = non-trivial match terms + has event + has source`.

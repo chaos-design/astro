@@ -103,6 +103,10 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `src/lib/mapping-view-model.ts`, never raw transport fields or a second
   precedence rule. Rules only overlay `getAtomIdForEvent`'s atom landing; they never touch run
   state, exception classification, waiting, N LIVE or the sync timeout.
+  A `when.match` clause belongs to the capture path: a projection rule overlays the static
+  atom-landing table, so a non-empty `match` on `kind: "projection"` is rejected by
+  `validateMappingRules` (the editor hides the match fields for projections) — otherwise the
+  canvas and the mapping-page preview would disagree on one event.
   Paired-event duration (the start→result span of a closed pair, e.g.
   `PreToolUse` → `PostToolUse`/`PostToolUseFailure`) lives only in
   `src/lib/trace-model.ts` (`buildPairArtifacts`, one `createFlowEntries` pass
