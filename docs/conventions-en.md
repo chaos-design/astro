@@ -334,7 +334,7 @@
     reader of Pi's payload spellings (`subagentSessionId` / `subagentHandle` /
     `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
     reuses it for reply grouping, so envelope-written test fixtures and
-    payload-written real captures cannot drift. A main-Agent step stays unmarked.
+    payload-written real captures cannot drift. Main-Agent steps carry an explicit `MAIN · <agent>` badge.
     Issue #42 extends the same reader with canonical `parentSessionId` /
     `subagentSessionId` / `handle`; `src/lib/subagent-runs.ts` derives
     `messageSubagent`, the child-run index and `messageAgentFocus` from it only.
@@ -342,7 +342,14 @@
     and Agent view badges share that one source. Child runs reuse
     `collectLiveRunKeys` / `scopeLiveRunIndex` / `pinLiveRunHistory` with no
     second liveness rule; switching writes only `messageAgentFocus`, and only
-    `ASTROX_SUBAGENT_VIEW` (default `main`) is persisted.
+    `ASTROX_SUBAGENT_VIEW` (default `main`) is persisted. Message-level main /
+    child identity and names, triggering messages, fan-out / fan-in groups,
+    correlation keys and both data-passing directions derive only in
+    `src/lib/subagent-messages.ts` from the session pool, `getSubagentAttribution`
+    and the subagent run index (nothing guessed, no persisted-format change);
+    the canvas-toolbar `MAIN / SUB AGENT` switcher and the RUN HISTORY / LOG /
+    Agent view identity card, role badges and FAN-OUT / FAN-IN blocks all read
+    that one module.
     The displayed message's execution
     time sits in the Agent transcript header: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,

@@ -822,17 +822,36 @@ The inspector provides:
   flashes no highlight. Passed turns show a green dot and
   the executing turn a breathing blue one. Once the run ends it keeps the
   window you last chose. A two-layer shadow under the strip lifts it off the
-  message list below. Steps produced by a delegated subagent carry a
-  `SUB AGENT` badge (with the child's name when captured) in the card header;
-  main-Agent steps stay unmarked, so delegated content is easy to spot.
-  Independent child sessions also appear as first-class RUN HISTORY rows with
-  the same `SUB AGENT` message-type marker and a `PARENT` jump; LOG rows and
-  Agent view badges share that marker, and child runs use the same live and
-  `N LIVE` judgement as main runs. The message-list header's `MAIN / SUB AGENT`
-  toggle switches between main and child messages in one click (disabled but
-  width-preserving when there are no child runs); Settings → "Message list
-  default view" persists `ASTROX_SUBAGENT_VIEW` (default `main`, reset per
-  session). The
+  message list below. Main / subagent markers are explicit everywhere: every
+  Agent view step card header carries a role badge — `MAIN · <agent>` for the
+  main agent, `SUB AGENT · <name>` for a delegated child. The top of the
+  transcript adds an identity and correlation card naming the current session's
+  role, name and handle, the parent entry, the triggering message (the main
+  message title containing `SubagentStart` plus its LOG row), the correlation
+  keys (`parentSessionId` / `subagentSessionId` / `subagentHandle` / `origin`),
+  its FAN-OUT / FAN-IN group position and both data-passing summaries.
+  `SubagentStart` / `SubagentStop` steps also render structured FAN-OUT /
+  FAN-IN blocks: the route (`MAIN · <agent> →/← SUB AGENT · <name>`), the
+  trigger, correlation keys, sibling children with their fan-out position and
+  return state, outbound data (spawn payload or the child's first prompt) and
+  inbound data (stop payload or the child's last reply); when nothing was
+  captured they read "not captured" or "waiting for return (no SubagentStop
+  captured)" without inventing content. RUN HISTORY main rows carry an explicit
+  `MAIN · <agent>` tag, child sessions appear as first-class rows with
+  `SUB AGENT · <name>`, a `PARENT · <main>` jump and `FAN-OUT i/N` /
+  `FAN-IN i/N` positions; the hover card adds `ROLE`, `TRIGGERED BY`,
+  `CORRELATION`, `DATA TO CHILD` and `DATA FROM CHILD`. Every LOG row also
+  carries a `MAIN` / `SUB AGENT · <name>` badge whose hover title exposes the
+  same trigger, correlation keys, fan-in/out and data summaries; child runs use
+  the same live and `N LIVE` judgement as main runs. The `MAIN / SUB AGENT`
+  switcher sits in the canvas toolbar under its title (on the same line as
+  `MAIN · <agent> · N events`) and applies to EXECUTION TOPOLOGY, RUN
+  TRAJECTORY and AGENT RECORD together: it lists MAIN plus every child run of
+  the current main session (name, status, triggering message), switches to any
+  child in one click and returns via MAIN, keeping a disabled `SUB AGENT —`
+  placeholder when there are no child runs. The right-hand LOG header no longer
+  carries a switcher. Settings → "Message list default view" persists
+  `ASTROX_SUBAGENT_VIEW` (default `main`, reset per session). The
   scroll test is throttled to one layout read per frame, so the console's
   once-a-second refresh never re-lays out the transcript. `Preview` and `Code`
   remain one click away.

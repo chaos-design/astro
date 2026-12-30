@@ -42,6 +42,10 @@ import type {
   PayloadDocument,
   PayloadScope,
 } from "@/lib/payload-document";
+import type {
+  SessionAgentSummary,
+  SubagentMessageGraph,
+} from "@/lib/subagent-messages";
 import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
 import { renderMarkdownPreview } from "@/lib/markdown-preview";
 import {
@@ -382,6 +386,12 @@ export type PayloadSurfaceProps = {
    * jump to it once, exactly like an in-view pick.
    */
   locateRequest?: number;
+  /** Active session's main / child identity summary (message correlation). */
+  agentSummary?: SessionAgentSummary | null;
+  /** The one message graph for step badges and fan-out / fan-in blocks. */
+  subagentGraph?: SubagentMessageGraph | null;
+  /** Switch to another session from a child link in the transcript. */
+  onOpenSession?: (sessionKey: string) => void;
 };
 
 export function PayloadSurface({
@@ -401,6 +411,9 @@ export function PayloadSurface({
   selectedEventId,
   loading = false,
   locateRequest = 0,
+  agentSummary = null,
+  subagentGraph = null,
+  onOpenSession,
 }: PayloadSurfaceProps) {
   const {
     atoms,
@@ -1269,6 +1282,9 @@ export function PayloadSurface({
               onActiveEventChange={setContentActiveEventId}
               onReturnToBottom={onReturnToBottom}
               todos={document.todos}
+              agentSummary={agentSummary}
+              subagentGraph={subagentGraph}
+              onOpenSession={onOpenSession}
             />
           ) : viewMode === "preview" ? (
             <div className="payload-surface__preview-grid">

@@ -297,7 +297,7 @@ A child Agent with its own session is written into the existing "one directory p
 }
 ```
 
-The parent session's `SubagentStart` payload carries the same keys; the two chains mirror each other on `parentSessionId` + `subagentSessionId`, paired by `Set` equality with **no new keys**. Omitted fields are absent, never empty placeholders. The single frontend reader is `getSubagentAttribution` in `src/lib/trace-model.ts` (WeakMap-cached per event); `messageSubagent`, RUN HISTORY / LOG rows, Agent view badges and topology subdomains all derive from it, never from event names.
+The parent session's `SubagentStart` payload carries the same keys; the two chains mirror each other on `parentSessionId` + `subagentSessionId`, paired by `Set` equality with **no new keys**. Omitted fields are absent, never empty placeholders. The single frontend reader is `getSubagentAttribution` in `src/lib/trace-model.ts` (WeakMap-cached per event); `messageSubagent`, RUN HISTORY / LOG rows, Agent view badges and topology subdomains all derive from it, never from event names. Message-level role/name, triggering message, fan-out / fan-in groups and data passing are derived from that reader plus the subagent run index only in `src/lib/subagent-messages.ts` (see §6.3.4).
 
 #### 6.3.2 Per-host spawn evidence table
 
@@ -316,9 +316,22 @@ Hosts not marked `full` / `partial` keep today's behaviour with zero regression.
 #### 6.3.3 Presentation decisions (Q1–Q4)
 
 - **Q1 session mode**: both modes coexist. Pi = `write-parent` (unchanged); DeepSeek = `independent` + canonical attribution.
-- **Q2 presentation**: child sessions are independent RUN HISTORY rows outside the parent's Prompt thread, carrying a `SUB AGENT` message-type marker and a parent-session jump. Orphan rows without attribution degrade to ordinary rows; ownership is never guessed.
+- **Q2 presentation**: child sessions are independent RUN HISTORY rows outside the parent's Prompt thread, carrying a `SUB AGENT · <name>` message-type marker, a `PARENT` jump and `FAN-OUT i/N` / `FAN-IN i/N` positions; main rows carry an explicit `MAIN · <source>`. Orphan rows without attribution degrade to ordinary rows; ownership is never guessed.
 - **Q3 live semantics**: child runs count in `N LIVE` and reuse `isLiveRunStatus`, `isFreshLiveRun`, `collectLiveRunKeys`, `scopeLiveRunIndex` and `pinLiveRunHistory` with no second liveness rule.
-- **Q4 main/sub switching**: a persistent-width `MAIN / SUB AGENT` toggle in the message list header (`disabled`, never unmounted, when no child runs exist). Switching writes only root state `messageAgentFocus` and re-projects existing selection; no new view surface. Preference `ASTROX_SUBAGENT_VIEW` defaults to `main` and resets per session.
+- **Q4 main/sub switching**: the `MAIN / SUB AGENT` switcher lives in the canvas toolbar (`canvas-toolbar`'s `toolbar-summary__line`, beside `MAIN · <source> · N events`), covering EXECUTION TOPOLOGY, RUN TRAJECTORY and AGENT RECORD, instead of the cramped LOG header. It lists MAIN plus every child run of the current main session (name, handle/session, status, triggering message, horizontally scrollable); picking any child switches to it and MAIN returns; with no child runs a disabled `SUB AGENT —` placeholder stays mounted. Switching writes only root state `messageAgentFocus` and re-projects existing selection; no new view surface. Preference `ASTROX_SUBAGENT_VIEW` defaults to `main` and resets per session.
+
+#### 6.3.4 Message correlation, fan-out / fan-in and data passing
+
+`src/lib/subagent-messages.ts` is the single derivation for message-level main/child relationships; its inputs are the session pool, `getSubagentAttribution` and the subagent run index. It never rewrites `TraceEvent` and adds no persisted field.
+
+- **Link (`SubagentMessageLink`)**: grouped by canonical `origin` (`subagentSessionId` → `subagentHandle` → `subagentAgent` → `parentSessionId`); it maps `parentSessionId ↔ subagentSessionId` and `subagentHandle`, and points at both the child session row (when independent) and the parent row.
+- **Triggering message**: the parent session's Prompt run (message) containing `SubagentStart` is the trigger; its `messageKey` / `title` / `index` and the spawn's 1-based LOG row in the parent are recorded. Without a mirrored `SubagentStart` the trigger stays empty and reads "not captured" — ownership is never guessed.
+- **fan-out / fan-in groups**: children spawned by the same parent session + triggering message form one fan-out group (`{ groupKey, index, total }`); children in that group with a captured `SubagentStop` form the fan-in group (`{ groupKey, index, total }`), while unreturned ones read `PENDING`.
+- **Data passing**:
+  - outbound (main → child): fields of the `SubagentStart` payload minus correlation keys (`parentSessionId` / `subagentAgent` / `subagentHandle` / `subagentSessionId` / `runtime` / `parentId`), with primary text from `prompt` / `task` / `message` etc.; when the payload carries only correlation keys it falls back to the child's first `UserPromptSubmit`; `write-parent` mode searches the parent timeline by the same origin.
+  - inbound (child → main): non-correlation fields of the `SubagentStop` payload, falling back to the child's last `AgentMessage` or the `Stop` response text.
+  - When nothing was captured the UI reads "not captured" or "waiting for return (no SubagentStop captured)"; nothing is invented.
+- **Presentation**: every RUN HISTORY row and LOG row carries an explicit `MAIN · <agent>` or `SUB AGENT · <name>` marker; RUN HISTORY rows show `FAN-OUT` / `FAN-IN` plus the parent jump and the hover card adds `ROLE` / `TRIGGERED BY` / `CORRELATION` / `DATA TO CHILD` / `DATA FROM CHILD`; the LOG name badge's `title` carries the same facts; AGENT RECORD renders an `AgentIdentityCard` at the top (role and name, parent entry, trigger, correlation keys, fan-out/fan-in, both data directions), every step card carries a `MAIN` or `SUB AGENT` badge, and `SubagentStart` / `SubagentStop` steps additionally render a structured FAN-OUT / FAN-IN block (route, trigger, correlation keys, sibling group, both data directions and an open-child-session action). Every derivation reads `src/lib/subagent-messages.ts` only.
 
 ### 6.4 Turns
 

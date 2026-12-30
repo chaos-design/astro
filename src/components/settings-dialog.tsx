@@ -731,7 +731,7 @@ export function SettingsDialog({
                 <div className="settings-field__copy">
                   <strong>消息列表默认视角</strong>
                   <span>
-                    打开主会话时默认查看主 Agent 或子 Agent 的消息；切换会话会重置。消息列表头部的 MAIN / SUB AGENT 控件可随时切换。
+                    打开主会话时默认查看主 Agent 或子 Agent 的消息；切换会话会重置。画布顶栏的 MAIN / SUB AGENT 切换控件可随时切换并在各视图生效。
                   </span>
                 </div>
                 <ChoiceGroup

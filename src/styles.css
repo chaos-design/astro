@@ -4333,7 +4333,9 @@ pre,
 }
 
 /* Child sessions carry the same SUB AGENT message-type marker as the Agent
-   view step badge, plus a direct jump back to the parent session. */
+   view step badge, plus a direct jump back to the parent session. Main rows
+   carry an explicit MAIN marker so the role is never implied, and both carry
+   the message's fan-out / fan-in position. */
 .run-history__tags .run-history__subagent-tag,
 .run-history__tags .run-history__parent-link {
   border-color: color-mix(in srgb, var(--violet) 48%, var(--line));
@@ -4341,6 +4343,34 @@ pre,
   color: var(--text-strong);
   font-family: var(--font-mono, monospace);
   font-weight: 700;
+}
+
+.run-history__tags .run-history__main-tag {
+  border-color: color-mix(in srgb, var(--teal) 44%, var(--line));
+  background: color-mix(in srgb, var(--teal) 11%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+}
+
+.run-history__tags .run-history__subagent-tag,
+.run-history__tags .run-history__main-tag {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-history__tags .run-history__flow-tag {
+  border-color: color-mix(in srgb, var(--violet) 32%, var(--line));
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+}
+
+.run-history__tags .run-history__flow-tag[data-returned="false"] {
+  border-style: dashed;
+  color: var(--muted);
 }
 
 .run-history__tags .run-history__parent-link {
@@ -4700,19 +4730,100 @@ pre,
   flex: none;
 }
 
-/* Parent jump on the Agent view / topology canvas when a child session is
-   open; reads the same canonical attribution as the RUN HISTORY tag. */
-.canvas-toolbar__parent-link {
-  flex: none;
-  padding: 1px 5px;
-  border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
-  border-radius: 3px;
+/* Second toolbar line: stream facts followed by the one main / child agent
+   switcher shared by every view (topology, trajectory, AGENT RECORD). It
+   used to live in the narrow LOG header, where the search field stole room. */
+.toolbar-summary__line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.toolbar-summary__line .toolbar-summary__stream {
+  flex: 0 1 auto;
+  margin-top: 0;
+}
+
+.agent-scope-switcher {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.agent-scope-switcher::-webkit-scrollbar {
+  display: none;
+}
+
+.agent-scope-switcher__chip {
+  display: inline-flex;
+  height: 18px;
+  max-width: 168px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--line-bright);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel-raised) 78%, transparent);
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agent-scope-switcher__chip[data-agent-role="main"] .agent-scope-switcher__role {
+  color: var(--teal);
+}
+
+.agent-scope-switcher__chip.is-subagent {
+  border-color: color-mix(in srgb, var(--violet) 42%, var(--line));
+  color: var(--text-strong);
+}
+
+.agent-scope-switcher__chip.is-subagent .agent-scope-switcher__role {
+  color: color-mix(in srgb, var(--violet) 75%, var(--text));
+}
+
+.agent-scope-switcher__chip.is-active {
+  border-color: color-mix(in srgb, var(--violet) 60%, var(--line));
   background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
   color: var(--text-strong);
-  font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  font-weight: 700;
-  cursor: pointer;
+}
+
+.agent-scope-switcher__chip[data-agent-role="main"].is-active {
+  border-color: color-mix(in srgb, var(--teal) 55%, var(--line));
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel-raised));
+}
+
+.agent-scope-switcher__chip:hover:not(:disabled) {
+  border-color: var(--violet);
+}
+
+.agent-scope-switcher__chip:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.agent-scope-switcher__chip.is-placeholder {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.agent-scope-switcher__name {
+  max-width: 100px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .toolbar-actions [data-variant="console"],
@@ -9132,9 +9243,14 @@ pre,
   line-height: 1.5;
 }
 
-/* Same canonical attribution as the Agent view badge and RUN HISTORY tag. */
-.atomic-log__row .atomic-log__subagent-tag {
+/* Same canonical attribution as the Agent view badge and RUN HISTORY tag.
+   Main rows carry the explicit MAIN marker with the agent name; child rows
+   carry SUB AGENT with the child's own name. */
+.atomic-log__row .atomic-log__subagent-tag,
+.atomic-log__row .atomic-log__main-tag {
+  max-width: 126px;
   flex: 0 0 auto;
+  overflow: hidden;
   padding: 0 4px;
   border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
   border-radius: 3px;
@@ -9144,6 +9260,13 @@ pre,
   font-size: var(--text-overline);
   font-weight: 700;
   line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.atomic-log__row .atomic-log__main-tag {
+  border-color: color-mix(in srgb, var(--teal) 44%, var(--line));
+  background: color-mix(in srgb, var(--teal) 11%, var(--panel-raised));
 }
 
 .atomic-log__row time {
@@ -9891,38 +10014,6 @@ pre,
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-}
-
-/* Main / subagent focus toggle: fixed width, always mounted. Disabled uses
-   the default arrow and muted border rather than unmounting, so the header
-   never shifts when a main session has no child runs. */
-.atomic-log__agent-toggle {
-  display: inline-flex;
-  width: 74px;
-  height: 22px;
-  flex: 0 0 74px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 5px;
-  border: 1px solid var(--line-bright);
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--panel-raised) 78%, transparent);
-  color: var(--muted-soft);
-  font-family: var(--font-mono, monospace);
-  font-size: var(--text-overline);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.atomic-log__agent-toggle[data-focus="subagent"] {
-  border-color: color-mix(in srgb, var(--violet) 48%, var(--line));
-  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
-  color: var(--text-strong);
-}
-
-.atomic-log__agent-toggle:disabled {
-  cursor: default;
-  opacity: 0.55;
 }
 
 .atomic-log__scroll-button {
@@ -12813,6 +12904,324 @@ pre,
   flex-direction: column;
 }
 
+/* Identity + message correlation card at the top of AGENT RECORD: role and
+   name of the producing agent, trigger message, correlation keys,
+   fan-out / fan-in group and the data passed in both directions. */
+.agent-identity-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--violet) 6%, var(--panel-raised));
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+}
+
+.agent-identity-card[data-agent-role="main"] {
+  border-color: color-mix(in srgb, var(--teal) 30%, var(--line));
+  background: color-mix(in srgb, var(--teal) 5%, var(--panel-raised));
+}
+
+.agent-identity-card__head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-identity-card__role {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  color: var(--text-strong);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.agent-identity-card[data-agent-role="main"] .agent-identity-card__role {
+  border-color: color-mix(in srgb, var(--teal) 46%, var(--line));
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel-raised));
+}
+
+.agent-identity-card__name {
+  color: var(--text-strong);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.agent-identity-card__host,
+.agent-identity-card__meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-identity-card__parent {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 42%, var(--line));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--teal) 10%, var(--panel-raised));
+  color: var(--text-strong);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-identity-card__parent:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.agent-identity-card__grid,
+.agent-flow-block__grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 4px 14px;
+  margin: 0;
+}
+
+.agent-identity-card__grid > div,
+.agent-flow-block__grid > div {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.agent-identity-card__grid dt,
+.agent-flow-block__grid dt {
+  flex: none;
+  width: 88px;
+  color: var(--muted-soft);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.agent-identity-card__grid dd,
+.agent-flow-block__grid dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.agent-identity-card__children {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.agent-identity-card__flow-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted-soft);
+  font-weight: 700;
+}
+
+.agent-identity-card__flow-summary b {
+  color: var(--text-strong);
+}
+
+.agent-identity-card__child-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-identity-card__child-list li {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-identity-card__child-list button {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--violet) 42%, var(--line));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--violet) 10%, var(--panel-raised));
+  color: var(--text-strong);
+  font: inherit;
+  cursor: pointer;
+}
+
+.agent-identity-card__child-list button:hover:not(:disabled) {
+  border-color: var(--violet);
+}
+
+.agent-identity-card__child-list button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.agent-identity-card__child-list code {
+  color: var(--muted);
+}
+
+.agent-identity-card__child-pos,
+.agent-identity-card__child-state {
+  color: var(--muted-soft);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.agent-identity-card__child-trigger {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.agent-flow-pass {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-flow-pass.is-empty {
+  color: var(--muted-soft);
+  font-style: italic;
+}
+
+.agent-flow-pass__text {
+  max-height: 84px;
+  overflow: auto;
+  color: var(--text-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow-pass__field {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  font-size: 8px;
+}
+
+.agent-flow-pass__field em {
+  flex: none;
+  color: var(--muted-soft);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.agent-flow-pass__field span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow-pass__source {
+  align-self: flex-start;
+  padding: 0 4px;
+  border: 1px solid var(--line-bright);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+/* FAN-OUT / FAN-IN block inside a SubagentStart / SubagentStop step card. */
+.agent-flow-block {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 42%, var(--line));
+  border-left: 3px solid var(--violet);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--violet) 7%, var(--panel-raised));
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+}
+
+.agent-flow-block.is-fanin {
+  border-color: color-mix(in srgb, var(--teal) 34%, var(--line));
+  border-left-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 6%, var(--panel-raised));
+}
+
+.agent-flow-block__head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-flow-block__badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--violet) 16%, var(--panel-raised));
+  color: var(--text-strong);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.agent-flow-block.is-fanin .agent-flow-block__badge {
+  border-color: color-mix(in srgb, var(--teal) 46%, var(--line));
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel-raised));
+}
+
+.agent-flow-block__route {
+  display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+
+.agent-flow-block__route b {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.agent-flow-block__open {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--line-bright);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  color: var(--muted-soft);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-flow-block__open:hover {
+  border-color: var(--violet);
+  color: var(--text-strong);
+}
+
 .agent-transcript__head {
   position: relative;
   display: flex;
@@ -13565,6 +13974,24 @@ pre,
   border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
   border-radius: 999px;
   background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Main-agent steps carry an explicit MAIN badge with the producing agent
+   name, so role is visible on every card instead of implied by absence. */
+.agent-step__main {
+  display: inline-flex;
+  align-items: center;
+  max-width: 132px;
+  overflow: hidden;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 44%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 11%, var(--panel-raised));
   color: var(--text-strong);
   font-family: var(--font-mono, monospace);
   font-size: var(--text-overline);

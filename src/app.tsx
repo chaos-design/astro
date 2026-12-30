@@ -68,6 +68,7 @@ import type {
 } from "react";
 import { JsonViewer } from "./components/json-viewer";
 import { AgentSelect } from "./components/agent-select";
+import { AgentScopeSwitcher } from "./components/agent-scope-switcher";
 import {
   ConsoleNotices,
   type Notice,
@@ -253,11 +254,24 @@ import {
   focusForSession,
   getSubagentRunsForParent,
   getSubagentSessionParent,
-  messageSubagent,
-  nextMessageAgentFocus,
   type MessageAgentFocus,
-  type SubagentRunIndex,
 } from "./lib/subagent-runs";
+import {
+  agentSwitchTargets,
+  buildSubagentMessageGraph,
+  describeMessageDataPass,
+  describeSubagentFanin,
+  describeSubagentFanout,
+  describeSubagentTrigger,
+  eventAgentMark,
+  linkCorrelationFields,
+  messageCorrelationForRun,
+  sessionAgentSummary,
+  type MessageCorrelation,
+  type MessageDataPass,
+  type SubagentMessageGraph,
+  type SubagentMessageLink,
+} from "./lib/subagent-messages";
 import {
   buildPayloadAtoms,
   buildPayloadDocument,
@@ -1432,6 +1446,14 @@ type RunHistoryRowDetails = {
   parentKey?: string | null;
   /** Stable selection callback used by the parent jump button. */
   onSelectParent?: (key: string) => void;
+  /** Message-level role marker, explicit for both main and child rows. */
+  agentRole?: "main" | "subagent";
+  /** Display name of the producing agent (main source or child name). */
+  agentName?: string;
+  /** Child run correlation link when this row is a child message. */
+  agentLink?: SubagentMessageLink | null;
+  /** Fan-out / fan-in links of this message (or of the whole session row). */
+  flow?: MessageCorrelation | null;
 };
 
 /**
@@ -1525,11 +1547,15 @@ function RunHistoryPath({
 }
 
 function RunHistoryRowContent({
+  agentLink,
+  agentName,
+  agentRole,
   code,
   cwd,
   duration,
   extraLabel,
   extraValue,
+  flow,
   git,
   live = false,
   model,
@@ -1547,6 +1573,10 @@ function RunHistoryRowContent({
   title,
 }: RunHistoryRowDetails) {
   const presentedStatus = runningStatus ?? status;
+  const role = agentRole ?? (subagent ? "subagent" : "main");
+  const fanoutCount = flow?.outbound.length ?? 0;
+  const faninCount = flow?.inbound.length ?? 0;
+  const link = agentLink ?? null;
   return (
     <>
       <StatusIcon tone={tone} />
@@ -1574,24 +1604,81 @@ function RunHistoryRowContent({
               {RUN_RESUMED_MARKER}
             </span>
           ) : null}
-          {subagent ? (
-            <span className="run-history__subagent-tag">SUB AGENT</span>
-          ) : null}
+          {role === "subagent" ? (
+            <span
+              className="run-history__subagent-tag"
+              data-agent-role="subagent"
+              title={
+                link
+                  ? `子 Agent ${agentName ?? link.name}${link.handle ? ` · handle ${link.handle}` : ""} · 触发：${describeSubagentTrigger(link)}`
+                  : `子 Agent ${agentName ?? source}`
+              }
+            >
+              SUB AGENT · {agentName ?? link?.name ?? source}
+            </span>
+          ) : (
+            <span
+              className="run-history__main-tag"
+              data-agent-role="main"
+              title={`主 Agent · ${agentName ?? source}`}
+            >
+              MAIN · {agentName ?? source}
+            </span>
+          )}
           <span>
             AGENT <b>{source}</b>
           </span>
-          {subagent && parentKey && onSelectParent ? (
+          {role === "subagent" && link && parentKey && onSelectParent ? (
             <button
               type="button"
               className="run-history__parent-link"
-              title="跳转到主 Agent 会话"
+              title={`跳转到主 Agent 会话${link.parentName ? ` · ${link.parentName}` : ""}`}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectParent(parentKey);
               }}
             >
-              PARENT
+              PARENT{link.parentName ? ` · ${link.parentName}` : ""}
             </button>
+          ) : null}
+          {role === "subagent" && link ? (
+            <>
+              <span
+                className="run-history__flow-tag"
+                data-flow="fanout"
+                title={`FAN-OUT ${describeSubagentFanout(link)}`}
+              >
+                FAN-OUT <b>{link.fanout.index}/{link.fanout.total}</b>
+              </span>
+              <span
+                className="run-history__flow-tag"
+                data-flow="fanin"
+                data-returned={link.returned ? "true" : "false"}
+                title={`FAN-IN ${describeSubagentFanin(link)}`}
+              >
+                FAN-IN <b>{link.fanin ? `${link.fanin.index}/${link.fanin.total}` : "PENDING"}</b>
+              </span>
+            </>
+          ) : fanoutCount > 0 ? (
+            <>
+              <span
+                className="run-history__flow-tag"
+                data-flow="fanout"
+                title={`本消息 FAN-OUT ${fanoutCount} 个子 Agent：${flow?.outbound
+                  .map((item) => item.name)
+                  .join("、")}`}
+              >
+                FAN-OUT <b>{fanoutCount}</b>
+              </span>
+              <span
+                className="run-history__flow-tag"
+                data-flow="fanin"
+                data-returned={faninCount === fanoutCount ? "true" : "false"}
+                title={`本消息 FAN-IN ${faninCount}/${fanoutCount} 个已返回`}
+              >
+                FAN-IN <b>{faninCount}/{fanoutCount}</b>
+              </span>
+            </>
           ) : null}
           {model ? (
             <span>
@@ -1616,10 +1703,14 @@ function RunHistoryRowContent({
 }
 
 function RunHistoryDetailsCard({
+  agentLink,
+  agentName,
+  agentRole,
   cwd,
   duration,
   extraLabel,
   extraValue,
+  flow,
   fullCode,
   git,
   model,
@@ -1630,6 +1721,7 @@ function RunHistoryDetailsCard({
   staleFor,
   start,
   status,
+  subagent,
   title,
 }: RunHistoryRowDetails) {
   const path = useMemo(() => describeWorkspacePath(cwd), [cwd]);
@@ -1647,7 +1739,15 @@ function RunHistoryDetailsCard({
   }, [title, titleExpanded]);
   const toggleable = titleOverflows || titleExpanded;
   const presentedStatus = runningStatus ?? status;
+  const role = agentRole ?? (subagent ? "subagent" : "main");
+  const link = agentLink ?? null;
   const lines: Array<[string, string]> = [
+    [
+      "ROLE",
+      role === "subagent"
+        ? `SUB AGENT · ${agentName ?? link?.name ?? source}`
+        : `MAIN · ${agentName ?? source}`,
+    ],
     ["AGENT", source],
     ["STATUS", reason ? `${presentedStatus} · ${reason}` : presentedStatus],
     ...(resumedFromFailure
@@ -1657,6 +1757,38 @@ function RunHistoryDetailsCard({
     [extraLabel, String(extraValue)],
     ["WORKING DIR", path.full || "not recorded"],
   ];
+  if (link) {
+    lines.push(
+      ["TRIGGERED BY", describeSubagentTrigger(link)],
+      [
+        "CORRELATION",
+        linkCorrelationFields(link)
+          .map((field) => `${field.label}=${field.value}`)
+          .join(" · ") || "未记录",
+      ],
+      ["FAN-OUT", describeSubagentFanout(link)],
+      ["FAN-IN", describeSubagentFanin(link)],
+      ["DATA TO CHILD", describeMessageDataPass(link.outbound)],
+      ["DATA FROM CHILD", describeMessageDataPass(link.inbound)],
+    );
+  } else if (flow && flow.outbound.length > 0) {
+    lines.push(
+      [
+        "FAN-OUT",
+        `${flow.outbound.length} 个子 Agent · ${flow.outbound
+          .map((item) => `${item.name}(${item.fanout.index}/${item.fanout.total})`)
+          .join("、")}`,
+      ],
+      [
+        "FAN-IN",
+        `${flow.inbound.length}/${flow.outbound.length} 个已返回${
+          flow.inbound.length
+            ? ` · ${flow.inbound.map((item) => item.name).join("、")}`
+            : ""
+        }`,
+      ],
+    );
+  }
   if (staleFor) {
     lines.splice(2, 0, [
       "SILENT FOR",
@@ -1876,8 +2008,10 @@ const RunHistoryItem = memo(function RunHistoryItem({
   onToggleRun,
   promptRuns,
   session,
+  sessionFlow,
   status,
-  subagentParentKey,
+  subagentGraph,
+  subagentLink,
 }: {
   activeKey: string;
   activePromptRunKey: string;
@@ -1900,9 +2034,12 @@ const RunHistoryItem = memo(function RunHistoryItem({
   onToggleRun: (key: string) => void;
   promptRuns: TracePromptRun[];
   session: TraceSession;
+  /** Fan-out / fan-in of the whole session row. */
+  sessionFlow: MessageCorrelation;
   status: TraceRunStatus;
-  /** Parent session key when this is an independent child session. */
-  subagentParentKey: string | null;
+  subagentGraph: SubagentMessageGraph;
+  /** Child-session link when this row is an independent child session. */
+  subagentLink: SubagentMessageLink | null;
 }) {
   // Newest prompt on top: the thread renders in reverse chronological
   // order while selection, live marking, and labels keep using the
@@ -2022,9 +2159,13 @@ const RunHistoryItem = memo(function RunHistoryItem({
     // The session row is the only row for single-prompt runs, so it carries
     // the newest prompt's model; multi-prompt rows show it per sub-row.
     model: lastPromptRun?.model,
-    subagent: Boolean(subagentParentKey),
-    parentKey: subagentParentKey,
+    subagent: Boolean(subagentLink),
+    parentKey: subagentLink?.parentSessionKey ?? null,
     onSelectParent,
+    agentRole: subagentLink ? "subagent" : "main",
+    agentName: subagentLink?.name ?? session.source,
+    agentLink: subagentLink,
+    flow: sessionFlow,
   };
 
   return (
@@ -2156,9 +2297,13 @@ const RunHistoryItem = memo(function RunHistoryItem({
                     ),
                 title: promptRun.title,
                 model: promptRun.model,
-                subagent: Boolean(subagentParentKey),
-                parentKey: subagentParentKey,
+                subagent: Boolean(subagentLink),
+                parentKey: subagentLink?.parentSessionKey ?? null,
                 onSelectParent,
+                agentRole: subagentLink ? "subagent" : "main",
+                agentName: subagentLink?.name ?? promptRun.source,
+                agentLink: subagentLink,
+                flow: messageCorrelationForRun(promptRun.key, subagentGraph),
               };
               return (
                 <li key={promptRun.key}>
@@ -2224,7 +2369,7 @@ const RunHistoryRows = memo(function RunHistoryRows({
   onToggleRun,
   promptRunsBySession,
   sessions,
-  subagentRunIndex,
+  subagentMessageGraph,
 }: {
   activeKey: string;
   activePromptRunKey: string;
@@ -2245,7 +2390,7 @@ const RunHistoryRows = memo(function RunHistoryRows({
   onToggleRun: (key: string) => void;
   promptRunsBySession: ReadonlyMap<string, TracePromptRun[]>;
   sessions: TraceSession[];
-  subagentRunIndex: SubagentRunIndex;
+  subagentMessageGraph: SubagentMessageGraph;
 }) {
   // Finished rows re-render from a coarse clock; only live rows get the 1s one.
   const coarseNow = quantizeTimestamp(now, RUN_HISTORY_COARSE_REFRESH_MS);
@@ -2268,6 +2413,12 @@ const RunHistoryRows = memo(function RunHistoryRows({
           now,
           appTimings.activeRunTimeoutMs,
         );
+        const childLinks =
+          subagentMessageGraph.byParentSessionKey.get(session.key) ?? [];
+        const sessionFlow: MessageCorrelation = {
+          outbound: childLinks,
+          inbound: childLinks.filter((link) => link.returned),
+        };
         return (
           <RunHistoryItem
             activeKey={activeKey}
@@ -2287,8 +2438,12 @@ const RunHistoryRows = memo(function RunHistoryRows({
             onToggleRun={onToggleRun}
             promptRuns={promptRuns}
             session={session}
+            sessionFlow={sessionFlow}
             status={status}
-            subagentParentKey={getSubagentSessionParent(session, subagentRunIndex)}
+            subagentGraph={subagentMessageGraph}
+            subagentLink={
+              subagentMessageGraph.byChildSessionKey.get(session.key) ?? null
+            }
           />
         );
       })}
@@ -2315,7 +2470,7 @@ const RunHistory = memo(function RunHistory({
   onToggleLiveFilter,
   reloading,
   onSelect,
-  subagentRunIndex,
+  subagentMessageGraph,
 }: {
   sessions: TraceSession[];
   activeKey: string;
@@ -2350,7 +2505,7 @@ const RunHistory = memo(function RunHistory({
   /** Human label of the configured default range, for the empty state. */
   rangeLabel: string;
   onSelect: (sessionKey: string, promptRunKey?: string) => void;
-  subagentRunIndex: SubagentRunIndex;
+  subagentMessageGraph: SubagentMessageGraph;
 }) {
   const [expandedRuns, setExpandedRuns] = useState<Set<string>>(
     () => new Set(),
@@ -2843,7 +2998,7 @@ const RunHistory = memo(function RunHistory({
           gitInfo={gitInfo}
           promptRunsBySession={promptRunsBySession}
           sessions={sessions}
-          subagentRunIndex={subagentRunIndex}
+          subagentMessageGraph={subagentMessageGraph}
         />
         {initialLoading ? (
           // A skeleton carries the shape of the list that is about to land, so
@@ -2983,6 +3138,7 @@ const AtomicLogRow = memo(function AtomicLogRow({
   partnerSelected,
   running,
   selected,
+  subagentGraph,
 }: {
   atomType: EventAtomType | null;
   event: TraceEvent;
@@ -2994,10 +3150,41 @@ const AtomicLogRow = memo(function AtomicLogRow({
   partnerSelected: boolean;
   running: boolean;
   selected: boolean;
+  subagentGraph: SubagentMessageGraph;
 }) {
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const meta = eventMeta[event.eventName] || eventMeta.Unknown;
+  const agentMark = useMemo(
+    () => eventAgentMark(event, subagentGraph),
+    [event, subagentGraph],
+  );
+  const agentTitle = useMemo(() => {
+    const head =
+      agentMark.role === "subagent"
+        ? `子 Agent · ${agentMark.name}${agentMark.handle ? ` · handle ${agentMark.handle}` : ""}`
+        : `主 Agent · ${agentMark.name}`;
+    const link = agentMark.link;
+    if (!link) {
+      return head;
+    }
+    const parts = [
+      head,
+      `触发：${describeSubagentTrigger(link)}`,
+      `FAN-OUT ${describeSubagentFanout(link)}`,
+      `FAN-IN ${describeSubagentFanin(link)}`,
+      linkCorrelationFields(link)
+        .map((field) => `${field.label}=${field.value}`)
+        .join(" · "),
+    ];
+    if (link.outbound) {
+      parts.push(`下发数据：${describeMessageDataPass(link.outbound)}`);
+    }
+    if (link.inbound) {
+      parts.push(`回传数据：${describeMessageDataPass(link.inbound)}`);
+    }
+    return parts.filter(Boolean).join("\n");
+  }, [agentMark]);
   const dateLabel = useMemo(
     () => formatDate(event.capturedAt),
     [event.capturedAt],
@@ -3034,9 +3221,23 @@ const AtomicLogRow = memo(function AtomicLogRow({
       <span className="log-sequence">{formatLogSequence(index + 1)}</span>
       <i className="phase-dot" />
       <strong className="atomic-log__name">
-        {messageSubagent(event) ? (
-          <span className="atomic-log__subagent-tag">SUB AGENT</span>
-        ) : null}
+        {agentMark.role === "subagent" ? (
+          <span
+            className="atomic-log__subagent-tag"
+            data-agent-role="subagent"
+            title={agentTitle}
+          >
+            SUB AGENT · {agentMark.name}
+          </span>
+        ) : (
+          <span
+            className="atomic-log__main-tag"
+            data-agent-role="main"
+            title={agentTitle}
+          >
+            MAIN · {agentMark.name}
+          </span>
+        )}
         {atomType?.label.trim() ? (
           <span
             className={cn("atomic-log__type", `tone-${atomType.tone}`)}
@@ -3085,7 +3286,8 @@ const AtomicLogRow = memo(function AtomicLogRow({
   isSamePairLink(before.pairLink, after.pairLink) &&
   before.partnerSelected === after.partnerSelected &&
   before.running === after.running &&
-  before.selected === after.selected,
+  before.selected === after.selected &&
+  before.subagentGraph === after.subagentGraph,
 );
 
 /**
@@ -3105,9 +3307,7 @@ const AtomicLog = memo(function AtomicLog({
   onLocateSelectedAtom,
   canLocateSelectedAtom,
   live,
-  subagentFocus,
-  subagentRunCount,
-  onToggleSubagentFocus,
+  subagentMessageGraph,
 }: {
   events: TraceEvent[];
   platformId: string;
@@ -3121,9 +3321,7 @@ const AtomicLog = memo(function AtomicLog({
   onLocateSelectedAtom: () => void;
   canLocateSelectedAtom: boolean;
   live: boolean;
-  subagentFocus: "main" | "subagent";
-  subagentRunCount: number;
-  onToggleSubagentFocus: () => void;
+  subagentMessageGraph: SubagentMessageGraph;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const locateRequestRef = useRef(locateRequest);
@@ -3409,31 +3607,6 @@ const AtomicLog = memo(function AtomicLog({
             <Search aria-hidden="true" />
           </InputGroupAddon>
         </InputGroup>
-        {/* One persistent-width control switches the message list between the
-            main Agent and its newest child run. Disabled rather than unmounted
-            when the main session has no child runs, so the header never shifts. */}
-        <button
-          type="button"
-          className="atomic-log__agent-toggle"
-          data-focus={subagentFocus}
-          aria-pressed={subagentFocus === "subagent"}
-          aria-label={
-            subagentFocus === "main"
-              ? "切换到子 Agent 消息"
-              : "切回主 Agent 消息"
-          }
-          title={
-            subagentRunCount
-              ? subagentFocus === "main"
-                ? `切换到子 Agent 消息（${subagentRunCount}）`
-                : "切回主 Agent 消息"
-              : "当前会话没有子 Agent 运行"
-          }
-          disabled={subagentRunCount === 0}
-          onClick={onToggleSubagentFocus}
-        >
-          {subagentFocus === "main" ? "MAIN" : "SUB AGENT"}
-        </button>
         {/* Scroll controls live in the header, not floating over the list: an
             overlay chevron sat on top of the first visible atom, so the row a
             reader had just scrolled to was half hidden behind a button. In the
@@ -3515,6 +3688,7 @@ const AtomicLog = memo(function AtomicLog({
                       }
                       running={event.id === runningEventId}
                       selected={event.id === selectedEventId}
+                      subagentGraph={subagentMessageGraph}
                     />
                   );
                 })}
@@ -6496,6 +6670,19 @@ export default function App() {
     () => buildSubagentRunIndex(sessions, promptRunsBySession),
     [promptRunsBySession, sessions],
   );
+  // One message-level projection for the toolbar switcher and every message
+  // marker (RUN HISTORY / LOG / AGENT RECORD): role + name, triggering main
+  // message, fan-out / fan-in groups and passed data. Memoized on sessions so
+  // a streaming batch rebuilds it once and a clock tick never does.
+  const subagentMessageGraph = useMemo(
+    () =>
+      buildSubagentMessageGraph(
+        sessions,
+        subagentRunIndex,
+        promptRunsBySession,
+      ),
+    [promptRunsBySession, sessions, subagentRunIndex],
+  );
   // Terminal-transition bookkeeping for the optional completion chime. Kept in
   // refs, not state: a streamed event batch must not re-render the studio just
   // to record that a run finished. The set is seeded once from the first real
@@ -6864,6 +7051,13 @@ export default function App() {
     focusedParentKey,
     subagentRunIndex,
   );
+  // Toolbar switcher + AGENT RECORD identity card read the same summary.
+  const activeAgentSummary = activeSession
+    ? sessionAgentSummary(activeSession.key, subagentMessageGraph)
+    : null;
+  const agentScopeTargets = activeSession
+    ? agentSwitchTargets(activeSession.key, subagentMessageGraph)
+    : [];
   const activePromptRuns =
     promptRunsBySession.get(activeSession?.key || "") ?? [];
   const activePromptRun =
@@ -7631,23 +7825,6 @@ export default function App() {
     },
     [promptRunsBySession, sessionsByKey, subagentRunIndex],
   );
-
-  /** One write switches the message list between main and its newest child. */
-  const toggleMessageAgentFocus = useCallback(() => {
-    const next = nextMessageAgentFocus(
-      messageAgentFocus,
-      focusedParentKey,
-      subagentRunIndex,
-    );
-    if (next) {
-      selectSession(next.sessionKey);
-    }
-  }, [
-    focusedParentKey,
-    messageAgentFocus,
-    selectSession,
-    subagentRunIndex,
-  ]);
 
   /** Persisted default for the message list's main / subagent focus. */
   const changeSubagentView = useCallback(
@@ -8836,7 +9013,7 @@ export default function App() {
                 rangeLabel={historyRangeLabel}
                 reloading={reloadingEvents}
                 onSelect={selectSession}
-                subagentRunIndex={subagentRunIndex}
+                subagentMessageGraph={subagentMessageGraph}
               />
             </div>
           ) : (
@@ -8862,24 +9039,27 @@ export default function App() {
                       : "Live execution")}
                 </strong>
               </div>
-              <span className="toolbar-summary__stream">
-                <Radio size={11} aria-hidden="true" />
-                {activeSession
-                  ? `Agent · ${activeSession.source} · ${activeEvents.length} events`
-                  : !eventsLoaded && !isDemo
-                    ? "正在载入捕获事件…"
-                    : "No captured events"}
-                {activeSession && focusedParentKey !== activeSession.key ? (
-                  <button
-                    type="button"
-                    className="canvas-toolbar__parent-link"
-                    title="跳回主 Agent 会话"
-                    onClick={() => selectSession(focusedParentKey)}
-                  >
-                    SUB AGENT · 主 Agent
-                  </button>
+              <div className="toolbar-summary__line">
+                <span className="toolbar-summary__stream">
+                  <Radio size={11} aria-hidden="true" />
+                  {activeSession
+                    ? `${
+                        activeAgentSummary?.identity.role === "subagent"
+                          ? `SUB AGENT · ${activeAgentSummary.identity.name}`
+                          : `MAIN · ${activeAgentSummary?.identity.name ?? activeSession.source}`
+                      } · ${activeEvents.length} events`
+                    : !eventsLoaded && !isDemo
+                      ? "正在载入捕获事件…"
+                      : "No captured events"}
+                </span>
+                {activeSession && !mappingView ? (
+                  <AgentScopeSwitcher
+                    activeSessionKey={activeSession.key}
+                    onSelect={(key) => selectSession(key)}
+                    targets={agentScopeTargets}
+                  />
                 ) : null}
-              </span>
+              </div>
             </div>
             {/* The producing agent and the Agent / Preview / Code reading live
                 in this top toolbar, not in a second header inside the record.
@@ -8996,10 +9176,9 @@ export default function App() {
               )}
             >
               <RuntimeCanvas
-                activeAtomId={activeExecutionAtomId}
-                activeEdgeIds={activeTransitionEdges}
-                atomicEvents={atomicProjection.events}
-                deepView={deepView}
+                  activeAtomId={activeExecutionAtomId}
+                  activeEdgeIds={activeTransitionEdges}
+                  atomicEvents={atomicProjection.events}                deepView={deepView}
                 locateRequest={locateRequest}
                 onSelectNode={handleCanvasSelectNode}
                 selectedAtomId={currentAtomId}
@@ -9044,6 +9223,7 @@ export default function App() {
                   agentRunDurationMs={payloadRunDurationMs}
                   agentRunExecuting={executingLive}
                   agentRunState={payloadRunState}
+                  agentSummary={activeAgentSummary}
                   apiBase={apiBase}
                   document={payloadDocument}
                   followAvailable={payloadFollowAvailable}
@@ -9052,9 +9232,11 @@ export default function App() {
                   loading={!eventsLoaded && !isDemo}
                   locateRequest={payloadLocateRequest}
                   onFollowingChange={handlePayloadFollowingChange}
+                  onOpenSession={(key) => selectSession(key)}
                   onReturnToBottom={handlePayloadReturnToBottom}
                   onSelectAtom={handlePayloadSelectEvent}
                   selectedEventId={selectedEventId || ""}
+                  subagentGraph={subagentMessageGraph}
                   viewMode={payloadViewMode}
                   onViewModeChange={setPayloadViewMode}
                 />
@@ -9125,9 +9307,7 @@ export default function App() {
                 onLocatePartner={handleLocatePairPartner}
                 canLocateSelectedAtom={Boolean(currentAtomId)}
                 onLocateSelectedAtom={handleLogLocateAtom}
-                subagentFocus={messageAgentFocus.kind}
-                subagentRunCount={activeSubagentRuns.length}
-                onToggleSubagentFocus={toggleMessageAgentFocus}
+                subagentMessageGraph={subagentMessageGraph}
               />
               <TraceInspector
                 activeTab={inspectorTab}

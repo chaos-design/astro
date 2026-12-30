@@ -90,6 +90,17 @@ import { classifyCapturedResource } from "@/lib/captured-image";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
 import { findPayloadFilePath } from "@/lib/numbered-code";
 import {
+  describeMessageDataPass,
+  describeSubagentFanin,
+  describeSubagentFanout,
+  describeSubagentTrigger,
+  linkCorrelationFields,
+  type MessageDataPass,
+  type SessionAgentSummary,
+  type SubagentMessageGraph,
+  type SubagentMessageLink,
+} from "@/lib/subagent-messages";
+import {
   type ToolCallInputs,
   type ToolInputField,
 } from "@/lib/trace-model";
@@ -1346,6 +1357,9 @@ function AgentTranscriptView({
   onActiveEventChange,
   onReturnToBottom,
   todos = null,
+  agentSummary = null,
+  subagentGraph = null,
+  onOpenSession,
 }: {
   view: AgentView;
   /** Latest captured checklist, appended after the execution steps. */
@@ -1373,6 +1387,12 @@ function AgentTranscriptView({
     reason: RunTerminalReason | null;
     detail: string | null;
   } | null;
+  /** This session's main / child identity, trigger, fan-out and fan-in. */
+  agentSummary?: SessionAgentSummary | null;
+  /** The one message graph used for step badges and fan-out/fan-in blocks. */
+  subagentGraph?: SubagentMessageGraph | null;
+  /** Switch to another session (child card / sibling links). */
+  onOpenSession?: (sessionKey: string) => void;
   /** The event whose card is currently at the reading line. The caller marks
    * the matching rail atom so the reader can see which atom produced what
    * they are reading. Reported only when it changes — never on every tick. */
@@ -1967,6 +1987,13 @@ function AgentTranscriptView({
   // tick's re-render then reuses identical child elements and React bails
   // out per card (each card's content is recorded data; the advancing clock
   // lives in the head's RunClockChip, outside this list).
+  // Main-agent steps always carry the producing main agent's name: the active
+  // session's own name when it is the root, or the parent's when reading a
+  // child session (whose write-parent steps can still be main-sourced).
+  const mainAgentName =
+    agentSummary?.identity.role === "main"
+      ? agentSummary.identity.name
+      : agentSummary?.parent?.name ?? null;
   const stepCards = useMemo(
     () =>
       view.steps.map((step) => (
@@ -1982,6 +2009,9 @@ function AgentTranscriptView({
             step.kind === "question" && step.eventId === questionEventId
           }
           registerStep={registerStep}
+          mainAgentName={mainAgentName}
+          subagentGraph={subagentGraph}
+          onOpenSession={onOpenSession}
         />
       )),
     [
@@ -1992,6 +2022,9 @@ function AgentTranscriptView({
       questionBinding,
       questionEventId,
       registerStep,
+      mainAgentName,
+      subagentGraph,
+      onOpenSession,
     ],
   );
 
@@ -2048,6 +2081,12 @@ function AgentTranscriptView({
 
   return (
     <div className="agent-transcript">
+      {agentSummary ? (
+        <AgentIdentityCard
+          onOpenSession={onOpenSession}
+          summary={agentSummary}
+        />
+      ) : null}
       <div className="agent-transcript__head">
         {runDurationMs !== null ? (
           <RunClockChip
@@ -2359,6 +2398,267 @@ function AgentTodoPanel({
  */
 export const AgentTranscript = memo(AgentTranscriptView);
 
+function MessagePassView({
+  pass,
+  pending = false,
+}: {
+  pass: MessageDataPass | null;
+  pending?: boolean;
+}) {
+  if (!pass) {
+    return (
+      <span className="agent-flow-pass is-empty">
+        {pending ? "等待返回（未捕获 SubagentStop）" : "未捕获"}
+      </span>
+    );
+  }
+  return (
+    <span className="agent-flow-pass" data-pass-source={pass.source}>
+      {pass.text ? (
+        <span className="agent-flow-pass__text">{pass.text}</span>
+      ) : null}
+      {pass.fields.map((field) => (
+        <span className="agent-flow-pass__field" key={field.label}>
+          <em>{field.label}</em>
+          <span>{field.value}</span>
+        </span>
+      ))}
+      {!pass.text && pass.fields.length === 0 ? (
+        <span>仅捕获到归因键</span>
+      ) : null}
+      <span className="agent-flow-pass__source">{pass.source}</span>
+    </span>
+  );
+}
+
+function SubagentFlowBlock({
+  graph,
+  kind,
+  link,
+  onOpenSession,
+}: {
+  graph: SubagentMessageGraph;
+  kind: "fanout" | "fanin";
+  link: SubagentMessageLink;
+  onOpenSession: ((sessionKey: string) => void) | undefined;
+}) {
+  const siblings = (
+    link.parentMessageKey
+      ? graph.byParentMessageKey.get(link.parentMessageKey)?.outbound
+      : graph.byParentSessionKey.get(link.parentSessionKey ?? "")
+  ) ?? [link];
+  const returned = siblings.filter((item) => item.returned);
+  const correlation =
+    linkCorrelationFields(link)
+      .map((field) => `${field.label}=${field.value}`)
+      .join(" · ") || "未记录";
+  const childKey = link.childSessionKey;
+  return (
+    <section
+      aria-label={kind === "fanout" ? "FAN-OUT 派发关系" : "FAN-IN 回收关系"}
+      className={cn("agent-flow-block", `is-${kind}`)}
+      data-flow-kind={kind}
+    >
+      <header className="agent-flow-block__head">
+        <span className="agent-flow-block__badge">
+          {kind === "fanout"
+            ? `FAN-OUT ${describeSubagentFanout(link)}`
+            : `FAN-IN ${describeSubagentFanin(link)}`}
+        </span>
+        <span className="agent-flow-block__route">
+          <b>MAIN · {link.parentName ?? "主 Agent"}</b>
+          <span aria-hidden="true">{kind === "fanout" ? "→" : "←"}</span>
+          <b>
+            SUB AGENT · {link.name}
+            {link.handle ? ` · ${link.handle}` : ""}
+          </b>
+        </span>
+        {childKey && onOpenSession ? (
+          <button
+            className="agent-flow-block__open"
+            onClick={() => onOpenSession(childKey)}
+            type="button"
+          >
+            打开子会话
+          </button>
+        ) : null}
+      </header>
+      <dl className="agent-flow-block__grid">
+        <div>
+          <dt>TRIGGERED BY</dt>
+          <dd>{describeSubagentTrigger(link)}</dd>
+        </div>
+        <div>
+          <dt>CORRELATION</dt>
+          <dd>{correlation}</dd>
+        </div>
+        <div>
+          <dt>FAN-OUT</dt>
+          <dd>
+            {siblings.length} 个子 Agent：
+            {siblings
+              .map((item) => `${item.name}(${describeSubagentFanout(item)})`)
+              .join("、")}
+          </dd>
+        </div>
+        <div>
+          <dt>FAN-IN</dt>
+          <dd>
+            {returned.length}/{siblings.length} 已返回
+            {returned.length
+              ? `：${returned
+                  .map(
+                    (item) =>
+                      `${item.name}(${describeSubagentFanin(item)})`,
+                  )
+                  .join("、")}`
+              : ""}
+          </dd>
+        </div>
+        <div>
+          <dt>DATA TO CHILD</dt>
+          <dd>
+            <MessagePassView pass={link.outbound} />
+          </dd>
+        </div>
+        <div>
+          <dt>DATA FROM CHILD</dt>
+          <dd>
+            <MessagePassView pass={link.inbound} pending={!link.returned} />
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+function AgentIdentityCard({
+  summary,
+  onOpenSession,
+}: {
+  summary: SessionAgentSummary;
+  onOpenSession: ((sessionKey: string) => void) | undefined;
+}) {
+  const { identity, parent, link, fanout, fanin } = summary;
+  const isChild = identity.role === "subagent";
+  const correlation = link
+    ? linkCorrelationFields(link)
+        .map((field) => `${field.label}=${field.value}`)
+        .join(" · ") || "未记录"
+    : "";
+  return (
+    <section
+      aria-label="主 / 子 Agent 身份与消息关联"
+      className="agent-identity-card"
+      data-agent-role={identity.role}
+    >
+      <div className="agent-identity-card__head">
+        <span className="agent-identity-card__role">
+          {isChild ? "SUB AGENT" : "MAIN"}
+        </span>
+        <strong className="agent-identity-card__name">{identity.name}</strong>
+        <span className="agent-identity-card__host">{identity.source}</span>
+        <span className="agent-identity-card__meta">
+          session {identity.sessionId}
+          {identity.handle ? ` · handle ${identity.handle}` : ""}
+        </span>
+        {parent ? (
+          <button
+            className="agent-identity-card__parent"
+            disabled={!onOpenSession || !parent.sessionKey}
+            onClick={() => {
+              if (parent.sessionKey) {
+                onOpenSession?.(parent.sessionKey);
+              }
+            }}
+            title={`切换到主 Agent 会话 · ${parent.name}`}
+            type="button"
+          >
+            ← MAIN · {parent.name}
+          </button>
+        ) : null}
+      </div>
+      {link ? (
+        <dl className="agent-identity-card__grid">
+          <div>
+            <dt>TRIGGERED BY</dt>
+            <dd>{describeSubagentTrigger(link)}</dd>
+          </div>
+          <div>
+            <dt>CORRELATION</dt>
+            <dd>{correlation}</dd>
+          </div>
+          <div>
+            <dt>FAN-OUT</dt>
+            <dd>{describeSubagentFanout(link)}</dd>
+          </div>
+          <div>
+            <dt>FAN-IN</dt>
+            <dd>{describeSubagentFanin(link)}</dd>
+          </div>
+          <div>
+            <dt>DATA TO CHILD</dt>
+            <dd>
+              <MessagePassView pass={link.outbound} />
+            </dd>
+          </div>
+          <div>
+            <dt>DATA FROM CHILD</dt>
+            <dd>
+              <MessagePassView
+                pass={link.inbound}
+                pending={!link.returned}
+              />
+            </dd>
+          </div>
+        </dl>
+      ) : fanout.length > 0 ? (
+        <div className="agent-identity-card__children">
+          <div className="agent-identity-card__flow-summary">
+            <span>
+              FAN-OUT <b>{fanout.length}</b>
+            </span>
+            <span>
+              FAN-IN <b>{fanin.length}/{fanout.length}</b>
+            </span>
+          </div>
+          <ul className="agent-identity-card__child-list">
+            {fanout.map((child) => (
+              <li key={child.key}>
+                <button
+                  disabled={!child.childSessionKey || !onOpenSession}
+                  onClick={() => {
+                    if (child.childSessionKey) {
+                      onOpenSession?.(child.childSessionKey);
+                    }
+                  }}
+                  title={`切换到此子 Agent 会话${child.handle ? ` · handle ${child.handle}` : ""}`}
+                  type="button"
+                >
+                  <span className="agent-identity-card__child-pos">
+                    FAN-OUT {describeSubagentFanout(child)}
+                  </span>
+                  <b>{child.name}</b>
+                  {child.handle ? <code>{child.handle}</code> : null}
+                  <span className="agent-identity-card__child-state">
+                    FAN-IN {describeSubagentFanin(child)}
+                  </span>
+                </button>
+                <span className="agent-identity-card__child-trigger">
+                  {describeSubagentTrigger(child)}
+                  {child.outbound
+                    ? ` · 下发：${describeMessageDataPass(child.outbound)}`
+                    : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 const StepCard = memo(function StepCard({
   step,
   selected,
@@ -2368,6 +2668,9 @@ const StepCard = memo(function StepCard({
   questionBinding,
   questionIsCurrent,
   registerStep,
+  mainAgentName,
+  subagentGraph,
+  onOpenSession,
 }: {
   step: AgentStep;
   selected: boolean;
@@ -2377,10 +2680,31 @@ const StepCard = memo(function StepCard({
   questionBinding: QuestionAnswerBinding | null;
   questionIsCurrent: boolean;
   registerStep: (stepId: string, element: HTMLElement | null) => void;
+  mainAgentName: string | null;
+  subagentGraph: SubagentMessageGraph | null;
+  onOpenSession: ((sessionKey: string) => void) | undefined;
 }) {
   const onSelect = () => onSelectEvent(step.eventId);
   const register = (element: HTMLElement | null) =>
     registerStep(step.id, element);
+  const subagentLink =
+    step.subagent && subagentGraph
+      ? subagentGraph.byOrigin.get(step.subagent.origin) ??
+        (step.subagent.subagentSessionId
+          ? subagentGraph.byOrigin.get(step.subagent.subagentSessionId)
+          : undefined) ??
+        (step.subagent.handle
+          ? subagentGraph.byOrigin.get(step.subagent.handle)
+          : undefined) ??
+        null
+      : null;
+  const flowKind =
+    step.kind === "event" && step.eventName === "SubagentStart"
+      ? "fanout"
+      : step.kind === "event" && step.eventName === "SubagentStop"
+        ? "fanin"
+        : null;
+  const mainLabel = mainAgentName ?? "main";
   const header = (() => {
     switch (step.kind) {
       case "thinking":
@@ -2470,11 +2794,28 @@ const StepCard = memo(function StepCard({
             <span
               aria-label={`来自子 Agent${step.subagent.name ? `：${step.subagent.name}` : ""}`}
               className="agent-step__subagent"
+              data-agent-role="subagent"
+              title={
+                subagentLink
+                  ? `子 Agent · ${subagentLink.name}${subagentLink.handle ? ` · handle ${subagentLink.handle}` : ""} · 触发：${describeSubagentTrigger(subagentLink)} · FAN-OUT ${describeSubagentFanout(subagentLink)} · FAN-IN ${describeSubagentFanin(subagentLink)} · ${linkCorrelationFields(subagentLink)
+                      .map((field) => `${field.label}=${field.value}`)
+                      .join(" · ")}`
+                  : `子 Agent${step.subagent.name ? ` · ${step.subagent.name}` : ""}`
+              }
             >
               SUB AGENT
               {step.subagent.name ? ` · ${step.subagent.name}` : ""}
             </span>
-          ) : null}
+          ) : (
+            <span
+              aria-label={`来自主 Agent：${mainLabel}`}
+              className="agent-step__main"
+              data-agent-role="main"
+              title={`主 Agent · ${mainLabel}`}
+            >
+              MAIN · {mainLabel}
+            </span>
+          )}
           {/* The sequence / turn is the card's anchor and always sits at the
              row's far right, so it never jumps between a mid-row slot and the
              edge depending on whether a duration badge is present. */}
@@ -2487,6 +2828,14 @@ const StepCard = memo(function StepCard({
           <StopSummaryBlock
             showResponse={step.kind !== "reply"}
             stop={step.stop}
+          />
+        ) : null}
+        {flowKind && subagentLink && subagentGraph ? (
+          <SubagentFlowBlock
+            graph={subagentGraph}
+            kind={flowKind}
+            link={subagentLink}
+            onOpenSession={onOpenSession}
           />
         ) : null}
         {step.kind === "thinking" ? (
@@ -2525,6 +2874,9 @@ function stepCardPropsEqual(
     registerStep: (stepId: string, element: HTMLElement | null) => void;
     questionBinding: QuestionAnswerBinding | null;
     questionIsCurrent: boolean;
+    mainAgentName: string | null;
+    subagentGraph: SubagentMessageGraph | null;
+    onOpenSession: ((sessionKey: string) => void) | undefined;
   },
   next: {
     step: AgentStep;
@@ -2533,6 +2885,9 @@ function stepCardPropsEqual(
     registerStep: (stepId: string, element: HTMLElement | null) => void;
     questionBinding: QuestionAnswerBinding | null;
     questionIsCurrent: boolean;
+    mainAgentName: string | null;
+    subagentGraph: SubagentMessageGraph | null;
+    onOpenSession: ((sessionKey: string) => void) | undefined;
   },
 ) {
   return (
@@ -2541,6 +2896,9 @@ function stepCardPropsEqual(
     previous.onSelectEvent === next.onSelectEvent &&
     previous.registerStep === next.registerStep &&
     previous.questionIsCurrent === next.questionIsCurrent &&
+    previous.mainAgentName === next.mainAgentName &&
+    previous.subagentGraph === next.subagentGraph &&
+    previous.onOpenSession === next.onOpenSession &&
     (previous.questionBinding === next.questionBinding ||
       !next.questionIsCurrent)
   );

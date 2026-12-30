@@ -1292,7 +1292,7 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
   reuses that same helper for reply grouping, so tests that put the fields on
   the envelope and real captures that write them into the payload cannot drift.
-  A main-Agent step stays unmarked. Issue #42 extends the same single reader with
+  Main-Agent steps carry an explicit `MAIN · <agent>` badge. Issue #42 extends the same single reader with
   canonical `parentSessionId` / `subagentSessionId` / `handle` fields;
   `src/lib/subagent-runs.ts` derives `messageSubagent`, `buildSubagentRunIndex`
   and `messageAgentFocus` from it only (WeakMap-cached, no second attribution
@@ -1300,9 +1300,19 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   are ordinary RUN HISTORY rows with a `SUB AGENT` message-type marker, a
   `PARENT` jump and live semantics reused from `collectLiveRunKeys` /
   `scopeLiveRunIndex` / `pinLiveRunHistory`; Pi's `write-parent` mode stays
-  unchanged. The message list's `MAIN / SUB AGENT` toggle writes one focus
-  field and re-projects existing selection; only `ASTROX_SUBAGENT_VIEW`
-  (default `main`) is persisted. Once armed, a live run's pill carries the pending-step
+  unchanged. The main / child switcher lives in the canvas toolbar
+  (`toolbar-summary__line`, covering topology, trajectory and AGENT RECORD),
+  not in the LOG header: it lists MAIN plus every child run with names/status
+  and writes one focus field to re-project existing selection; only
+  `ASTROX_SUBAGENT_VIEW` (default `main`) is persisted. Message-level role
+  names, triggering parent message, fan-out / fan-in groups, correlation keys
+  and both data-passing directions live only in `src/lib/subagent-messages.ts`
+  (session pool + `getSubagentAttribution` + `buildSubagentRunIndex`; nothing
+  guessed, no persisted-format change). RUN HISTORY / LOG rows mark `MAIN` or
+  `SUB AGENT · <name>` with flow tags, and AGENT RECORD renders the identity
+  card, step role badges and FAN-OUT / FAN-IN blocks from that one module.
+  Main-agent steps carry an explicit `MAIN · <agent>` badge rather than being
+  unmarked. Once armed, a live run's pill carries the pending-step
   count and an ended run's becomes a plain scroll-to-bottom control. Locating
   the *newest* step — a live follow, a
   jump, or an explicit pick of the last step alike — pins the container to the

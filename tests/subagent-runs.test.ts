@@ -190,13 +190,16 @@ test("RUN HISTORY and LOG markers read the single attribution source", () => {
   );
 
   assert.match(model, /export function getSubagentAttribution/);
-  assert.match(app, /messageSubagent\(event\)/);
-  assert.match(app, /getSubagentSessionParent\(session, subagentRunIndex\)/);
-  assert.match(app, /className="run-history__subagent-tag">SUB AGENT/);
+  assert.match(app, /eventAgentMark\(event, subagentGraph\)/);
+  assert.match(app, /className="run-history__subagent-tag"/);
+  assert.match(app, /className="run-history__main-tag"/);
   assert.match(app, /className="run-history__parent-link"/);
-  assert.match(app, /className="atomic-log__subagent-tag">SUB AGENT/);
+  assert.match(app, /className="atomic-log__subagent-tag"/);
+  assert.match(app, /className="atomic-log__main-tag"/);
   assert.match(styles, /\.run-history__tags \.run-history__subagent-tag/);
+  assert.match(styles, /\.run-history__tags \.run-history__main-tag/);
   assert.match(styles, /\.atomic-log__row \.atomic-log__subagent-tag/);
+  assert.match(styles, /\.atomic-log__row \.atomic-log__main-tag/);
   assert.match(styles, /\.run-history__tags \.run-history__parent-link/);
 });
 
@@ -250,8 +253,12 @@ test("subagent view preference defaults to main and rejects invalid values", () 
   );
 });
 
-test("message-list toggle is persistent-width and writes only the focus field", () => {
+test("main/subagent switching lives in the canvas toolbar, not the LOG header", () => {
   const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
+  const switcher = readFileSync(
+    new URL("../src/components/agent-scope-switcher.tsx", import.meta.url),
+    "utf8",
+  );
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   const settings = readFileSync(
     new URL("../src/components/settings-dialog.tsx", import.meta.url),
@@ -260,11 +267,23 @@ test("message-list toggle is persistent-width and writes only the focus field", 
 
   assert.match(app, /useState<MessageAgentFocus>\(\{ kind: "main" \}\)/);
   assert.match(app, /storageKeys\.subagentView/);
-  assert.match(app, /className="atomic-log__agent-toggle"/);
-  assert.match(app, /disabled=\{subagentRunCount === 0\}/);
-  assert.match(styles, /\.atomic-log__agent-toggle \{[\s\S]*width: 74px/);
-  assert.match(styles, /\.atomic-log__agent-toggle:disabled/);
+  assert.match(app, /<AgentScopeSwitcher/);
+  assert.match(app, /agentSwitchTargets\(activeSession\.key, subagentMessageGraph\)/);
+  assert.match(switcher, /className="agent-scope-switcher"/);
+  assert.match(switcher, /role="group"/);
+  assert.match(switcher, /aria-pressed=\{active\}/);
+  assert.doesNotMatch(app, /atomic-log__agent-toggle/);
+  assert.doesNotMatch(styles, /atomic-log__agent-toggle/);
+  // The switcher sits inside the shared canvas toolbar summary line.
+  const toolbar = app.slice(
+    app.indexOf('className="canvas-toolbar'),
+    app.indexOf('className="runtime-canvas-stack'),
+  );
+  assert.match(toolbar, /<AgentScopeSwitcher/);
+  assert.match(styles, /\.agent-scope-switcher \{/);
+  assert.match(styles, /\.toolbar-summary__line \{/);
   assert.match(settings, /onSubagentViewChange/);
+  assert.match(settings, /画布顶栏的 MAIN \/ SUB AGENT 切换控件/);
 });
 
 test("topology subdomain and Agent view consume the canonical attribution", () => {
@@ -307,6 +326,9 @@ test("topology subdomain and Agent view consume the canonical attribution", () =
   const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   assert.match(agentView, /getSubagentAttribution/);
-  assert.match(app, /className="canvas-toolbar__parent-link"/);
-  assert.match(styles, /\.canvas-toolbar__parent-link/);
+  assert.match(app, /<AgentScopeSwitcher/);
+  assert.match(styles, /\.agent-scope-switcher__chip/);
+  assert.match(styles, /\.agent-step__main/);
+  assert.match(styles, /\.agent-identity-card/);
+  assert.match(styles, /\.agent-flow-block/);
 });

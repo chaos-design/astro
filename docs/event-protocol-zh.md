@@ -275,7 +275,7 @@ source::sessionId
 }
 ```
 
-主会话的 `SubagentStart` payload 同带这些键；两条链在 `parentSessionId` + `subagentSessionId` 上互为镜像，配对即 `Set` 等值判断，**不发明新键**。缺失的字段整项缺省，不写空值占位。前端唯一读取器是 `src/lib/trace-model.ts` 的 `getSubagentAttribution`（按事件 WeakMap 缓存）；`messageSubagent` 标记、RUN HISTORY / LOG 行、Agent 视图徽标与拓扑子域全部经它派生，绝不由事件名猜测。
+主会话的 `SubagentStart` payload 同带这些键；两条链在 `parentSessionId` + `subagentSessionId` 上互为镜像，配对即 `Set` 等值判断，**不发明新键**。缺失的字段整项缺省，不写空值占位。前端唯一读取器是 `src/lib/trace-model.ts` 的 `getSubagentAttribution`（按事件 WeakMap 缓存）；`messageSubagent` 标记、RUN HISTORY / LOG 行、Agent 视图徽标与拓扑子域全部经它派生，绝不由事件名猜测。消息级的主/子身份、触发消息、fan-out / fan-in 分组与数据传递统一由 `src/lib/subagent-messages.ts` 从该读取器与子运行索引派生（见 §6.3.4）。
 
 #### 6.3.2 逐宿主 spawn 证据表
 
@@ -294,9 +294,22 @@ source::sessionId
 #### 6.3.3 呈现决策（Q1–Q4）
 
 - **Q1 子会话模式**：允许共存。Pi = `write-parent`（维持现状）；DeepSeek = `independent` + canonical 归因关联。
-- **Q2 呈现形态**：子会话作为 RUN HISTORY 独立行（主会话 Prompt 线程之外），带 `SUB AGENT` 消息类型标记与父会话跳转；无归因的孤儿行退化为普通行，不猜归属。
+- **Q2 呈现形态**：子会话作为 RUN HISTORY 独立行（主会话 Prompt 线程之外），带 `SUB AGENT · <名称>` 消息类型标记、`PARENT` 父会话跳转与 `FAN-OUT i/N` / `FAN-IN i/N` 位置；主 Agent 行显式带 `MAIN · <source>`。无归因的孤儿行退化为普通行，不猜归属。
 - **Q3 live 语义**：子运行计入 `N LIVE`，完全复用 `isLiveRunStatus` / `isFreshLiveRun` / `collectLiveRunKeys` / `scopeLiveRunIndex` / `pinLiveRunHistory`，不生长第二套判定。
-- **Q4 主子切换**：消息列表头恒挂载 `MAIN / SUB AGENT` 切换控件（无子运行 `disabled` 不 unmount）；切换只写根状态 `messageAgentFocus` 并重投影既有选择，不新增视图面；偏好 `ASTROX_SUBAGENT_VIEW` 默认 `main`、按会话重置。
+- **Q4 主子切换**：`MAIN / SUB AGENT` 切换控件放在画布顶栏（`canvas-toolbar` 的 `toolbar-summary__line`，与 `MAIN · <source> · N events` 同一行），覆盖 EXECUTION TOPOLOGY / RUN TRAJECTORY / AGENT RECORD 三视图，不再占用右边狭窄的 LOG 列表头。控件列出 MAIN 与当前主会话的全部子运行（名称、handle/session、状态、触发消息，可横向滚动），点选任一子运行即切换，点 MAIN 返回；无子运行时保留禁用的 `SUB AGENT —` 占位不卸载。切换只写根状态 `messageAgentFocus` 并重投影既有选择，不新增视图面；偏好 `ASTROX_SUBAGENT_VIEW` 默认 `main`、按会话重置。
+
+#### 6.3.4 消息关联、fan-out / fan-in 与数据传递
+
+`src/lib/subagent-messages.ts` 是消息级主子关系的唯一派生模块，输入只有会话池、`getSubagentAttribution` 与子运行索引；不改写 `TraceEvent`、不新增持久字段。
+
+- **关联单元（`SubagentMessageLink`）**：按 canonical `origin`（`subagentSessionId` → `subagentHandle` → `subagentAgent` → `parentSessionId`）聚合；映射 `parentSessionId ↔ subagentSessionId` 与 `subagentHandle`，并指向子会话行（独立子会话存在时）与父会话行。
+- **触发消息**：父会话中包含 `SubagentStart` 的 Prompt run（消息）即触发消息，记录其 `messageKey` / `title` / `index` 与 spawn 在父会话的 1-based LOG 序号；没有镜像 `SubagentStart` 时触发消息留空并显示「未捕获」，不猜测归属。
+- **fan-out / fan-in 分组**：同一父会话 + 同一触发消息派生出的子 Agent 组成一个 fan-out 组（`{ groupKey, index, total }`）；该组内捕获到 `SubagentStop` 的子 Agent 组成 fan-in 组（`{ groupKey, index, total }`），未返回者显式显示 `PENDING`。
+- **数据传递**：
+  - 下发（main → child）：优先读 `SubagentStart` payload 中除归因键（`parentSessionId` / `subagentAgent` / `subagentHandle` / `subagentSessionId` / `runtime` / `parentId`）以外的字段（主文本取 `prompt` / `task` / `message` 等）；payload 只有归因键时回退到子会话首条 `UserPromptSubmit`；write-parent 模式在父会话内按同一 origin 查找。
+  - 回传（child → main）：优先读 `SubagentStop` payload 的非归因字段，缺失时回退到子会话最后一条 `AgentMessage` 或 `Stop` 的响应文本。
+  - 全部缺失时界面显示「未捕获」或「等待返回（未捕获 SubagentStop）」，绝不编造。
+- **呈现**：RUN HISTORY / LOG 每条消息/事件都显式标记 `MAIN · <agent>` 或 `SUB AGENT · <name>`；RUN HISTORY 行展示 `FAN-OUT` / `FAN-IN` 与父跳转，悬停卡补充 `ROLE` / `TRIGGERED BY` / `CORRELATION` / `DATA TO CHILD` / `DATA FROM CHILD`；LOG 行名称徽标的 `title` 携带同一组信息；AGENT RECORD 顶部渲染 `AgentIdentityCard`（角色与名称、父会话入口、触发消息、关联键、fan-out/fan-in、双向数据），每个步骤卡片都带 `MAIN` 或 `SUB AGENT` 徽标，`SubagentStart` / `SubagentStop` 步骤额外渲染 FAN-OUT / FAN-IN 结构化块（路由、触发消息、关联键、同组兄弟、双向数据与打开子会话入口）。所有派生只经 `src/lib/subagent-messages.ts`。
 
 ### 6.4 轮次关系
 
