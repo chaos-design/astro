@@ -4279,6 +4279,14 @@ pre,
   -webkit-line-clamp: 6;
 }
 
+/* An executing message is the one that is being written *now*; its prompt is
+ * the freshest content on screen, so the live accent earns the sparse
+ * six-line ceiling even in a dense list — the two-line cut is reserved for
+ * finished rows whose full text sits one hover away. */
+.run-history__list:not(.is-sparse) .run-history__row.is-live .run-history__copy > strong {
+  -webkit-line-clamp: 6;
+}
+
 .run-history__copy > small,
 .run-history__copy > code {
   overflow: hidden;
