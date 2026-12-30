@@ -610,6 +610,8 @@ updates atom and edge state without changing the base topology. Every observed
 
 Dynamic nodes without direct event evidence are marked `INFERRED`, preserving the distinction between captured facts and structural projection.
 
+Issue #42 supports two child-session capture modes. Pi uses `write-parent`: child events go into the parent session directory with canonical attribution keys. DeepSeek uses `independent`: the child is an ordinary session directory whose `session.header.parentSession` derives `parentSessionId` / `subagentSessionId` / `subagentAgent`, mirrored by `SubagentStart` / `SubagentStop` on the parent. The service adds no route — child sessions flow through the existing liveness, window and live-index pipeline, and the console derives the child-run index, message-type markers, parent jumps and main/subagent focus from the single `getSubagentAttribution` reader. The per-host spawn evidence table lives in `docs/event-protocol-en.md` §6.3.2.
+
 ## 10. Orthogonal Routing
 
 Layout runs in a Web Worker. The current router configuration is:

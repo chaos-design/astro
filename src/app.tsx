@@ -166,6 +166,7 @@ import {
   resolvePerfHudInitial,
   resolveRetentionPreference,
   resolvePayloadViewMode,
+  resolveSubagentViewPreference,
   activeViewEyebrows,
   isActiveView,
   isDemoGateOpen,
@@ -247,6 +248,16 @@ import {
   type DurationHeat,
 } from "./lib/duration-label";
 import { buildAgentView, type AgentView } from "./lib/agent-view";
+import {
+  buildSubagentRunIndex,
+  focusForSession,
+  getSubagentRunsForParent,
+  getSubagentSessionParent,
+  messageSubagent,
+  nextMessageAgentFocus,
+  type MessageAgentFocus,
+  type SubagentRunIndex,
+} from "./lib/subagent-runs";
 import {
   buildPayloadAtoms,
   buildPayloadDocument,
@@ -1415,6 +1426,12 @@ type RunHistoryRowDetails = {
   title: string;
   /** LLM model the prompt ran on, when a client recorded one. */
   model?: string;
+  /** True when this row comes from a subagent session (#36 single reader). */
+  subagent?: boolean;
+  /** Parent session key, for the one-click jump back to the main Agent. */
+  parentKey?: string | null;
+  /** Stable selection callback used by the parent jump button. */
+  onSelectParent?: (key: string) => void;
 };
 
 /**
@@ -1516,6 +1533,8 @@ function RunHistoryRowContent({
   git,
   live = false,
   model,
+  onSelectParent,
+  parentKey,
   reason,
   resumedFromFailure,
   runningStatus,
@@ -1523,6 +1542,7 @@ function RunHistoryRowContent({
   source,
   start,
   status,
+  subagent,
   tone,
   title,
 }: RunHistoryRowDetails) {
@@ -1554,9 +1574,25 @@ function RunHistoryRowContent({
               {RUN_RESUMED_MARKER}
             </span>
           ) : null}
+          {subagent ? (
+            <span className="run-history__subagent-tag">SUB AGENT</span>
+          ) : null}
           <span>
             AGENT <b>{source}</b>
           </span>
+          {subagent && parentKey && onSelectParent ? (
+            <button
+              type="button"
+              className="run-history__parent-link"
+              title="跳转到主 Agent 会话"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectParent(parentKey);
+              }}
+            >
+              PARENT
+            </button>
+          ) : null}
           {model ? (
             <span>
               MODEL <b>{model}</b>
@@ -1836,10 +1872,12 @@ const RunHistoryItem = memo(function RunHistoryItem({
   now,
   onHoverRow,
   onSelect,
+  onSelectParent,
   onToggleRun,
   promptRuns,
   session,
   status,
+  subagentParentKey,
 }: {
   activeKey: string;
   activePromptRunKey: string;
@@ -1858,10 +1896,13 @@ const RunHistoryItem = memo(function RunHistoryItem({
     details: RunHistoryRowDetails,
   ) => void;
   onSelect: (sessionKey: string, promptRunKey?: string) => void;
+  onSelectParent: (sessionKey: string) => void;
   onToggleRun: (key: string) => void;
   promptRuns: TracePromptRun[];
   session: TraceSession;
   status: TraceRunStatus;
+  /** Parent session key when this is an independent child session. */
+  subagentParentKey: string | null;
 }) {
   // Newest prompt on top: the thread renders in reverse chronological
   // order while selection, live marking, and labels keep using the
@@ -1981,6 +2022,9 @@ const RunHistoryItem = memo(function RunHistoryItem({
     // The session row is the only row for single-prompt runs, so it carries
     // the newest prompt's model; multi-prompt rows show it per sub-row.
     model: lastPromptRun?.model,
+    subagent: Boolean(subagentParentKey),
+    parentKey: subagentParentKey,
+    onSelectParent,
   };
 
   return (
@@ -2112,6 +2156,9 @@ const RunHistoryItem = memo(function RunHistoryItem({
                     ),
                 title: promptRun.title,
                 model: promptRun.model,
+                subagent: Boolean(subagentParentKey),
+                parentKey: subagentParentKey,
+                onSelectParent,
               };
               return (
                 <li key={promptRun.key}>
@@ -2177,6 +2224,7 @@ const RunHistoryRows = memo(function RunHistoryRows({
   onToggleRun,
   promptRunsBySession,
   sessions,
+  subagentRunIndex,
 }: {
   activeKey: string;
   activePromptRunKey: string;
@@ -2197,6 +2245,7 @@ const RunHistoryRows = memo(function RunHistoryRows({
   onToggleRun: (key: string) => void;
   promptRunsBySession: ReadonlyMap<string, TracePromptRun[]>;
   sessions: TraceSession[];
+  subagentRunIndex: SubagentRunIndex;
 }) {
   // Finished rows re-render from a coarse clock; only live rows get the 1s one.
   const coarseNow = quantizeTimestamp(now, RUN_HISTORY_COARSE_REFRESH_MS);
@@ -2234,10 +2283,12 @@ const RunHistoryRows = memo(function RunHistoryRows({
             now={!isDemo && isLiveRunStatus(status) ? now : coarseNow}
             onHoverRow={onHoverRow}
             onSelect={onSelect}
+            onSelectParent={onSelect}
             onToggleRun={onToggleRun}
             promptRuns={promptRuns}
             session={session}
             status={status}
+            subagentParentKey={getSubagentSessionParent(session, subagentRunIndex)}
           />
         );
       })}
@@ -2264,6 +2315,7 @@ const RunHistory = memo(function RunHistory({
   onToggleLiveFilter,
   reloading,
   onSelect,
+  subagentRunIndex,
 }: {
   sessions: TraceSession[];
   activeKey: string;
@@ -2298,6 +2350,7 @@ const RunHistory = memo(function RunHistory({
   /** Human label of the configured default range, for the empty state. */
   rangeLabel: string;
   onSelect: (sessionKey: string, promptRunKey?: string) => void;
+  subagentRunIndex: SubagentRunIndex;
 }) {
   const [expandedRuns, setExpandedRuns] = useState<Set<string>>(
     () => new Set(),
@@ -2790,6 +2843,7 @@ const RunHistory = memo(function RunHistory({
           gitInfo={gitInfo}
           promptRunsBySession={promptRunsBySession}
           sessions={sessions}
+          subagentRunIndex={subagentRunIndex}
         />
         {initialLoading ? (
           // A skeleton carries the shape of the list that is about to land, so
@@ -2980,6 +3034,9 @@ const AtomicLogRow = memo(function AtomicLogRow({
       <span className="log-sequence">{formatLogSequence(index + 1)}</span>
       <i className="phase-dot" />
       <strong className="atomic-log__name">
+        {messageSubagent(event) ? (
+          <span className="atomic-log__subagent-tag">SUB AGENT</span>
+        ) : null}
         {atomType?.label.trim() ? (
           <span
             className={cn("atomic-log__type", `tone-${atomType.tone}`)}
@@ -3048,6 +3105,9 @@ const AtomicLog = memo(function AtomicLog({
   onLocateSelectedAtom,
   canLocateSelectedAtom,
   live,
+  subagentFocus,
+  subagentRunCount,
+  onToggleSubagentFocus,
 }: {
   events: TraceEvent[];
   platformId: string;
@@ -3061,6 +3121,9 @@ const AtomicLog = memo(function AtomicLog({
   onLocateSelectedAtom: () => void;
   canLocateSelectedAtom: boolean;
   live: boolean;
+  subagentFocus: "main" | "subagent";
+  subagentRunCount: number;
+  onToggleSubagentFocus: () => void;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const locateRequestRef = useRef(locateRequest);
@@ -3346,6 +3409,31 @@ const AtomicLog = memo(function AtomicLog({
             <Search aria-hidden="true" />
           </InputGroupAddon>
         </InputGroup>
+        {/* One persistent-width control switches the message list between the
+            main Agent and its newest child run. Disabled rather than unmounted
+            when the main session has no child runs, so the header never shifts. */}
+        <button
+          type="button"
+          className="atomic-log__agent-toggle"
+          data-focus={subagentFocus}
+          aria-pressed={subagentFocus === "subagent"}
+          aria-label={
+            subagentFocus === "main"
+              ? "切换到子 Agent 消息"
+              : "切回主 Agent 消息"
+          }
+          title={
+            subagentRunCount
+              ? subagentFocus === "main"
+                ? `切换到子 Agent 消息（${subagentRunCount}）`
+                : "切回主 Agent 消息"
+              : "当前会话没有子 Agent 运行"
+          }
+          disabled={subagentRunCount === 0}
+          onClick={onToggleSubagentFocus}
+        >
+          {subagentFocus === "main" ? "MAIN" : "SUB AGENT"}
+        </button>
         {/* Scroll controls live in the header, not floating over the list: an
             overlay chevron sat on top of the first visible atom, so the row a
             reader had just scrolled to was half hidden behind a button. In the
@@ -5237,6 +5325,16 @@ export default function App() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedAtomId, setSelectedAtomId] =
     useState<AtomSelection>(undefined);
+  /**
+   * The message list's agent focus: one field, one write per switch. Only the
+   * *preference* (`ASTROX_SUBAGENT_VIEW`) is persisted; focus itself resets
+   * when the session changes. No second selection state or second view.
+   */
+  const [messageAgentFocus, setMessageAgentFocus] =
+    useState<MessageAgentFocus>({ kind: "main" });
+  const [subagentView, setSubagentView] = useState(() =>
+    resolveSubagentViewPreference(window.localStorage),
+  );
   // AGENT RECORD's Agent / Preview / Code reading. A browser preference:
   // it persists across reloads so the payload view reopens the way it was left,
   // and an invalid stored value falls back to the default without a legacy key
@@ -6390,6 +6488,14 @@ export default function App() {
       ),
     [sessions],
   );
+  // One child-session index for every presentation surface (RUN HISTORY
+  // marker + parent jump, main/sub focus, topology, Agent view). Derivation
+  // reads only `getSubagentAttribution` and is memoized on `sessions`, so a
+  // per-second `now` tick never rebuilds it.
+  const subagentRunIndex = useMemo(
+    () => buildSubagentRunIndex(sessions, promptRunsBySession),
+    [promptRunsBySession, sessions],
+  );
   // Terminal-transition bookkeeping for the optional completion chime. Kept in
   // refs, not state: a streamed event batch must not re-render the studio just
   // to record that a run finished. The set is seeded once from the first real
@@ -6684,7 +6790,16 @@ export default function App() {
         return;
       }
     }
-    const promptRuns = promptRunsBySession.get(nextSession.key) ?? [];
+    // A stored `subagent` preference opens a main session on its newest child
+    // run; explicit deep links and session switches otherwise reset to main.
+    const preferredChild =
+      !currentSession && !deepLinkedSession && subagentView === "subagent"
+        ? subagentRunIndex.byParent.get(nextSession.key)?.[0]
+        : undefined;
+    const openedSession = preferredChild
+      ? sessionsByKey.get(preferredChild.sessionKey) ?? nextSession
+      : nextSession;
+    const promptRuns = promptRunsBySession.get(openedSession.key) ?? [];
     const linkedPromptRun = requested?.eventId
       ? promptRuns.find((run) =>
           run.events.some((event) => event.id === requested.eventId),
@@ -6696,9 +6811,10 @@ export default function App() {
     const nextPromptRun =
       linkedPromptRun || currentPromptRun || promptRuns.at(-1);
 
-    if (nextSession.key !== activeSessionKey) {
-      setActiveSessionKey(nextSession.key);
+    if (openedSession.key !== activeSessionKey) {
+      setActiveSessionKey(openedSession.key);
     }
+    setMessageAgentFocus(focusForSession(openedSession.key, subagentRunIndex));
     if ((nextPromptRun?.key || "") !== activePromptRunKey) {
       setActivePromptRunKey(nextPromptRun?.key || "");
     }
@@ -6725,6 +6841,9 @@ export default function App() {
     promptRunsBySession,
     runHistoryHours,
     sessions,
+    sessionsByKey,
+    subagentRunIndex,
+    subagentView,
   ]);
 
   // The open run resolves inside the agent's scope: arriving without a
@@ -6735,6 +6854,16 @@ export default function App() {
   const activeSession =
     sessions.find((session) => session.key === activeSessionKey) ||
     filteredSessions[0];
+  // The main session behind the current focus, and its child runs. Both the
+  // message-list toggle and the Agent view / topology read this one index.
+  const focusedParentKey = activeSession
+    ? getSubagentSessionParent(activeSession, subagentRunIndex) ??
+      activeSession.key
+    : "";
+  const activeSubagentRuns = getSubagentRunsForParent(
+    focusedParentKey,
+    subagentRunIndex,
+  );
   const activePromptRuns =
     promptRunsBySession.get(activeSession?.key || "") ?? [];
   const activePromptRun =
@@ -7492,12 +7621,59 @@ export default function App() {
       if (status !== "active" && atomSelection !== null) {
         setLocateRequest((current) => current + 1);
       }
+      // Focus is one field derived from the selected session: selecting a
+      // child session shows its messages; any main session resets to main.
+      setMessageAgentFocus(focusForSession(key, subagentRunIndex));
       setConsoleOpen(true);
       setLogQueryResetToken((current) => current + 1);
       setReplayMode(false);
       setPlaying(false);
     },
-    [promptRunsBySession, sessionsByKey],
+    [promptRunsBySession, sessionsByKey, subagentRunIndex],
+  );
+
+  /** One write switches the message list between main and its newest child. */
+  const toggleMessageAgentFocus = useCallback(() => {
+    const next = nextMessageAgentFocus(
+      messageAgentFocus,
+      focusedParentKey,
+      subagentRunIndex,
+    );
+    if (next) {
+      selectSession(next.sessionKey);
+    }
+  }, [
+    focusedParentKey,
+    messageAgentFocus,
+    selectSession,
+    subagentRunIndex,
+  ]);
+
+  /** Persisted default for the message list's main / subagent focus. */
+  const changeSubagentView = useCallback(
+    (view: "main" | "subagent") => {
+      setSubagentView(view);
+      writeStorageValue(window.localStorage, storageKeys.subagentView, view);
+      if (
+        view === "subagent" &&
+        messageAgentFocus.kind === "main" &&
+        activeSubagentRuns[0]
+      ) {
+        selectSession(activeSubagentRuns[0].sessionKey);
+      } else if (
+        view === "main" &&
+        messageAgentFocus.kind === "subagent" &&
+        focusedParentKey
+      ) {
+        selectSession(focusedParentKey);
+      }
+    },
+    [
+      activeSubagentRuns,
+      focusedParentKey,
+      messageAgentFocus.kind,
+      selectSession,
+    ],
   );
 
   /**
@@ -8555,6 +8731,7 @@ export default function App() {
               perfHud={perfHud}
               questionPanelMode={questionPanelMode}
               retention={retention}
+              subagentView={subagentView}
               taskCompletionChime={taskCompletionChime}
               theme={theme}
               onActiveViewChange={(view) => {
@@ -8574,6 +8751,7 @@ export default function App() {
               onRetentionChange={setRetention}
               onRetentionPreview={handleRetentionPreview}
               onRetentionPrune={handleRetentionPrune}
+              onSubagentViewChange={changeSubagentView}
               onTaskCompletionChimeChange={setTaskCompletionChime}
               onChimeStyleChange={setChimeStyle}
               onThemeChange={setTheme}
@@ -8658,6 +8836,7 @@ export default function App() {
                 rangeLabel={historyRangeLabel}
                 reloading={reloadingEvents}
                 onSelect={selectSession}
+                subagentRunIndex={subagentRunIndex}
               />
             </div>
           ) : (
@@ -8690,6 +8869,16 @@ export default function App() {
                   : !eventsLoaded && !isDemo
                     ? "正在载入捕获事件…"
                     : "No captured events"}
+                {activeSession && focusedParentKey !== activeSession.key ? (
+                  <button
+                    type="button"
+                    className="canvas-toolbar__parent-link"
+                    title="跳回主 Agent 会话"
+                    onClick={() => selectSession(focusedParentKey)}
+                  >
+                    SUB AGENT · 主 Agent
+                  </button>
+                ) : null}
               </span>
             </div>
             {/* The producing agent and the Agent / Preview / Code reading live
@@ -8936,6 +9125,9 @@ export default function App() {
                 onLocatePartner={handleLocatePairPartner}
                 canLocateSelectedAtom={Boolean(currentAtomId)}
                 onLocateSelectedAtom={handleLogLocateAtom}
+                subagentFocus={messageAgentFocus.kind}
+                subagentRunCount={activeSubagentRuns.length}
+                onToggleSubagentFocus={toggleMessageAgentFocus}
               />
               <TraceInspector
                 activeTab={inspectorTab}

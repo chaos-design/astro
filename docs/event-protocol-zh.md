@@ -262,6 +262,42 @@ source::sessionId
 
 `parentId`、`payload.agent_id`、`payload.subagent_id` 等来源字段用于识别委派关系。ASTRO 会为观测到的子智能体动态建立执行域；没有直接事件证据的中间原子会明确标记为 `INFERRED`。
 
+#### 6.3.1 子会话捕获契约（issue #42）
+
+主 Agent 派生的子 Agent 若拥有独立会话，子会话按既有「每会话一个目录」的 JSONL 布局写入，并由子会话首条事件（或每条事件）的 payload 携带 #36 canonical 归因键：
+
+```json
+{
+  "parentSessionId": "<主会话 id>",
+  "subagentAgent": "<宿主名>",
+  "subagentHandle": "<spawn 句柄>",
+  "subagentSessionId": "<自身真实会话 id>"
+}
+```
+
+主会话的 `SubagentStart` payload 同带这些键；两条链在 `parentSessionId` + `subagentSessionId` 上互为镜像，配对即 `Set` 等值判断，**不发明新键**。缺失的字段整项缺省，不写空值占位。前端唯一读取器是 `src/lib/trace-model.ts` 的 `getSubagentAttribution`（按事件 WeakMap 缓存）；`messageSubagent` 标记、RUN HISTORY / LOG 行、Agent 视图徽标与拓扑子域全部经它派生，绝不由事件名猜测。
+
+#### 6.3.2 逐宿主 spawn 证据表
+
+| host | mode | spawnEvidence | coverage |
+| --- | --- | --- | --- |
+| `pi` | `write-parent` | `SubagentStart`；env `PI_SUBAGENT_DEPTH` / `PI_SUBAGENT_STACK` / `PI_SUBAGENT_DELEGATION` 与会话 JSONL `pi-subagent:delegation`；handleFields `parentSessionId` / `childSessionId` / `agent` / `handle` | `full` |
+| `deepseek` | `independent` | `session/created`、`session/event`、`session/disposed` 的 `session.header.parentSession` → `parentId`，`subagentSessionId = session.id`，`subagentAgent = "deepseek"` | `partial` |
+| `claude` | `none` | `SubagentStart` / `SubagentStop` hook 无子会话 id | `none` |
+| `workbuddy` | `none` | `SubagentStart` / `SubagentStop` / `TeammateIdle` hook 仅带 `--event=`，无 stdin payload | `none` |
+| `chatgpt` | `none` | `SubagentStart` / `SubagentStop` hook 无子会话 id | `none` |
+| `opencode` | `none` | 当前全局事件订阅无 parent 字段证据 | `none` |
+| `zcode` | `none` | adapter 白名单 7 个事件，无子智能体 hook | `none` |
+
+未列入 `full` / `partial` 的宿主维持现状，零回归；证据表随宿主能力更新，不预先声明覆盖。
+
+#### 6.3.3 呈现决策（Q1–Q4）
+
+- **Q1 子会话模式**：允许共存。Pi = `write-parent`（维持现状）；DeepSeek = `independent` + canonical 归因关联。
+- **Q2 呈现形态**：子会话作为 RUN HISTORY 独立行（主会话 Prompt 线程之外），带 `SUB AGENT` 消息类型标记与父会话跳转；无归因的孤儿行退化为普通行，不猜归属。
+- **Q3 live 语义**：子运行计入 `N LIVE`，完全复用 `isLiveRunStatus` / `isFreshLiveRun` / `collectLiveRunKeys` / `scopeLiveRunIndex` / `pinLiveRunHistory`，不生长第二套判定。
+- **Q4 主子切换**：消息列表头恒挂载 `MAIN / SUB AGENT` 切换控件（无子运行 `disabled` 不 unmount）；切换只写根状态 `messageAgentFocus` 并重投影既有选择，不新增视图面；偏好 `ASTROX_SUBAGENT_VIEW` 默认 `main`、按会话重置。
+
 ### 6.4 轮次关系
 
 优先使用显式 `turnId`。来源没有轮次 ID 时，轨迹模型会依据提示词、停止和事件顺序推断轮次边界。推断结果只用于展示，不会回写原始事件。

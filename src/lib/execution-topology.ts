@@ -10,6 +10,7 @@ import {
   questionCandidateEventNames,
 } from "./trace-event-kind.ts";
 import { isWaitingTraceEvent } from "./trace-status.ts";
+import { getSubagentAttribution } from "./trace-model.ts";
 import {
   hashEventPrefixKey,
   matchesEventPrefix,
@@ -87,12 +88,17 @@ function eventTime(event?: TraceEvent | null) {
 }
 
 function getSubagentId(event: TraceEvent | undefined, index: number) {
-  return String(
-    event?.payload?.agent_id ||
-      event?.payload?.subagent_id ||
-      event?.payload?.task_id ||
-      event?.parentId ||
-      `subagent-${index + 1}`,
+  // Canonical attribution is the single source for subagent identity; legacy
+  // hosts that only publish agent_id / subagent_id / parentId keep working.
+  return (
+    (event ? getSubagentAttribution(event)?.origin : undefined) ||
+    String(
+      event?.payload?.agent_id ||
+        event?.payload?.subagent_id ||
+        event?.payload?.task_id ||
+        event?.parentId ||
+        `subagent-${index + 1}`,
+    )
   );
 }
 
@@ -572,7 +578,8 @@ function foldTopologyRange(
         if (
           candidate.parentId === id ||
           candidate.payload?.agent_id === id ||
-          candidate.payload?.subagent_id === id
+          candidate.payload?.subagent_id === id ||
+          getSubagentAttribution(candidate)?.origin === id
         ) {
           run.events.push(candidate);
         }
@@ -603,7 +610,9 @@ function foldTopologyRange(
       const belongs =
         event.parentId === run.id ||
         event.payload?.agent_id === run.id ||
-        event.payload?.subagent_id === run.id;
+        event.payload?.subagent_id === run.id ||
+        (!["SubagentStart", "SubagentStop"].includes(event.eventName) &&
+          getSubagentAttribution(event)?.origin === run.id);
       if (!belongs) {
         continue;
       }

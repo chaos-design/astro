@@ -335,6 +335,14 @@
     `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
     reuses it for reply grouping, so envelope-written test fixtures and
     payload-written real captures cannot drift. A main-Agent step stays unmarked.
+    Issue #42 extends the same reader with canonical `parentSessionId` /
+    `subagentSessionId` / `handle`; `src/lib/subagent-runs.ts` derives
+    `messageSubagent`, the child-run index and `messageAgentFocus` from it only.
+    RUN HISTORY / LOG `SUB AGENT` markers, parent jumps, topology subdomains
+    and Agent view badges share that one source. Child runs reuse
+    `collectLiveRunKeys` / `scopeLiveRunIndex` / `pinLiveRunHistory` with no
+    second liveness rule; switching writes only `messageAgentFocus`, and only
+    `ASTROX_SUBAGENT_VIEW` (default `main`) is persisted.
     The displayed message's execution
     time sits in the Agent transcript header: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,

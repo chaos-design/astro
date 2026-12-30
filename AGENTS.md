@@ -1292,7 +1292,17 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
   reuses that same helper for reply grouping, so tests that put the fields on
   the envelope and real captures that write them into the payload cannot drift.
-  A main-Agent step stays unmarked. Once armed, a live run's pill carries the pending-step
+  A main-Agent step stays unmarked. Issue #42 extends the same single reader with
+  canonical `parentSessionId` / `subagentSessionId` / `handle` fields;
+  `src/lib/subagent-runs.ts` derives `messageSubagent`, `buildSubagentRunIndex`
+  and `messageAgentFocus` from it only (WeakMap-cached, no second attribution
+  table). Independent child sessions (DeepSeek `session.header.parentSession`)
+  are ordinary RUN HISTORY rows with a `SUB AGENT` message-type marker, a
+  `PARENT` jump and live semantics reused from `collectLiveRunKeys` /
+  `scopeLiveRunIndex` / `pinLiveRunHistory`; Pi's `write-parent` mode stays
+  unchanged. The message list's `MAIN / SUB AGENT` toggle writes one focus
+  field and re-projects existing selection; only `ASTROX_SUBAGENT_VIEW`
+  (default `main`) is persisted. Once armed, a live run's pill carries the pending-step
   count and an ended run's becomes a plain scroll-to-bottom control. Locating
   the *newest* step — a live follow, a
   jump, or an explicit pick of the last step alike — pins the container to the

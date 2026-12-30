@@ -235,7 +235,7 @@
     `SUB AGENT` 徽标（步骤的 `subagent` 字段），身份只由 `getSubagentAttribution`
     读取——Pi 写在 payload 的 `subagentSessionId` / `subagentHandle` /
     `subagentAgent`、信封上的同名拼写与 `parentId` 共用一处判定，
-    `buildAgentView` 的回复分组也复用它，主 Agent 步骤不带标记；
+    `buildAgentView` 的回复分组也复用它，主 Agent 步骤不带标记；issue #42 后同一读取器还暴露 canonical 的 `parentSessionId` / `subagentSessionId` / `handle`，`src/lib/subagent-runs.ts` 仅由它派生 `messageSubagent`、子运行索引与 `messageAgentFocus`，RUN HISTORY / LOG 的 `SUB AGENT` 消息类型标记、父会话跳转、拓扑子域与 Agent 视图徽标同源，子运行 live / `N LIVE` 完全复用 `collectLiveRunKeys` / `scopeLiveRunIndex` / `pinLiveRunHistory`，不生长第二套判定，切换只写 `messageAgentFocus` 一项、持久化仅 `ASTROX_SUBAGENT_VIEW`（默认 `main`）；
     当前消息的执行时间显示在 Agent 转录头部：
     读根级 display state（与 RUN HISTORY 行同源，Prompt 起算、
     超时封顶），消息执行中由根级 1s `now` tick 推进、结束停在记录的

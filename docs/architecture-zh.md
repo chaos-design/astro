@@ -523,6 +523,8 @@ Prompt 运行；RUN HISTORY 在行上渲染 `RESUMED` 徽标、并在悬浮卡�
 
 动态子智能体节点中没有直接事件证据的步骤会标记为 `INFERRED`，用于明确区分事实和结构化推断。
 
+子会话捕获有两种模式（issue #42）：Pi 采用 `write-parent`，子 Agent 事件写入父会话目录并携带 canonical 归因键；DeepSeek 采用 `independent`，子会话作为普通 session 目录写入并由 `session.header.parentSession` 派生 `parentSessionId` / `subagentSessionId` / `subagentAgent`，同时在父会话镜像 `SubagentStart` / `SubagentStop`。服务侧零新路由：子会话直接走既有 liveness / window / live-index 管线，前端经 `getSubagentAttribution` 单一读取器派生子运行索引、消息类型标记、父跳转与主子切换。逐宿主 spawn 证据表见 `docs/event-protocol-zh.md` §6.3.2。
+
 ## 10. 正交路由
 
 拓扑路由在 Web Worker 中执行，主线程只负责状态和渲染。路由器的当前关键参数包括：

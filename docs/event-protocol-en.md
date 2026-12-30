@@ -284,6 +284,42 @@ A `PreToolUse` event pairs with `PostToolUse` or `PostToolUseFailure` through `t
 
 `parentId` and source fields such as `agent_id` or `subagent_id` identify delegated work. ASTRO creates a dynamic execution domain for observed subagents. Structural steps without direct evidence are marked `INFERRED`.
 
+#### 6.3.1 Subagent session capture contract (issue #42)
+
+A child Agent with its own session is written into the existing "one directory per session" JSONL layout. Its first (or every) event payload carries the #36 canonical attribution keys:
+
+```json
+{
+  "parentSessionId": "<parent session id>",
+  "subagentAgent": "<host name>",
+  "subagentHandle": "<spawn handle>",
+  "subagentSessionId": "<this child's real session id>"
+}
+```
+
+The parent session's `SubagentStart` payload carries the same keys; the two chains mirror each other on `parentSessionId` + `subagentSessionId`, paired by `Set` equality with **no new keys**. Omitted fields are absent, never empty placeholders. The single frontend reader is `getSubagentAttribution` in `src/lib/trace-model.ts` (WeakMap-cached per event); `messageSubagent`, RUN HISTORY / LOG rows, Agent view badges and topology subdomains all derive from it, never from event names.
+
+#### 6.3.2 Per-host spawn evidence table
+
+| host | mode | spawnEvidence | coverage |
+| --- | --- | --- | --- |
+| `pi` | `write-parent` | `SubagentStart`; env `PI_SUBAGENT_DEPTH` / `PI_SUBAGENT_STACK` / `PI_SUBAGENT_DELEGATION` and session JSONL `pi-subagent:delegation`; handleFields `parentSessionId` / `childSessionId` / `agent` / `handle` | `full` |
+| `deepseek` | `independent` | `session.header.parentSession` on `session/created`, `session/event`, `session/disposed` → `parentId`, `subagentSessionId = session.id`, `subagentAgent = "deepseek"` | `partial` |
+| `claude` | `none` | `SubagentStart` / `SubagentStop` hooks carry no child session id | `none` |
+| `workbuddy` | `none` | `SubagentStart` / `SubagentStop` / `TeammateIdle` hooks pass `--event=` with no stdin payload | `none` |
+| `chatgpt` | `none` | `SubagentStart` / `SubagentStop` hooks carry no child session id | `none` |
+| `opencode` | `none` | current global event subscription exposes no parent field | `none` |
+| `zcode` | `none` | adapter whitelists 7 events; no subagent hook | `none` |
+
+Hosts not marked `full` / `partial` keep today's behaviour with zero regression. The table tracks observed host capability; it does not pre-declare coverage.
+
+#### 6.3.3 Presentation decisions (Q1–Q4)
+
+- **Q1 session mode**: both modes coexist. Pi = `write-parent` (unchanged); DeepSeek = `independent` + canonical attribution.
+- **Q2 presentation**: child sessions are independent RUN HISTORY rows outside the parent's Prompt thread, carrying a `SUB AGENT` message-type marker and a parent-session jump. Orphan rows without attribution degrade to ordinary rows; ownership is never guessed.
+- **Q3 live semantics**: child runs count in `N LIVE` and reuse `isLiveRunStatus`, `isFreshLiveRun`, `collectLiveRunKeys`, `scopeLiveRunIndex` and `pinLiveRunHistory` with no second liveness rule.
+- **Q4 main/sub switching**: a persistent-width `MAIN / SUB AGENT` toggle in the message list header (`disabled`, never unmounted, when no child runs exist). Switching writes only root state `messageAgentFocus` and re-projects existing selection; no new view surface. Preference `ASTROX_SUBAGENT_VIEW` defaults to `main` and resets per session.
+
 ### 6.4 Turns
 
 An explicit `turnId` takes precedence. When a producer has no turn ID, the trajectory model infers boundaries from prompts, stop events, and ordering. Inference affects presentation only and never rewrites raw events.

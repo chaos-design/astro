@@ -4332,6 +4332,28 @@ pre,
   white-space: nowrap;
 }
 
+/* Child sessions carry the same SUB AGENT message-type marker as the Agent
+   view step badge, plus a direct jump back to the parent session. */
+.run-history__tags .run-history__subagent-tag,
+.run-history__tags .run-history__parent-link {
+  border-color: color-mix(in srgb, var(--violet) 48%, var(--line));
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+}
+
+.run-history__tags .run-history__parent-link {
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+
+.run-history__tags .run-history__parent-link:hover {
+  border-color: var(--violet);
+  color: var(--violet);
+}
+
 .run-history__row.is-selected small,
 .run-history__row.is-selected code {
   color: var(--selection-muted);
@@ -4676,6 +4698,21 @@ pre,
   width: 10px;
   height: 10px;
   flex: none;
+}
+
+/* Parent jump on the Agent view / topology canvas when a child session is
+   open; reads the same canonical attribution as the RUN HISTORY tag. */
+.canvas-toolbar__parent-link {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .toolbar-actions [data-variant="console"],
@@ -9095,6 +9132,20 @@ pre,
   line-height: 1.5;
 }
 
+/* Same canonical attribution as the Agent view badge and RUN HISTORY tag. */
+.atomic-log__row .atomic-log__subagent-tag {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
 .atomic-log__row time {
   display: flex;
   flex-direction: column;
@@ -9840,6 +9891,38 @@ pre,
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
+}
+
+/* Main / subagent focus toggle: fixed width, always mounted. Disabled uses
+   the default arrow and muted border rather than unmounting, so the header
+   never shifts when a main session has no child runs. */
+.atomic-log__agent-toggle {
+  display: inline-flex;
+  width: 74px;
+  height: 22px;
+  flex: 0 0 74px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: 1px solid var(--line-bright);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel-raised) 78%, transparent);
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-overline);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.atomic-log__agent-toggle[data-focus="subagent"] {
+  border-color: color-mix(in srgb, var(--violet) 48%, var(--line));
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  color: var(--text-strong);
+}
+
+.atomic-log__agent-toggle:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .atomic-log__scroll-button {

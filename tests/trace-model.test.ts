@@ -44,12 +44,18 @@ test("resolves subagent attribution from payload or envelope spellings", () => {
   assert.deepEqual(getSubagentAttribution(inPayload), {
     origin: "child-1",
     name: "general-purpose",
+    parentSessionId: "main",
+    subagentSessionId: "child-1",
+    handle: null,
   });
 
   const inEnvelope = Object.assign({}, event, { subagentHandle: "fork-2" });
   assert.deepEqual(getSubagentAttribution(inEnvelope), {
     origin: "fork-2",
     name: "fork-2",
+    parentSessionId: null,
+    subagentSessionId: null,
+    handle: "fork-2",
   });
 
   const byParent = {
@@ -60,6 +66,9 @@ test("resolves subagent attribution from payload or envelope spellings", () => {
   assert.deepEqual(getSubagentAttribution(byParent), {
     origin: "main",
     name: null,
+    parentSessionId: null,
+    subagentSessionId: null,
+    handle: null,
   });
 });
 

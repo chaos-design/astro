@@ -100,6 +100,8 @@ type AppDefaults = {
   replayMode: boolean;
   replayPlaying: boolean;
   replaySpeed: number;
+  /** Which agent's messages the message list opens on by default. */
+  subagentView: "main" | "subagent";
   theme: Theme;
 };
 
@@ -179,6 +181,7 @@ export const appDefaults: AppDefaults = {
   replayMode: false,
   replayPlaying: false,
   replaySpeed: 1,
+  subagentView: "main",
   theme: "dark",
 };
 
@@ -384,7 +387,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.1.1-2026-12-30_16:31:24";
+export const appVersion = "0.1.1-2026-12-30_17:17:26";
 
 /**
  * Timing values shared by live UI effects.
@@ -464,8 +467,21 @@ export const storageKeys = {
   /** Chime timbre (Settings → 通知); ids are the chime style table's keys. */
   chimeStyle: "ASTROX_CHIME_STYLE",
   runHistoryLiveView: "ASTROX_RUN_HISTORY_LIVE_VIEW",
+  /** Message-list main / subagent default preference (issue #42). */
+  subagentView: "ASTROX_SUBAGENT_VIEW",
   theme: "ASTROX_THEME",
 } as const;
+
+export type SubagentViewPreference = "main" | "subagent";
+
+/** Stored preference for the message list's initial main / subagent focus. */
+export function resolveSubagentViewPreference(
+  storage: Pick<Storage, "getItem">,
+): SubagentViewPreference {
+  return storage.getItem(storageKeys.subagentView) === "subagent"
+    ? "subagent"
+    : "main";
+}
 
 /**
  * Keys from earlier releases that are deliberately not read any more.

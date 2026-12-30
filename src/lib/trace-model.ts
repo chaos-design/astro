@@ -253,6 +253,12 @@ export type SubagentAttribution = {
   readonly origin: string;
   /** Host's own name / handle when it published one, for the badge. */
   readonly name: string | null;
+  /** Canonical parent session id from #36, when the host published one. */
+  readonly parentSessionId: string | null;
+  /** Canonical child session id from #36, when the host published one. */
+  readonly subagentSessionId: string | null;
+  /** Canonical spawn handle from #36, when the host published one. */
+  readonly handle: string | null;
 };
 
 /** TraceEvents are immutable, so an event's attribution can be derived once
@@ -285,7 +291,13 @@ export function getSubagentAttribution(
   const origin =
     sessionId ?? handle ?? agent ?? parent ?? event.parentId ?? "";
   const attribution = origin
-    ? { origin, name: agent ?? handle ?? sessionId ?? null }
+    ? {
+        origin,
+        name: agent ?? handle ?? sessionId ?? null,
+        parentSessionId: parent,
+        subagentSessionId: sessionId,
+        handle,
+      }
     : null;
   subagentAttributions.set(event, attribution);
   return attribution;

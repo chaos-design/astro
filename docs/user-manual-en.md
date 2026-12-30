@@ -824,7 +824,15 @@ The inspector provides:
   window you last chose. A two-layer shadow under the strip lifts it off the
   message list below. Steps produced by a delegated subagent carry a
   `SUB AGENT` badge (with the child's name when captured) in the card header;
-  main-Agent steps stay unmarked, so delegated content is easy to spot. The
+  main-Agent steps stay unmarked, so delegated content is easy to spot.
+  Independent child sessions also appear as first-class RUN HISTORY rows with
+  the same `SUB AGENT` message-type marker and a `PARENT` jump; LOG rows and
+  Agent view badges share that marker, and child runs use the same live and
+  `N LIVE` judgement as main runs. The message-list header's `MAIN / SUB AGENT`
+  toggle switches between main and child messages in one click (disabled but
+  width-preserving when there are no child runs); Settings → "Message list
+  default view" persists `ASTROX_SUBAGENT_VIEW` (default `main`, reset per
+  session). The
   scroll test is throttled to one layout read per frame, so the console's
   once-a-second refresh never re-lays out the transcript. `Preview` and `Code`
   remain one click away.

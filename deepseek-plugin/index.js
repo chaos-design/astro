@@ -86,7 +86,62 @@ function turnIdFrom(event) {
  * `turnId: "6"` and `turnId: null`, and every consumer had to guess which turn
  * the null events belonged to.
  */
+/**
+ * #36 canonical attribution for an independent child session. DeepSeek already
+ * publishes `session.header.parentSession`; copying it to the canonical keys
+ * lets the single frontend reader associate the child with its parent without
+ * a second spelling or a new event format. Absent on main sessions.
+ */
+function subagentAttribution(session) {
+  const parent = session?.header?.parentSession;
+  if (!parent) {
+    return null;
+  }
+  return {
+    parentSessionId: String(parent),
+    subagentAgent: "deepseek",
+    subagentSessionId: String(session.id),
+  };
+}
+
+/** Mirror spawn/end signals onto the parent session's own timeline. */
+function parentLifecycleEvent(session, eventName) {
+  const attribution = subagentAttribution(session);
+  if (!attribution) {
+    return null;
+  }
+  const suffix =
+    eventName === "SubagentStart"
+      ? `subagent-start:${attribution.subagentSessionId}`
+      : `subagent-end:${attribution.subagentSessionId}:${Date.now()}`;
+  return {
+    id: `deepseek:${attribution.parentSessionId}:${suffix}`,
+    capturedAt:
+      eventName === "SubagentStart" && session.header?.createdAt
+        ? new Date(session.header.createdAt).toISOString()
+        : new Date().toISOString(),
+    source: "deepseek",
+    sessionId: attribution.parentSessionId,
+    parentId: null,
+    eventName,
+    nativeEventName: eventName,
+    cwd: session.header?.cwd || null,
+    payload: {
+      runtime: "DeepSeek Harness",
+      ...attribution,
+    },
+  };
+}
+
 export function adaptDeepseekEvent(session, event, carriedTurnId = null) {
+  const adapted = adaptDeepseekEventBase(session, event, carriedTurnId);
+  const attribution = subagentAttribution(session);
+  return attribution
+    ? { ...adapted, payload: { ...attribution, ...adapted.payload } }
+    : adapted;
+}
+
+function adaptDeepseekEventBase(session, event, carriedTurnId = null) {
   const base = {
     id: `deepseek:${session.id}:${event.seq}`,
     capturedAt: new Date(event.time).toISOString(),
@@ -216,6 +271,7 @@ function lifecycleEvent(session, eventName) {
     payload: {
       runtime: "DeepSeek Harness",
       ...(session.header || {}),
+      ...(subagentAttribution(session) || {}),
     },
   };
 }
@@ -270,6 +326,10 @@ export function apply(ctx, config = {}) {
 
   ctx.on("session/created", (session) => {
     record(lifecycleEvent(session, "SessionStart"));
+    const spawn = parentLifecycleEvent(session, "SubagentStart");
+    if (spawn) {
+      record(spawn);
+    }
   });
   // One turn identity per session, carried from `turn/start` through the last
   // event before `turn/end`: every event inside a turn then records the same
@@ -291,5 +351,9 @@ export function apply(ctx, config = {}) {
   ctx.on("session/disposed", (session) => {
     turnBySession.delete(String(session.id));
     record(lifecycleEvent(session, "SessionEnd"));
+    const stop = parentLifecycleEvent(session, "SubagentStop");
+    if (stop) {
+      record(stop);
+    }
   });
 }
