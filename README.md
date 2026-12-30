@@ -275,7 +275,7 @@ The repository includes three self-contained native plugin packages:
 
 | Package | Manifest | Hook configuration |
 | --- | --- | --- |
-| `chatgpt-plugin/` | `.chatgpt-plugin/plugin.json` | `hooks/hooks.json` |
+| `chatgpt-plugin/` | `.codex-plugin/plugin.json` | `hooks/hooks.json` |
 | `claude-plugin/` | `.claude-plugin/plugin.json` | `hooks/hooks.json` |
 | `workbuddy-plugin/` | `.codebuddy-plugin/plugin.json` | `hooks/hooks.json` |
 
@@ -289,8 +289,8 @@ pnpm build:native-plugins
 Install the ChatGPT plugin from the repository marketplace:
 
 ```bash
-chatgpt plugin marketplace add /absolute/path/to/astro
-chatgpt plugin add astro@astro-local
+codex plugin marketplace add /absolute/path/to/astro
+codex plugin add astro@astro-local
 ```
 
 Start a new ChatGPT session, open `/hooks`, and trust the ASTRO
@@ -432,11 +432,11 @@ Install the ChatGPT hooks for the current user:
 pnpm install-plugins -- --clients=chatgpt
 ```
 
-This updates `$CHATGPT_HOME/hooks.json`, normally `~/.chatgpt/hooks.json`. For a
+This updates `$CODEX_HOME/hooks.json`, normally `~/.codex/hooks.json`. For a
 custom ChatGPT home:
 
 ```bash
-pnpm install-plugins -- --clients=chatgpt --chatgpt-home=/path/to/.chatgpt
+pnpm install-plugins -- --clients=chatgpt --codex-home=/path/to/.codex
 ```
 
 Restart ChatGPT after installation, enter the project to observe, and begin a
@@ -545,7 +545,7 @@ Only the file for a client that has emitted an event is expected to exist.
 | --- | --- | --- |
 | Trae | `<workspace>/.trae/hooks.json` | Session start, prompt, tool start/result, stop, notification |
 | Claude Code | `~/.claude/settings.json` or `<workspace>/.claude/settings.local.json` | Session, prompt, tool, failure, permission, notification, subagent, compact, stop |
-| ChatGPT | `$CHATGPT_HOME/hooks.json` | Session, prompt, tool, permission, compaction, subagent, interrupt, stop |
+| ChatGPT | `$CODEX_HOME/hooks.json` | Session, prompt, tool, permission, compaction, subagent, interrupt, stop |
 | DeepSeek Harness | `$DSH_HOME/profiles/<profile>/package.json` | Session, prompt, model response, tool, reasoning, completion, interrupt |
 | WorkBuddy | `$CODEBUDDY_HOME/settings.json` or `<workspace>/.codebuddy/settings.json` | Session, prompt, tool, permission, notification, task, elicitation, compaction, failure, stop |
 
@@ -992,7 +992,7 @@ node bin/astro.mjs serve
 node bin/astro.mjs install [--clients trae,claude,chatgpt,deepseek,workbuddy] [--scope user|project]
 node bin/astro.mjs doctor [--scope user|project] [--deepseek-profile web]
 node bin/astro.mjs migrate [FILE_OR_DIR]
-node bin/astro.mjs import-chatgpt [FILE ...] [--chatgpt-home DIR]
+node bin/astro.mjs import-chatgpt [FILE ...] [--codex-home DIR]
 node bin/astro.mjs ingest [FILE] [--source NAME]
 ```
 
@@ -1013,7 +1013,7 @@ printf '%s\n' \
 
 ### ChatGPT history
 
-Import all persisted active and archived sessions from `$CHATGPT_HOME`:
+Import all persisted active and archived sessions from `$CODEX_HOME`:
 
 ```bash
 pnpm import-chatgpt
@@ -1023,7 +1023,7 @@ Import selected rollout files or use a custom ChatGPT home:
 
 ```bash
 node bin/astro.mjs import-chatgpt /path/to/rollout.jsonl
-node bin/astro.mjs import-chatgpt --chatgpt-home=/path/to/.chatgpt
+node bin/astro.mjs import-chatgpt --codex-home=/path/to/.codex
 ```
 
 IDs are derived from file path, row index, timestamp, event type, and call ID.

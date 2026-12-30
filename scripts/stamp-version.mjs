@@ -5,7 +5,7 @@
  *
  * The format is `v0.x.y-<YYYY-MM-DD_HH:mm:ss>` (semver line: patch = fix,
  * minor = feature), written without the leading
- * `v` in manifests (the header adds it): `0.1.0-2026-12-21_21:53:49`. The
+ * `v` in manifests (the header adds it): `0.1.1-2026-12-21_21:53:49`. The
  * semver base stays readable — a bare timestamp loses the release line —
  * while the timestamp says exactly when the build was stamped. In a CI
  * deploy that is the deploy time: the page names when it was published,
@@ -13,7 +13,9 @@
  *
  * Suffix resolution order:
  *   ASTRO_VERSION (explicit override: full semver, timestamp or hash)
- *   build time    (UTC+8 wall clock, `YYYY-MM-DD_HH:mm:ss`)
+ *   a clean release in the root manifest (no dev suffix) — stable
+ *   dev/build (a timestamped dev value) re-stamped with the build time
+ *   (UTC+8 wall clock, `YYYY-MM-DD_HH:mm:ss`)
  *
  * A hash suffix is still accepted for an explicit `ASTRO_VERSION` override,
  * but the default is a build timestamp rather than a commit hash.
@@ -30,13 +32,13 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const packageDir = join(scriptDir, "..");
 
 /**
- * Development base of the current line (`v0.1.0`). Dev builds are
+ * Development base of the current line (`v0.1.1`). Dev builds are
  * timestamp-stamped against this base; an official cut writes the clean
  * semver and stays stable. Bump together with the release tag and the
  * version docs when the project cuts a new version (patch = fix line,
  * minor = feature line, per semver).
  */
-export const RELEASE_BASE = "0.1.0";
+export const RELEASE_BASE = "0.1.1";
 
 /** Fixed UTC+8 offset so CI (usually UTC) and local builds stamp the same clock. */
 const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -68,10 +70,29 @@ export function formatVersion(base, value) {
   return `${cleanBase}-${cleanValue.slice(0, 7) || "0000000"}`;
 }
 
+/**
+ * The root manifest is the state marker. A clean release number (no dev
+ * suffix) is the official release state and stays stable across
+ * pre-commit/prebuild re-stamps; only a dev build (a timestamp-suffixed
+ * value, or no version yet) re-stamps itself.
+ */
+function currentRootVersion() {
+  try {
+    const root = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+    return typeof root.version === "string" ? root.version : "";
+  } catch {
+    return "";
+  }
+}
+
 export function resolveVersion() {
   const explicit = process.env.ASTRO_VERSION;
   if (explicit) {
     return formatVersion(RELEASE_BASE, explicit);
+  }
+  const current = currentRootVersion();
+  if (/^\d+\.\d+\.\d+$/.test(current)) {
+    return current;
   }
   return formatVersion(RELEASE_BASE, buildTimestamp());
 }
@@ -84,7 +105,7 @@ const manifestPaths = [
   "opencode-plugin/package.json",
   "deepseek-plugin/package.json",
   "pi-plugin/package.json",
-  "chatgpt-plugin/.chatgpt-plugin/plugin.json",
+  "chatgpt-plugin/.codex-plugin/plugin.json",
   "claude-plugin/.claude-plugin/plugin.json",
   "workbuddy-plugin/.codebuddy-plugin/plugin.json",
   "zcode-plugin/.zcode-plugin/plugin.json",

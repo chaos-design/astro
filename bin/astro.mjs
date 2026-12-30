@@ -55,6 +55,7 @@ function getPositionalArguments() {
     "--source",
     "--target",
     "--clients",
+    "--codex-home",
     "--chatgpt-home",
     "--claude-home",
     "--workbuddy-home",
@@ -131,11 +132,15 @@ function readStdin() {
 
 async function importChatGPT() {
   const requestedFiles = getPositionalArguments().map((file) => resolve(expandHome(file)));
+  // The ChatGPT client is served by the Codex CLI kernel: its home is
+  // $CODEX_HOME (default ~/.codex), not a ChatGPT-specific directory.
   const chatgptHome = resolve(
     expandHome(
-      getOption("chatgpt-home") ||
+      getOption("codex-home") ||
+        getOption("chatgpt-home") ||
         getEnvironment().CHATGPT_HOME ||
-        join(homedir(), ".chatgpt"),
+        getEnvironment().CODEX_HOME ||
+        join(homedir(), ".codex"),
     ),
   );
   const files = requestedFiles.length
@@ -182,7 +187,8 @@ function install() {
   const installed = installClients({
     targetDir,
     clients,
-    chatgptHome: getOption("chatgpt-home") || undefined,
+    chatgptHome:
+      getOption("codex-home") || getOption("chatgpt-home") || undefined,
     claudeHome: getOption("claude-home") || undefined,
     workbuddyHome: getOption("workbuddy-home") || undefined,
     dshHome: getOption("dsh-home") || undefined,
@@ -330,9 +336,11 @@ function doctor() {
   const scope = getOption("scope") === "project" ? "project" : "user";
   const chatgptHome = resolve(
     expandHome(
+      getOption("codex-home") ||
       getOption("chatgpt-home") ||
       environment.CHATGPT_HOME ||
-      join(homedir(), ".chatgpt"),
+      environment.CODEX_HOME ||
+      join(homedir(), ".codex"),
     ),
   );
   const claudeHome = resolve(
@@ -362,7 +370,13 @@ function doctor() {
     environment.DSH_COMMAND ||
     "dsh";
   const runtime = getInstalledRuntimePaths(astroHome);
-  const chatgptCli = inspectExecutable("chatgpt");
+  // The ChatGPT client is served by the Codex CLI kernel: the executable
+  // ships as `codex` (app-embedded installs) or `chatgpt` (legacy CLI
+  // builds); use whichever answer is on PATH.
+  const chatgptCommand =
+    ["chatgpt", "codex"].find((name) => inspectExecutable(name).available) ||
+    "chatgpt";
+  const chatgptCli = inspectExecutable(chatgptCommand);
   const claudeCli = inspectExecutable("claude");
   const workbuddyCli = inspectExecutable(
     environment.CODEBUDDY_COMMAND || "codebuddy",
@@ -388,7 +402,7 @@ function doctor() {
   const traeConfig = join(targetDir, ".trae", "hooks.json");
   const traeDirect = hasInstalledHook(traeConfig, "trae");
   const chatgptNative = chatgptCli.available
-    ? inspectNativePlugin("chatgpt")
+    ? inspectNativePlugin(chatgptCommand)
     : { installed: false, detail: "" };
   const claudeNative = claudeCli.available
     ? inspectNativePlugin("claude")
@@ -521,7 +535,7 @@ Usage:
   astro-trace serve
   astro-trace doctor [--scope user|project] [--deepseek-profile web]
   astro-trace migrate [FILE_OR_DIR]
-  astro-trace import-chatgpt [FILE ...] [--chatgpt-home DIR]
+  astro-trace import-chatgpt [FILE ...] [--codex-home DIR]
   astro-trace ingest [FILE] [--source NAME]
 
 Configuration:

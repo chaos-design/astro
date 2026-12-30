@@ -479,11 +479,15 @@ const fields = [
     defaultValue: null,
     normalize: nullableStringValue,
   },
+  // The ChatGPT client is served by the Codex CLI kernel: it probes its
+  // home from $CODEX_HOME (default ~/.codex) and its plugin manifests from
+  // .codex-plugin/. The wire names therefore stay "codex"; CHATGPT_HOME is
+  // kept only as a legacy alias for pre-rename configurations.
   {
-    path: ["clients", "chatgpt", "home"],
-    environment: "CHATGPT_HOME",
-    legacy: [],
-    defaultValue: "~/.chatgpt",
+    path: ["clients", "codex", "home"],
+    environment: "CODEX_HOME",
+    legacy: ["CHATGPT_HOME"],
+    defaultValue: "~/.codex",
     normalize: stringValue,
   },
   {
@@ -529,8 +533,8 @@ const allowedKeys = new Map([
   ["mapping", new Set(["rulesFile", "applyOnCapture", "remote", "remoteOrigins"])],
   ["runtime", new Set(["autoOpen"])],
   ["storage", new Set(["traceDir", "projectDir"])],
-  ["clients", new Set(["chatgpt", "claude", "deepseek", "workbuddy"])],
-  ["clients.chatgpt", new Set(["home"])],
+  ["clients", new Set(["codex", "claude", "deepseek", "workbuddy"])],
+  ["clients.codex", new Set(["home"])],
   ["clients.claude", new Set(["home"])],
   ["clients.deepseek", new Set(["home", "command"])],
   ["clients.workbuddy", new Set(["home", "command"])],
@@ -714,6 +718,33 @@ function removeBootstrapEnvironment(fileEnvironment, paths, diagnostics) {
   }
 }
 
+/**
+ * Rename the pre-rename `clients.chatgpt` section to `clients.codex`.
+ *
+ * The ChatGPT client is served by the Codex kernel, which reads its home
+ * from $CODEX_HOME (default ~/.codex); the Nov 16 brand rename briefly
+ * shipped a `clients.chatgpt` config key that no client ever reads. Keep
+ * the value and move the key so an installed config keeps working after
+ * the upgrade; `clients.codex` wins when both spellings exist.
+ */
+function migrateLegacyClientKeys(rawConfig, diagnostics, file) {
+  const clients = isRecord(rawConfig?.clients) ? rawConfig.clients : null;
+  if (!clients || !Object.hasOwn(clients, "chatgpt")) {
+    return;
+  }
+  if (!Object.hasOwn(clients, "codex")) {
+    clients.codex = clients.chatgpt;
+  }
+  delete clients.chatgpt;
+  addDiagnostic(
+    diagnostics,
+    "CONFIG_KEY_LEGACY_MIGRATED",
+    file,
+    "clients.codex",
+    "The legacy clients.chatgpt section was renamed to clients.codex.",
+  );
+}
+
 function prepareRawConfig(
   paths,
   variables,
@@ -731,6 +762,7 @@ function prepareRawConfig(
   if (!isRecord(rawConfig)) {
     rawConfig = {};
   }
+  migrateLegacyClientKeys(rawConfig, diagnostics, paths.configFile);
   validateKnownKeys(rawConfig, diagnostics, paths.configFile);
   if (
     Object.hasOwn(rawConfig, "version") &&
@@ -779,7 +811,7 @@ function createResolvedConfig(rawConfig) {
     runtime: {},
     storage: {},
     clients: {
-      chatgpt: {},
+      codex: {},
       claude: {},
       deepseek: {},
       workbuddy: {},

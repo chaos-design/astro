@@ -8,7 +8,7 @@ patterns before persistence, and never sends trace data to a remote service.
 
 ## Requirements
 
-- ChatGPT CLI with `chatgpt plugin` support
+- ChatGPT CLI with `codex plugin` support
 - Node.js available as `node`
 - An ASTRO source checkout
 
@@ -20,8 +20,8 @@ From the repository root:
 pnpm install
 pnpm build
 pnpm build:native-plugins
-chatgpt plugin marketplace add /absolute/path/to/astro
-chatgpt plugin add astro@astro-local
+codex plugin marketplace add /absolute/path/to/astro
+codex plugin add astro@astro-local
 ```
 
 Start a new ChatGPT session and open `/hooks`. Review and trust the
@@ -30,8 +30,8 @@ ASTRO hooks before using the session.
 Check the installation:
 
 ```bash
-chatgpt plugin marketplace list
-chatgpt plugin list --json
+codex plugin marketplace list
+codex plugin list --json
 ```
 
 ## Configuration
@@ -88,14 +88,14 @@ After updating the ASTRO checkout, run `pnpm build:native-plugins`, then remove
 and add the plugin again so ChatGPT refreshes its cached copy.
 
 ```bash
-chatgpt plugin remove astro@astro-local
-chatgpt plugin add astro@astro-local
+codex plugin remove astro@astro-local
+codex plugin add astro@astro-local
 ```
 
 ## Remove
 
 ```bash
-chatgpt plugin remove astro@astro-local
+codex plugin remove astro@astro-local
 ```
 
 Removing the plugin does not delete captured data under `~/.astrox`.

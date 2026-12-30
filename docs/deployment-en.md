@@ -106,7 +106,7 @@ and removal.
   `pnpm build` first when `dist/` is missing (`--no-build` skips it).
 - **Native plugins**: `pnpm build:native-plugins` first (syncs the runtime into
   `*-plugin/` and stamps versions), then install per client:
-  - ChatGPT: `chatgpt plugin add astro@astro-local`
+  - ChatGPT: `codex plugin add astro@astro-local`
   - Claude Code: `claude plugin install astro@astro-local --scope user`
   - WorkBuddy: `codebuddy plugin add astro@astro-local`
   - DeepSeek Harness: `dsh plugin --profile web add file:~/.astrox/plugins/astro/deepseek-plugin` (verify with `dsh --profile web --dump-config` that `astro-trace` appears in the composed tree)

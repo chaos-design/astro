@@ -27,7 +27,7 @@ pnpm build:native-plugins
 
 5. Confirm the client process can write the data root. The default is
    `~/.astrox`; ChatGPT direct-hook installation also needs write access to
-   `$CHATGPT_HOME` (normally `~/.chatgpt`). Sandboxed IDEs may require these
+   `$CODEX_HOME` (normally `~/.codex`). Sandboxed IDEs may require these
    directories to be added to their explicit write allowlist.
 
 ## Native client plugins
@@ -45,8 +45,8 @@ The ChatGPT package lives in `chatgpt-plugin/` and is listed by
 `.agents/plugins/marketplace.json`.
 
 ```bash
-chatgpt plugin marketplace add /absolute/path/to/astro
-chatgpt plugin add astro@astro-local
+codex plugin marketplace add /absolute/path/to/astro
+codex plugin add astro@astro-local
 ```
 
 Start a new session, open `/hooks`, and trust the ASTRO hooks.
@@ -55,14 +55,14 @@ ChatGPT requires explicit trust when a plugin installs or changes command hooks.
 Verify discovery and installation:
 
 ```bash
-chatgpt plugin marketplace list
-chatgpt plugin list --json
+codex plugin marketplace list
+codex plugin list --json
 ```
 
 Remove the plugin:
 
 ```bash
-chatgpt plugin remove astro@astro-local
+codex plugin remove astro@astro-local
 ```
 
 ### Claude Code plugin
@@ -406,11 +406,11 @@ Install for the current user:
 pnpm install-plugins -- --clients=chatgpt
 ```
 
-The hook configuration is `$CHATGPT_HOME/hooks.json`, normally
-`~/.chatgpt/hooks.json`. Use `--chatgpt-home=/path/to/.chatgpt` when ChatGPT stores its
+The hook configuration is `$CODEX_HOME/hooks.json`, normally
+`~/.codex/hooks.json`. Use `--codex-home=/path/to/.codex` when ChatGPT stores its
 configuration elsewhere.
 
-Restart ChatGPT, run `chatgpt` in the project to observe, and start a new session.
+Restart ChatGPT, run `codex` in the project to observe, and start a new session.
 Live events are written to `~/.astrox/chatgpt/YYYY/MM-DD/HH_mm_ss-<sessionId>/events.jsonl`. To add active and
 archived sessions created before hook installation:
 

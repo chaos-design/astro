@@ -26,8 +26,11 @@ storage:
   projectDir: null
 
 clients:
-  chatgpt:
-    home: ~/.chatgpt
+  # The ChatGPT client is served by the Codex CLI kernel ($CODEX_HOME,
+  # default ~/.codex); the config key and env var keep the kernel wire
+  # names. CHATGPT_HOME is accepted as a legacy alias.
+  codex:
+    home: ~/.codex
   claude:
     home: ~/.claude
   deepseek:

@@ -549,7 +549,11 @@ async function statusCommand() {
   );
   const chatgptHome = resolve(
     deps.expandHome(
-      getOption("chatgpt-home") || environment.CHATGPT_HOME || join(homedir(), ".chatgpt"),
+      getOption("codex-home") ||
+        getOption("chatgpt-home") ||
+        environment.CHATGPT_HOME ||
+        environment.CODEX_HOME ||
+        join(homedir(), ".codex"),
     ),
   );
   const claudeHome = resolve(
