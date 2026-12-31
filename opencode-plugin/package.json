@@ -1,6 +1,6 @@
 {
   "name": "astro-opencode-plugin",
-  "version": "0.1.1",
+  "version": "0.1.2-2026-12-31_12:54:31",
   "private": true,
   "type": "module",
   "main": "index.ts"
