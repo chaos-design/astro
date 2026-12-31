@@ -439,9 +439,8 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /const subagentMessageGraph = useMemo/);
   assert.match(app, /<AgentScopeSelect/);
   assert.match(app, /className="toolbar-context /);
-  assert.match(app, /className="agent-header-block__row"/);
-  assert.match(app, /<AgentContextBar/);
-  assert.match(app, /agent-header-block__row[\s\S]{0,400}<AgentScopeSelect/);
+  assert.match(app, /className="agent-header-block"/);
+  assert.match(app, /agent-header-block"[\s\S]{0,2600}<AgentContextBar/);
   assert.match(app, /className="run-history__subagent-tag"[\s\S]{0,900}SUB AGENT ·/);
   assert.match(app, /className="run-history__main-tag"[\s\S]{0,900}MAIN ·/);
   assert.match(app, /className="toolbar-agent-badge"/);
@@ -482,7 +481,7 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(switcher, /data-role=\{target\.role\}/);
   assert.match(switcher, /className="agent-scope-select__meta"/);
   assert.match(switcher, /agent-context-cell__tip/);
-  assert.match(switcher, /TooltipTrigger/);
+  assert.match(switcher, /agent-switch-item__tip/);
   assert.doesNotMatch(switcher, /if \(!isChild && fanout\.length === 0\)/);
   assert.match(app, /GitFork/);
   assert.match(app, /hostDiffers/);

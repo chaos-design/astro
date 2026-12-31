@@ -9049,7 +9049,7 @@ export default function App() {
 
         <section
           className={cn(
-            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[78px_minmax(0,1fr)_62px]",
+            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[66px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
@@ -9062,8 +9062,12 @@ export default function App() {
                   <strong>
                     {selectedAtom?.label ||
                       (activeView === "payload"
-                        ? "逐条事件的 Agent 记录"
-                        : "Live execution")}
+                        ? "Agent 记录 · 当前流程"
+                        : activeView === "topology"
+                          ? "执行拓扑 · 运行时原子"
+                          : activeView === "trajectory"
+                            ? "运行轨迹 · 步骤时间线"
+                            : "原子化规则 · 映射引擎")}
                   </strong>
                 </div>
               </div>
@@ -9079,8 +9083,14 @@ export default function App() {
                       width={20}
                       height={20}
                     />
-                    <span className="payload-surface__agent-name">
+                    <span
+                      className="payload-surface__agent-name"
+                      title={`产生当前记录的 Agent · ${getAtomPlatformConfig(platformId).label}`}
+                    >
                       {getAtomPlatformConfig(platformId).label}
+                    </span>
+                    <span className="payload-surface__agent-events">
+                      {activeEvents.length} events
                     </span>
                   </span>
                   <MessageStepper
@@ -9137,53 +9147,45 @@ export default function App() {
                     className="agent-header-block"
                     data-agent-role={activeAgentSummary.identity.role}
                   >
-                    <div
-                      className="toolbar-summary__stream"
-                      title={`${activeAgentSummary.identity.role === "subagent" ? "子 Agent" : "主 Agent"} · ${activeAgentSummary.identity.name} · session ${activeSession.id}`}
+                    <span
+                      className="toolbar-agent-badge"
+                      data-agent-role={activeAgentSummary.identity.role}
                     >
+                      {activeAgentSummary.identity.role === "subagent" ? (
+                        <GitFork aria-hidden="true" />
+                      ) : (
+                        <Bot aria-hidden="true" />
+                      )}
+                      <span>
+                        {activeAgentSummary.identity.role === "subagent"
+                          ? "SUB AGENT"
+                          : "MAIN"}
+                      </span>
+                    </span>
+                    <span className="toolbar-summary__stream-text">
+                      {activeAgentSummary.identity.name}
+                      {activeAgentSummary.identity.handle
+                        ? ` · ${activeAgentSummary.identity.handle}`
+                        : ""}
+                    </span>
+                    <AgentContextBar
+                      onOpenSession={(key) => selectSession(key)}
+                      summary={activeAgentSummary}
+                    />
+                    {activeAgentState ? (
                       <span
-                        className="toolbar-agent-badge"
-                        data-agent-role={activeAgentSummary.identity.role}
+                        className="toolbar-agent-status"
+                        data-state={activeAgentState.state}
+                        title={activeAgentState.title}
                       >
-                        {activeAgentSummary.identity.role === "subagent" ? (
-                          <GitFork aria-hidden="true" />
-                        ) : (
-                          <Bot aria-hidden="true" />
-                        )}
-                        <span>
-                          {activeAgentSummary.identity.role === "subagent"
-                            ? "SUB AGENT"
-                            : "MAIN"}
-                        </span>
+                        {activeAgentState.text}
                       </span>
-                      <span className="toolbar-summary__stream-text">
-                        {activeAgentSummary.identity.name}
-                        {activeAgentSummary.identity.handle
-                          ? ` · ${activeAgentSummary.identity.handle}`
-                          : ""}{" "}
-                        · {activeEvents.length} events
-                      </span>
-                      {activeAgentState ? (
-                        <span
-                          className="toolbar-agent-status"
-                          data-state={activeAgentState.state}
-                          title={activeAgentState.title}
-                        >
-                          {activeAgentState.text}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="agent-header-block__row">
-                      <AgentContextBar
-                        onOpenSession={(key) => selectSession(key)}
-                        summary={activeAgentSummary}
-                      />
-                      <AgentScopeSelect
-                        activeSessionKey={activeSession.key}
-                        onSelect={(key) => selectSession(key)}
-                        targets={agentScopeTargets}
-                      />
-                    </div>
+                    ) : null}
+                    <AgentScopeSelect
+                      activeSessionKey={activeSession.key}
+                      onSelect={(key) => selectSession(key)}
+                      targets={agentScopeTargets}
+                    />
                   </div>
                 ) : (
                   <div className="agent-header-block">

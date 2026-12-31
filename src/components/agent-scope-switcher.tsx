@@ -132,20 +132,17 @@ export function AgentScopeSelect({
             aria-haspopup="listbox"
             aria-label="切换主 / 子 Agent"
             className="agent-scope-select__trigger"
-            title={`当前视图：${activeSubagent ? "子 Agent" : "主 Agent"} · ${activeTitle} · 点击切换流程`}
             type="button"
           >
             <span className="agent-scope-select__badge">
               <ActiveIcon aria-hidden="true" />
               <span>{activeSubagent ? "SUB AGENT" : "MAIN"}</span>
             </span>
-            <span className="agent-scope-select__current">
-              <span className="agent-scope-select__name">{activeTitle}</span>
-              <span className="agent-scope-select__meta">
-                {activeSubagent && active.link
-                  ? `FAN-OUT ${describeSubagentFanout(active.link)} · FAN-IN ${describeSubagentFanin(active.link)}`
-                  : `FAN-OUT ${total} · FAN-IN ${returned}/${total}`}
-              </span>
+            <span className="agent-scope-select__name">{activeTitle}</span>
+            <span className="agent-scope-select__meta">
+              {activeSubagent && active.link
+                ? `FAN-OUT ${describeSubagentFanout(active.link)} · FAN-IN ${describeSubagentFanin(active.link)}`
+                : `FAN-OUT ${total} · FAN-IN ${returned}/${total}`}
             </span>
             <ChevronDown
               aria-hidden="true"
@@ -176,7 +173,7 @@ export function AgentScopeSelect({
               const link = target.link;
               const title = isSubagent
                 ? link?.description || target.name
-                : `MAIN · ${target.name}`;
+                : target.name;
               const subtitle = isSubagent
                 ? `SUB AGENT · ${target.name}${
                     target.handle ? ` · ${target.handle}` : ""
@@ -189,8 +186,22 @@ export function AgentScopeSelect({
               const fanin = link
                 ? describeSubagentFanin(link)
                 : `${returned}/${total}`;
-              const itemTitle = link
-                ? `${title}\n${subtitle}\nFAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${fanin}\n↓ 下发：${describeMessageDataPass(link.outbound)}\n↑ 回传：${describeMessageDataPass(link.inbound)}`
+              const state = link
+                ? agentReturnState(link)
+                : null;
+              const itemTooltip = link
+                ? [
+                    title,
+                    subtitle,
+                    state ? `状态：${state.text}` : "",
+                    `FAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${fanin}`,
+                    `触发：${describeSubagentTrigger(link)}`,
+                    link.agent ? `Agent：${link.agent}` : "",
+                    `↓ 下发：${describeMessageDataPass(link.outbound)}`,
+                    `↑ 回传：${describeMessageDataPass(link.inbound)}`,
+                  ]
+                    .filter(Boolean)
+                    .join("\n")
                 : `${title}\n${subtitle}`;
               return (
                 <Tooltip key={target.sessionKey}>
@@ -230,12 +241,12 @@ export function AgentScopeSelect({
                           </span>
                           {link ? (
                             <span className="agent-switch-item__stat is-data">
-                              ↓ {compactPass(link.outbound, false, 24)}
+                              ↓ {compactPass(link.outbound, false, 20)}
                             </span>
                           ) : null}
                           {link ? (
                             <span className="agent-switch-item__stat is-data">
-                              ↑ {compactPass(link.inbound, !link.returned, 24)}
+                              ↑ {compactPass(link.inbound, !link.returned, 20)}
                             </span>
                           ) : null}
                         </span>
@@ -249,12 +260,12 @@ export function AgentScopeSelect({
                     </button>
                   </TooltipTrigger>
                   <TooltipContent
-                    className="agent-context-cell__tip"
+                    className="agent-switch-item__tip"
                     side="right"
-                    sideOffset={6}
+                    sideOffset={8}
                   >
                     <span className="agent-context-cell__tip-body">
-                      {itemTitle}
+                      {itemTooltip}
                     </span>
                   </TooltipContent>
                 </Tooltip>
@@ -411,10 +422,7 @@ export function AgentContextBar({
 }) {
   const { parent, link, fanout, fanin } = summary;
   return (
-    <div
-      aria-label="主 / 子 Agent 关联信息"
-      className="agent-context-bar"
-    >
+    <div aria-label="主 / 子 Agent 关联信息" className="agent-context-bar">
       {parent ? (
         <button
           className="agent-context-bar__parent"
@@ -428,7 +436,6 @@ export function AgentContextBar({
           type="button"
         >
           <span aria-hidden="true">←</span>
-          <span className="agent-context-bar__parent-role">MAIN</span>
           <span className="agent-context-bar__parent-name">{parent.name}</span>
         </button>
       ) : null}
@@ -438,7 +445,7 @@ export function AgentContextBar({
             <ContextCell
               kind="flow"
               label="FAN-OUT"
-              title={`同名派发组中的位置（共 ${describeSubagentFanout(link).split("/")[1] ?? "?"} 个）\n触发消息：${describeSubagentTrigger(link)}\n关联键：${correlationSummary(link)}`}
+              title={`组内位置 ${describeSubagentFanout(link)}（同名派发组共 ${link.fanout.total} 个）\n触发：${describeSubagentTrigger(link)}\n${linkCorrelationFields(link).map((f) => `${f.label}: ${f.value}`).join("\n")}`}
               value={describeSubagentFanout(link)}
             />
             <ContextCell
@@ -447,27 +454,23 @@ export function AgentContextBar({
               pending={!link.returned}
               title={
                 link.returned
-                  ? `已返回，FAN-IN ${describeSubagentFanin(link)}（已返回子 Agent 中的位置）\n关联键：${correlationSummary(link)}`
-                  : `尚未捕获 SubagentStop，无返回位置\n关联键：${correlationSummary(link)}`
+                  ? `已返回 · 位置 ${describeSubagentFanin(link)}（已返回子 Agent 中的序号）`
+                  : "尚未捕获 SubagentStop，无返回位置"
               }
-              value={
-                link.returned
-                  ? describeSubagentFanin(link)
-                  : "待返回"
-              }
+              value={link.returned ? describeSubagentFanin(link) : "待返回"}
             />
             <ContextCell
               kind="out"
               label="↓ 下发"
-              title={`下发（主 → 子，DATA TO CHILD）：${describeMessageDataPass(link.outbound)}\n关联键：${correlationSummary(link)}`}
-              value={compactPass(link.outbound, false, 18)}
+              title={`下发（主 → 子）：${describeMessageDataPass(link.outbound)}`}
+              value={compactPass(link.outbound, false, 20)}
             />
             <ContextCell
               kind="in"
               label="↑ 回传"
               pending={!link.returned}
-              title={`回传（子 → 主，DATA FROM CHILD）：${describeMessageDataPass(link.inbound)}\n关联键：${correlationSummary(link)}`}
-              value={compactPass(link.inbound, !link.returned, 18)}
+              title={`回传（子 → 主）：${describeMessageDataPass(link.inbound)}`}
+              value={compactPass(link.inbound, !link.returned, 20)}
             />
           </>
         ) : (

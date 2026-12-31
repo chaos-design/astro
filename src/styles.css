@@ -4790,38 +4790,31 @@ pre,
   margin-top: 0;
 }
 
-/* One session card in the header: row 1 = role badge + name/handle/events
-   + status chip; row 2 = the correlation mini-grid plus the main / sub
-   agent switcher, left-merged into the same block so the header reads as
-   one unit. Vertical stack, content-driven height, each row owns its width. */
+/* One complete session card in the header: role badge + name on the left,
+   the 4-cell correlation grid in the middle, the status chip, and the main /
+   sub agent switcher on the right — all on a single line so the whole agent
+   context reads as one unit. Content-driven height, no fixed clipping. */
 .agent-header-block {
   display: flex;
   min-width: 0;
   max-width: 100%;
   flex: 0 1 auto;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  padding: 4px;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 4px 3px 8px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line-bright) 70%, transparent);
-  border-radius: 6px;
+  border-radius: 7px;
   background: color-mix(in srgb, var(--panel-raised) 58%, transparent);
 }
 
-.agent-header-block .toolbar-summary__stream {
-  flex: 0 1 auto;
-  margin-top: 0;
-  padding: 0 2px;
-  min-width: 0;
+.agent-header-block .toolbar-agent-badge {
+  flex: none;
 }
 
-/* Row 2 of the block: grid on the left, switcher right of it on one line. */
-.agent-header-block__row {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
+.agent-header-block .toolbar-summary__stream-text {
+  flex: 0 1 auto;
+  max-width: 180px;
 }
 
 .agent-header-block .agent-context-bar {
@@ -4829,8 +4822,13 @@ pre,
   min-width: 0;
 }
 
+.agent-header-block .toolbar-agent-status {
+  flex: none;
+}
+
 .agent-header-block .agent-scope-select {
-  flex: 0 0 auto;
+  flex: none;
+  margin-left: auto;
 }
 
 .agent-context-bar {
@@ -4838,9 +4836,9 @@ pre,
   min-width: 0;
   max-width: 100%;
   flex: 0 1 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 2px 4px;
+  gap: 6px;
   overflow: hidden;
   padding: 0;
 }
@@ -4879,7 +4877,7 @@ pre,
 }
 
 .agent-context-bar__parent-name {
-  max-width: 110px;
+  max-width: 90px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4896,17 +4894,17 @@ pre,
 .agent-context-grid {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(4, minmax(64px, auto));
+  grid-template-columns: repeat(4, minmax(58px, auto));
   grid-auto-rows: min-content;
   align-items: center;
-  gap: 0 14px;
-  padding: 0 4px 2px;
+  gap: 0 12px;
+  padding: 0;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .agent-context-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 14px;
+    gap: 2px 12px;
   }
 }
 
@@ -4941,17 +4939,18 @@ pre,
   text-overflow: ellipsis;
 }
 
-/* Rich hover card: replaces the native title on every grid cell so the
-   correlation detail (trigger, keys, both data directions) reads as a
-   structured block instead of one long line. */
-.agent-context-cell__tip {
-  width: 280px;
-  max-width: min(280px, calc(100vw - 32px));
-  padding: 8px 10px;
+/* Rich hover card shared by every agent correlation surface (grid cells and
+   switch-menu items): wide enough for the full data text, structured with
+   pre-line so the label / value rows read as a table instead of one blob. */
+.agent-context-cell__tip,
+.agent-switch-item__tip {
+  width: 340px;
+  max-width: min(340px, calc(100vw - 32px));
+  padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--violet) 32%, var(--line-bright));
-  border-radius: 8px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--panel) 96%, var(--violet) 6%);
-  box-shadow: 0 14px 34px rgb(0 0 0 / 44%);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 52%);
 }
 
 .agent-context-cell__tip-body {
@@ -4959,9 +4958,17 @@ pre,
   white-space: pre-line;
   color: var(--text);
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 500;
-  line-height: 1.65;
+  line-height: 1.7;
+}
+
+/* The first line of the tip is the item title — give it emphasis so the
+   card has a clear focal point before the detail rows. */
+.agent-context-cell__tip-body::first-line {
+  color: var(--text-strong);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .agent-context-cell:hover .agent-context-cell__value {
@@ -5052,13 +5059,13 @@ pre,
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
-  flex: 1;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 8px 0 3px;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px 0 4px;
   border: 1px solid color-mix(in srgb, var(--teal) 46%, var(--line));
-  border-radius: 7px;
+  border-radius: 8px;
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--teal) 16%, var(--panel-raised)), color-mix(in srgb, var(--teal) 4%, var(--panel-raised)));
   color: var(--text-strong);
@@ -5132,7 +5139,7 @@ pre,
 
 .agent-scope-select__name {
   min-width: 0;
-  max-width: 150px;
+  max-width: 120px;
   overflow: hidden;
   color: var(--text-strong);
   font-family: var(--font-mono, monospace);
@@ -8083,6 +8090,20 @@ pre,
   font-size: 0.8125rem;
   font-weight: var(--weight-semibold, 650);
   letter-spacing: 0.01em;
+}
+
+/* Event count beside the agent name in the payload toolbar head: how many
+   captured events the reading surface is projecting right now. */
+.payload-surface__agent-events {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 14%, var(--panel-raised));
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .payload-surface__body {
