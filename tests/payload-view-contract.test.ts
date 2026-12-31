@@ -1293,17 +1293,20 @@ test("the Mac frame keeps its border fixed and scrolls only its inner region", (
  * own expand button. The open state is hoisted to App so both triggers share
  * it.
  */
-test("the replay footer switches the canvas to the payload view for a selected message", () => {
-  // No dialog state to hoist: both affordances pick the view, and the app
-  // holds the one selection they act on.
+test("the replay footer hosts the TODOS + Sub Agent function buttons", () => {
+  // No dialog state to hoist: the footer's two buttons dispatch window events
+  // that the AGENT RECORD surface listens for, rather than sharing React state.
   assert.doesNotMatch(app, /overlayOpen/);
   assert.doesNotMatch(app, /setOverlayOpen/);
-  // The footer only offers the affordance when a message is selected.
-  assert.match(app, /canOpenPayload=\{Boolean\(selectedEvent\)\}/);
-  assert.match(app, /onOpenPayload=\{\(\) => setActiveView\("payload"\)\}/);
-  // The inspector's expand glyph opens the same view, not a modal.
+  // The footer is fed the current todo list and sub-agent availability.
+  assert.match(app, /todos=\{payloadDocument\.todos\}/);
+  assert.match(app, /hasSubagents=\{Boolean\(subagentMessageGraph/);
+  // The two buttons sit in the footer's action group and dispatch the events.
+  assert.match(app, /astro:expand-todos/);
+  assert.match(app, /astro:expand-subagent/);
+  assert.match(app, /timeline-footer__fn-btn/);
+  // The inspector's expand glyph still opens the payload view, not a modal.
   assert.match(app, /onOpenPayloadView=\{\(\) => setActiveView\("payload"\)\}/);
-  assert.match(app, /label="在画布中查看 Agent 记录"/);
 });
 
 const itemBlocks = readFileSync(

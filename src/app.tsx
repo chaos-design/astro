@@ -22,6 +22,7 @@ import {
   GitFork,
   Grid2X2,
   History,
+  ListTodo,
   ListTree,
   LocateFixed,
   Loader2,
@@ -281,6 +282,7 @@ import {
   buildPayloadAtoms,
   buildPayloadDocument,
   type PayloadDocument,
+  type TodoItem,
 } from "./lib/payload-document";
 import {
   OTHERS_AGENT_ID,
@@ -4789,8 +4791,8 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay,
   onSpeedChange,
   onExit,
-  canOpenPayload,
-  onOpenPayload,
+  todos,
+  hasSubagents,
 }: {
   events: TraceEvent[];
   cursor: number;
@@ -4804,10 +4806,10 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay: () => void;
   onSpeedChange: (speed: number) => void;
   onExit: () => void;
-  /** Whether a message is selected — the payload affordance is pointless without one. */
-  canOpenPayload: boolean;
-  /** Switch the canvas to AGENT RECORD for the selected message. */
-  onOpenPayload: () => void;
+  /** The current todo list (null when the run has none) — drives the TODOS button. */
+  todos: readonly TodoItem[] | null;
+  /** True when the active session has a sub-agent to switch to — drives the Sub Agent button. */
+  hasSubagents: boolean;
 }) {
   const move = (nextCursor: number) => {
     onSeek(Math.max(0, Math.min(events.length - 1, nextCursor)));
@@ -4882,9 +4884,6 @@ const ReplayFooter = memo(function ReplayFooter({
           variant="playback"
           size="playback"
           className={cn("live-button", live && "is-live")}
-          // The footer mirrors the run state: live only while the open run is
-          // executing, and otherwise a jump to the run that *is* — which is
-          // what makes the control usable after a resumed run appears.
           aria-label={
             live
               ? "跟随实时事件"
@@ -4905,33 +4904,67 @@ const ReplayFooter = memo(function ReplayFooter({
           <Radio data-icon="inline-start" />
           Live
         </Button>
-        {canOpenPayload ? (
-          <IconAction
-            label="在画布中查看 Agent 记录"
-            variant="playback"
-            size="playback-icon"
-            side="top"
-            onClick={onOpenPayload}
-          >
-            <Bot />
-          </IconAction>
-        ) : null}
       </div>
-      <label className="replay-timeline">
-        <output>
-          Event {events.length ? cursor + 1 : 0} / {events.length}
-        </output>
-        <input
-          type="range"
-          disabled={!events.length}
-          min="0"
-          max={Math.max(0, events.length - 1)}
-          value={cursor}
-          onChange={(event) => onSeek(Number(event.target.value))}
-          aria-label="回放位置"
-        />
-        <i style={{ width: `${progress}%` }} />
-      </label>
+      <div className="timeline-footer__middle flex min-w-0 flex-1 items-center gap-3">
+        <div className="timeline-footer__timeline-group flex min-w-0 flex-1 items-center gap-3">
+          <label className="replay-timeline min-w-0 flex-1">
+            <output>
+              Event {events.length ? cursor + 1 : 0} / {events.length}
+            </output>
+            <input
+              type="range"
+              disabled={!events.length}
+              min="0"
+              max={Math.max(0, events.length - 1)}
+              value={cursor}
+              onChange={(event) => onSeek(Number(event.target.value))}
+              aria-label="回放位置"
+            />
+            <i style={{ width: `${progress}%` }} />
+          </label>
+        </div>
+        {/* The TODOS + Sub Agent buttons sit at the bottom center of the
+            canvas's right zone — horizontally centered between the timeline
+            and the footer's right edge. */}
+        <div className="timeline-footer__actions flex flex-none items-center gap-1.5">
+          <button
+            className={cn(
+              "timeline-footer__fn-btn",
+              "is-todos",
+              (todos?.length ?? 0) > 0 && "has-items",
+            )}
+            type="button"
+            aria-label="展开待办"
+            title="展开待办"
+            onClick={() => window.dispatchEvent(new CustomEvent("astro:expand-todos"))}
+          >
+            <ListTodo />
+            <span>待办</span>
+            {todos && todos.length > 0 ? (
+              <span className="timeline-footer__fn-badge">
+                {todos.filter((t) => t.status === "completed").length}/{todos.length}
+              </span>
+            ) : null}
+          </button>
+          <button
+            className={cn(
+              "timeline-footer__fn-btn",
+              "is-subagent",
+              hasSubagents && "has-items",
+            )}
+            type="button"
+            aria-label="切换 Sub Agent"
+            title="切换 Sub Agent"
+            disabled={!hasSubagents}
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent("astro:expand-subagent"))
+            }
+          >
+            <GitFork />
+            <span>Sub Agent</span>
+          </button>
+        </div>
+      </div>
     </footer>
   );
 });
@@ -9081,6 +9114,14 @@ export default function App() {
                             : "原子化规则 · 映射引擎")}
                   </strong>
                 </div>
+                {payloadView ? (
+                  <span
+                    className="toolbar-summary__subtitle"
+                    title={`${activeEvents.length} events · ${getAtomPlatformConfig(platformId).label}`}
+                  >
+                    {activeEvents.length} events · {getAtomPlatformConfig(platformId).label}
+                  </span>
+                ) : null}
               </div>
               {/* The producing agent and the Agent / Preview / Code reading live
                   in this top toolbar, not in a second header inside the record.
@@ -9099,9 +9140,6 @@ export default function App() {
                       title={`产生当前记录的 Agent · ${getAtomPlatformConfig(platformId).label}`}
                     >
                       {getAtomPlatformConfig(platformId).label}
-                    </span>
-                    <span className="payload-surface__agent-events">
-                      {activeEvents.length} events
                     </span>
                   </span>
                   <MessageStepper
@@ -9372,8 +9410,8 @@ export default function App() {
             onTogglePlay={handleReplayTogglePlay}
             onSpeedChange={setReplaySpeed}
             onExit={handleReplayExit}
-              canOpenPayload={Boolean(selectedEvent)}
-              onOpenPayload={() => setActiveView("payload")}
+              todos={payloadDocument.todos}
+              hasSubagents={Boolean(subagentMessageGraph && subagentMessageGraph.links.length > 0)}
             />
           ) : null}
         </section>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ChevronDown,
@@ -66,6 +66,19 @@ export function AgentCommunicationPanel({
   const [open, setOpen] = useState(false);
   const { identity, parent, link, fanout } = summary;
   const isChild = identity.role === "subagent";
+
+  // The footer's "Sub Agent" button dispatches this event to open the
+  // communication popover here. Only relevant in the main branch (child
+  // mode has no popover).
+  useEffect(() => {
+    if (isChild || fanout.length === 0) {
+      return;
+    }
+    const handler = () => setOpen(true);
+    window.addEventListener("astro:expand-subagent", handler);
+    return () => window.removeEventListener("astro:expand-subagent", handler);
+  }, [isChild, fanout.length]);
+
   if (isChild) {
     if (!link) {
       return null;

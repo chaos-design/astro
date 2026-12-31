@@ -2318,6 +2318,14 @@ function AgentTodoPanel({
   const inProgress = items?.filter((item) => item.status === "in_progress").length ?? 0;
   const allDone = total > 0 && completed === total;
 
+  // Listen for the footer's "expand todos" dispatch so the TODOS button in
+  // the timeline-footer__actions group can open the popover here directly.
+  useEffect(() => {
+    const handler = () => setOpen(true);
+    window.addEventListener("astro:expand-todos", handler);
+    return () => window.removeEventListener("astro:expand-todos", handler);
+  }, []);
+
   useEffect(() => {
     if (!open) {
       return;

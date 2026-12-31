@@ -4723,6 +4723,23 @@ pre,
   white-space: nowrap;
 }
 
+/* The event-count caption that sits under the AGENT RECORD title block —
+   replaces the "N events" pill that used to live inside the agent badge.
+   One muted mono line, fades like a subtitle. */
+.toolbar-summary__subtitle {
+  display: block;
+  min-width: 0;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted-soft);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Explicit role badge in the view header: icon + MAIN / SUB AGENT, colored by
    role so the active agent is readable before the name text. */
 .toolbar-agent-badge {
@@ -9654,6 +9671,111 @@ pre,
 
 .timeline-footer {
   background: var(--panel);
+}
+
+/* The footer's right-side group: the replay timeline stretches to fill the
+   space between the replay-controls and the function buttons; the buttons
+   themselves are content-width and sit at the far right. */
+.timeline-footer__middle {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The timeline wrapper inside the middle group. */
+.timeline-footer__timeline-group {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The TODOS + Sub Agent function buttons read as compact, content-width
+   pinned controls, not a toolbar — they replace the old "在画布中查看
+   Agent 记录" affordance with two purpose-specific actions. */
+.timeline-footer__actions {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.timeline-footer__fn-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line-bright);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--muted-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.timeline-footer__fn-btn svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.timeline-footer__fn-btn:hover:not(:disabled) {
+  border-color: var(--muted);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.timeline-footer__fn-btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.timeline-footer__fn-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* TODOS button — amber-tinted when the run has an active todo list. */
+.timeline-footer__fn-btn.is-todos {
+  border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+}
+
+.timeline-footer__fn-btn.is-todos.has-items {
+  border-color: color-mix(in srgb, var(--amber) 70%, transparent);
+  color: var(--amber);
+}
+
+.timeline-footer__fn-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--amber) 22%, transparent);
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: var(--weight-medium);
+  text-align: center;
+  line-height: 1;
+}
+
+/* Sub Agent button — violet-tinted when sub-agent links exist. */
+.timeline-footer__fn-btn.is-subagent {
+  border-color: color-mix(in srgb, var(--violet) 40%, transparent);
+}
+
+.timeline-footer__fn-btn.is-subagent.has-items {
+  border-color: color-mix(in srgb, var(--violet) 70%, transparent);
+  color: var(--violet);
 }
 
 .replay-controls {
