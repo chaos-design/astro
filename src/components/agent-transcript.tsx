@@ -2304,7 +2304,7 @@ function StopSummaryBlock({
  * closes it; scrolling the page never does. The button text follows the todo
  * execution state (待办 / 处理中 / 已完成) and stays on historical messages too.
  */
-export function AgentTodoPanel({
+function AgentTodoPanel({
   items,
   executing,
 }: {

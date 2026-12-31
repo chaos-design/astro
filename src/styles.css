@@ -9656,44 +9656,6 @@ pre,
   background: var(--panel);
 }
 
-/* The footer is the canvas's single function strip: replay controls on the
-   left, the timeline in the middle, and the view switch + agent block +
-   todos pill on the right. One row, content-driven, no grid split. */
-.timeline-footer__row {
-  flex: 1 1 auto;
-}
-
-.timeline-footer__actions {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.timeline-footer__actions .canvas-view-switch {
-  height: 26px;
-  padding: 0 2px;
-  flex: none;
-}
-
-.timeline-footer__actions .canvas-view-switch > button {
-  width: 24px;
-  height: 22px;
-}
-
-.timeline-footer__actions .agent-scope-select__trigger {
-  height: 24px;
-  font-size: 8px;
-}
-
-/* The todos pill in the footer reads as a compact control, not a card. */
-.timeline-footer__actions .agent-transcript__todos-pill {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 8px;
-}
-
 .replay-controls {
   gap: 6px;
 }

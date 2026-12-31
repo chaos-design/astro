@@ -74,7 +74,6 @@ import {
   AgentScopeSelect,
   agentReturnState,
 } from "./components/agent-scope-switcher";
-import { AgentTodoPanel } from "./components/agent-transcript";
 import {
   ConsoleNotices,
   type Notice,
@@ -4792,11 +4791,6 @@ const ReplayFooter = memo(function ReplayFooter({
   onExit,
   canOpenPayload,
   onOpenPayload,
-  activeView,
-  onSwitchView,
-  viewSwitch,
-  agentBlock,
-  todosBlock,
 }: {
   events: TraceEvent[];
   cursor: number;
@@ -4814,16 +4808,6 @@ const ReplayFooter = memo(function ReplayFooter({
   canOpenPayload: boolean;
   /** Switch the canvas to AGENT RECORD for the selected message. */
   onOpenPayload: () => void;
-  /** Active canvas view (payload / topology / trajectory / mapping). */
-  activeView: ActiveView;
-  /** Switch the canvas view (topology / trajectory / payload). */
-  onSwitchView: (view: "payload" | "topology" | "trajectory") => void;
-  /** The view-switch button group, rendered by the parent with its own state. */
-  viewSwitch: React.ReactNode;
-  /** The agent identity / switcher / status block (payload view only). */
-  agentBlock: React.ReactNode | null;
-  /** The todos pill (payload view only). */
-  todosBlock: React.ReactNode | null;
 }) {
   const move = (nextCursor: number) => {
     onSeek(Math.max(0, Math.min(events.length - 1, nextCursor)));
@@ -4832,9 +4816,8 @@ const ReplayFooter = memo(function ReplayFooter({
     events.length > 1 ? (cursor / (events.length - 1)) * 100 : events.length ? 100 : 0;
 
   return (
-    <footer className="timeline-footer min-w-0 border-t border-[var(--line)] px-3 py-1.5">
-      <div className="timeline-footer__row flex min-w-0 items-center gap-3">
-        <div className="replay-controls flex min-w-0 items-center gap-1.5">
+    <footer className="timeline-footer grid min-w-0 grid-cols-[max-content_minmax(100px,1fr)] items-center gap-5 border-t border-[var(--line)] px-3 py-2">
+      <div className="replay-controls flex min-w-0 items-center gap-1.5">
         <IconAction label="从头开始回放" variant="playback" size="playback-icon" side="top" onClick={onRestart} disabled={!events.length}>
           <RotateCcw />
         </IconAction>
@@ -4934,7 +4917,7 @@ const ReplayFooter = memo(function ReplayFooter({
           </IconAction>
         ) : null}
       </div>
-      <label className="replay-timeline flex min-w-0 flex-1 items-center">
+      <label className="replay-timeline">
         <output>
           Event {events.length ? cursor + 1 : 0} / {events.length}
         </output>
@@ -4949,17 +4932,6 @@ const ReplayFooter = memo(function ReplayFooter({
         />
         <i style={{ width: `${progress}%` }} />
       </label>
-      {/* The footer is now the single function strip of the canvas: replay
-          controls on the left, the timeline in the middle, and — on the
-          right — the canvas view switch plus, in AGENT RECORD, the main /
-          sub agent block and the todos pill (the two used to live in the
-          header and the transcript's own status bar). */}
-      <div className="timeline-footer__actions flex min-w-0 items-center gap-2">
-        {viewSwitch}
-        {agentBlock}
-        {todosBlock}
-      </div>
-      </div>
     </footer>
   );
 });
@@ -9088,7 +9060,7 @@ export default function App() {
 
         <section
           className={cn(
-            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[66px_minmax(0,1fr)_78px]",
+            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[66px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
@@ -9186,10 +9158,7 @@ export default function App() {
                     className="agent-header-block"
                     data-agent-role={activeAgentSummary.identity.role}
                   >
-                    <span
-                      className="toolbar-summary__stream"
-                      title={`${activeAgentSummary.identity.role === "subagent" ? "子 Agent" : "主 Agent"} · ${activeAgentSummary.identity.name} · session ${activeSession.id}`}
-                    >
+                    <div className="agent-header-block__identity">
                       <span
                         className="toolbar-agent-badge"
                         data-agent-role={activeAgentSummary.identity.role}
@@ -9209,8 +9178,7 @@ export default function App() {
                         {activeAgentSummary.identity.name}
                         {activeAgentSummary.identity.handle
                           ? ` · ${activeAgentSummary.identity.handle}`
-                          : ""}{" "}
-                        · {activeEvents.length} events
+                          : ""}
                       </span>
                       {activeAgentState ? (
                         <span
@@ -9221,16 +9189,18 @@ export default function App() {
                           {activeAgentState.short}
                         </span>
                       ) : null}
-                    </span>
-                    <AgentContextBar
-                      onOpenSession={(key) => selectSession(key)}
-                      summary={activeAgentSummary}
-                    />
-                    <AgentScopeSelect
-                      activeSessionKey={activeSession.key}
-                      onSelect={(key) => selectSession(key)}
-                      targets={agentScopeTargets}
-                    />
+                    </div>
+                    <div className="agent-header-block__row">
+                      <AgentContextBar
+                        onOpenSession={(key) => selectSession(key)}
+                        summary={activeAgentSummary}
+                      />
+                      <AgentScopeSelect
+                        activeSessionKey={activeSession.key}
+                        onSelect={(key) => selectSession(key)}
+                        targets={agentScopeTargets}
+                      />
+                    </div>
                   </div>
                 ) : (
                   <div className="agent-header-block">
@@ -9389,7 +9359,7 @@ export default function App() {
             </div>
           </div>
 
-          {!mappingView ? (
+          {!payloadView && !mappingView ? (
             <ReplayFooter
               events={activeEvents}
             cursor={replayCursor}
@@ -9404,68 +9374,6 @@ export default function App() {
             onExit={handleReplayExit}
               canOpenPayload={Boolean(selectedEvent)}
               onOpenPayload={() => setActiveView("payload")}
-              activeView={activeView}
-              onSwitchView={(view) => {
-                if (view === "trajectory") setTrajectoryMounted(true);
-                setActiveView(view);
-              }}
-              viewSwitch={
-                <div
-                  className="canvas-view-switch"
-                  role="group"
-                  aria-label="画布视图"
-                >
-                  <IconAction
-                    label="Agent 记录视图"
-                    className={activeView === "payload" ? "is-active" : ""}
-                    aria-pressed={activeView === "payload"}
-                    onClick={() => setActiveView("payload")}
-                  >
-                    <Bot />
-                  </IconAction>
-                  <IconAction
-                    label="拓扑视图"
-                    className={activeView === "topology" ? "is-active" : ""}
-                    aria-pressed={activeView === "topology"}
-                    onClick={() => {
-                      setTrajectoryMounted(true);
-                      setActiveView("topology");
-                    }}
-                  >
-                    <Network />
-                  </IconAction>
-                  <IconAction
-                    label="轨迹视图"
-                    className={activeView === "trajectory" ? "is-active" : ""}
-                    aria-pressed={activeView === "trajectory"}
-                    onClick={() => {
-                      setTrajectoryMounted(true);
-                      setActiveView("trajectory");
-                    }}
-                  >
-                    <ListTree />
-                  </IconAction>
-                </div>
-              }
-              agentBlock={
-                payloadView && activeSession && activeAgentSummary ? (
-                  <AgentScopeSelect
-                    activeSessionKey={activeSession.key}
-                    onSelect={(key) => selectSession(key)}
-                    targets={agentScopeTargets}
-                  />
-                ) : null
-              }
-              todosBlock={
-                payloadView &&
-                payloadDocument.todos &&
-                payloadDocument.todos.length > 0 ? (
-                  <AgentTodoPanel
-                    executing={executingLive}
-                    items={payloadDocument.todos}
-                  />
-                ) : null
-              }
             />
           ) : null}
         </section>

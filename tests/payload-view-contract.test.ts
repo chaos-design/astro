@@ -1921,8 +1921,8 @@ test("AGENT RECORD appends the current todos after execution and restores select
   assert.match(doc, /todos: latestTodoList\(input\.events\)/);
   assert.match(surface, /todos=\{document\.todos\}/);
   assert.match(agentTranscript, /<AgentTodoPanel items=\{todos\} executing=\{live\} \/>/);
-  assert.match(agentTranscript, /export function AgentTodoPanel[\s\S]*?agent-transcript__todos-pill/);
-  assert.match(agentTranscript, /export function AgentTodoPanel[\s\S]*?<TodoChecklist items=\{items\} \/>/);
+  assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-pill/);
+  assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoChecklist items=\{items\} \/>/);
   assert.match(agentTranscript, /`处理中 \$\{completed\}\/\$\{total\}`/);
   assert.match(agentTranscript, /`已完成 \$\{completed\}\/\$\{total\}`/);
   // A reload follows the newest event when Live was armed, and the exact URL
