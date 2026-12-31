@@ -1273,27 +1273,29 @@ export function PayloadSurface({
           )}
         >
           {viewMode === "agent" ? (
-            <AgentTranscript
-              view={agentView}
-              selectedEventId={selectedEventId || null}
-              onSelectEvent={handleAgentSelectEvent}
-              questionBinding={questionBinding}
-              questionEventId={questionEventId}
-              live={agentRunExecuting}
-              apiBase={apiBase}
-              locateRequest={agentLocateRequest}
-              runDurationMs={agentRunDurationMs}
-              runState={agentRunState}
-              onActiveEventChange={setContentActiveEventId}
-              onReturnToBottom={onReturnToBottom}
-              todos={document.todos}
-              agentSummary={agentSummary}
-              subagentGraph={subagentGraph}
-              onOpenSession={onOpenSession}
-              modelPrompt={document.modelPrompt}
-              formatClock={formatClock}
-              formatDate={formatDate}
-            />
+            <>
+              <AgentTranscript
+                view={agentView}
+                selectedEventId={selectedEventId || null}
+                onSelectEvent={handleAgentSelectEvent}
+                questionBinding={questionBinding}
+                questionEventId={questionEventId}
+                live={agentRunExecuting}
+                apiBase={apiBase}
+                locateRequest={agentLocateRequest}
+                runDurationMs={agentRunDurationMs}
+                runState={agentRunState}
+                onActiveEventChange={setContentActiveEventId}
+                onReturnToBottom={onReturnToBottom}
+                todos={document.todos}
+                agentSummary={agentSummary}
+                subagentGraph={subagentGraph}
+                onOpenSession={onOpenSession}
+                modelPrompt={document.modelPrompt}
+                formatClock={formatClock}
+                formatDate={formatDate}
+              />
+            </>
           ) : viewMode === "preview" ? (
             <div className="payload-surface__preview-grid">
               {preview.showQuestion ? (

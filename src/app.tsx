@@ -22,6 +22,7 @@ import {
   GitFork,
   Grid2X2,
   History,
+  ListTodo,
   ListTree,
   LocateFixed,
   Loader2,
@@ -69,10 +70,12 @@ import type {
 } from "react";
 import { JsonViewer } from "./components/json-viewer";
 import { AgentSelect } from "./components/agent-select";
+import { AgentFlowPopoverBody } from "./components/agent-communication";
+import { TodoPopoverBody } from "./components/agent-transcript";
 import {
   AgentContextBar,
   AgentScopeSelect,
-  AgentScopeSwitcher,
+  agentReturnState,
 } from "./components/agent-scope-switcher";
 import {
   ConsoleNotices,
@@ -268,12 +271,12 @@ import {
   describeSubagentFanin,
   describeSubagentFanout,
   describeSubagentTrigger,
-  eventAgentMark,
   linkCorrelationFields,
   messageCorrelationForRun,
   sessionAgentSummary,
   type MessageCorrelation,
   type MessageDataPass,
+  type SessionAgentSummary,
   type SubagentMessageGraph,
   type SubagentMessageLink,
 } from "./lib/subagent-messages";
@@ -281,7 +284,9 @@ import {
   buildPayloadAtoms,
   buildPayloadDocument,
   type PayloadDocument,
+  type TodoItem,
 } from "./lib/payload-document";
+import { latestTodoList } from "./lib/todo-list";
 import {
   buildModelPromptSequences,
   type ModelPromptSequences,
@@ -1647,13 +1652,22 @@ function RunHistoryRowContent({
             <button
               type="button"
               className="run-history__parent-link"
-              title={`跳转到主 Agent 会话${link.parentName ? ` · ${link.parentName}` : ""}`}
+              title={`跳转到主 Agent 会话${link.parentName ? ` · ${link.parentName}` : ""}${
+                link.parentSessionId
+                  ? ` · parent session_id ${link.parentSessionId}`
+                  : ""
+              }`}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectParent(parentKey);
               }}
             >
               PARENT{link.parentName ? ` · ${link.parentName}` : ""}
+              {link.parentSessionId ? (
+                <b className="run-history__parent-session">
+                  {getShortId(link.parentSessionId)}
+                </b>
+              ) : null}
             </button>
           ) : null}
           {role === "subagent" && link ? (
@@ -3064,10 +3078,13 @@ const RunHistory = memo(function RunHistory({
             )}
           </output>
         ) : null}
-        {/* Loading earlier messages only makes sense against the windowed
-            list: the armed Live filter already reads the agent's whole history,
-            so a wider window could not add a row. */}
-        {canLoadMore && !liveFiltering && !initialLoading && sessions.length > 0 ? (
+        {/* Loading earlier messages is meaningful against the windowed list
+            even when the window is empty: with no rows the session-derived
+            check has nothing to compare, but the service still has room to
+            widen. The armed Live filter already reads the whole history, so
+            a wider window could not add a row there. `initialLoading` keeps
+            the button out while the skeleton is still on screen. */}
+        {canLoadMore && !liveFiltering && !initialLoading ? (
           <>
             <div
               aria-hidden="true"
@@ -3177,36 +3194,6 @@ const AtomicLogRow = memo(function AtomicLogRow({
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const meta = eventMeta[event.eventName] || eventMeta.Unknown;
-  const agentMark = useMemo(
-    () => eventAgentMark(event, subagentGraph),
-    [event, subagentGraph],
-  );
-  const agentTitle = useMemo(() => {
-    const head =
-      agentMark.role === "subagent"
-        ? `子 Agent · ${agentMark.name}${agentMark.handle ? ` · handle ${agentMark.handle}` : ""}`
-        : `主 Agent · ${agentMark.name}`;
-    const link = agentMark.link;
-    if (!link) {
-      return head;
-    }
-    const parts = [
-      head,
-      `触发：${describeSubagentTrigger(link)}`,
-      `FAN-OUT ${describeSubagentFanout(link)}`,
-      `FAN-IN ${describeSubagentFanin(link)}`,
-      linkCorrelationFields(link)
-        .map((field) => `${field.label}=${field.value}`)
-        .join(" · "),
-    ];
-    if (link.outbound) {
-      parts.push(`下发数据：${describeMessageDataPass(link.outbound)}`);
-    }
-    if (link.inbound) {
-      parts.push(`回传数据：${describeMessageDataPass(link.inbound)}`);
-    }
-    return parts.filter(Boolean).join("\n");
-  }, [agentMark]);
   const dateLabel = useMemo(
     () => formatDate(event.capturedAt),
     [event.capturedAt],
@@ -3252,26 +3239,6 @@ const AtomicLogRow = memo(function AtomicLogRow({
           </span>
         ) : null}
         <span className="atomic-log__key">{getTraceEventKey(event)}</span>
-        <span
-          aria-label={
-            agentMark.role === "subagent"
-              ? `子 Agent · ${agentMark.name}`
-              : `主 Agent · ${agentMark.name}`
-          }
-          className={cn(
-            "atomic-log__role-icon",
-            agentMark.role === "subagent" ? "is-subagent" : "is-main",
-          )}
-          data-agent-role={agentMark.role}
-          role="img"
-          title={agentTitle}
-        >
-          {agentMark.role === "subagent" ? (
-            <GitFork aria-hidden="true" />
-          ) : (
-            <Bot aria-hidden="true" />
-          )}
-        </span>
       </strong>
       <time dateTime={event.capturedAt} title={event.capturedAt}>
         <span>{dateLabel}</span>
@@ -4345,6 +4312,8 @@ const TrajectoryView = memo(function TrajectoryView({
   onLocateSelection,
   onLocatePartner,
   onSelect,
+  agentLine,
+  agentInfo,
 }: {
   atomNodes: HarnessNode[];
   atomicEvents: ReturnType<typeof projectTraceEvents>["events"];
@@ -4358,6 +4327,10 @@ const TrajectoryView = memo(function TrajectoryView({
   onLocateSelection: () => void;
   onLocatePartner: (eventId: string) => void;
   onSelect: (eventId: string, atomId?: string) => void;
+  /** "icon AgentName n events" caption shown under the header's title. */
+  agentLine?: ReactNode;
+  /** Sub-agent / main-agent marker and switcher shown on the right. */
+  agentInfo?: ReactNode;
 }) {
   const model = useMemo(
     () => buildTrajectoryModel(events, atomicEvents, atomNodes),
@@ -4579,22 +4552,28 @@ const TrajectoryView = memo(function TrajectoryView({
   return (
     <section className="trajectory-view">
       <header className="trajectory-header">
-        <hgroup>
-          <span className="eyebrow">RUN TRAJECTORY</span>
-          <strong>
-            {cursorNode
-              ? `ATOM ${cursorIndex + 1}/${nodes.length} · ${cursorNode.data.label}`
-              : "Loop-aware atomic execution"}
-          </strong>
-        </hgroup>
-        <IconAction
-          label="定位选中或正在执行的原子"
-          className="trajectory-locate"
-          disabled={!canLocateSelection}
-          onClick={onLocateSelection}
-        >
-          <LocateFixed />
-        </IconAction>
+        <div className="trajectory-header__lead">
+          <hgroup>
+            <span className="eyebrow">RUN TRAJECTORY</span>
+            <strong>
+              {cursorNode
+                ? `ATOM ${cursorIndex + 1}/${nodes.length} · ${cursorNode.data.label}`
+                : "Loop-aware atomic execution"}
+            </strong>
+            <IconAction
+              label="定位选中或正在执行的原子"
+              className="trajectory-locate"
+              disabled={!canLocateSelection}
+              onClick={onLocateSelection}
+            >
+              <LocateFixed />
+            </IconAction>
+          </hgroup>
+          {agentLine}
+        </div>
+        {agentInfo ? (
+          <div className="trajectory-header__agent">{agentInfo}</div>
+        ) : null}
         <ul className="trajectory-summary" aria-label="轨迹统计">
           <li>{model.turns.length || 1} TURNS</li>
           <li>{allAtoms.length} ATOMS</li>
@@ -4812,8 +4791,10 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay,
   onSpeedChange,
   onExit,
-  canOpenPayload,
-  onOpenPayload,
+  todos,
+  agentFlowSummary,
+  activeAgentSummary,
+  onOpenAgentSession,
 }: {
   events: TraceEvent[];
   cursor: number;
@@ -4827,16 +4808,71 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay: () => void;
   onSpeedChange: (speed: number) => void;
   onExit: () => void;
-  /** Whether a message is selected — the payload affordance is pointless without one. */
-  canOpenPayload: boolean;
-  /** Switch the canvas to AGENT RECORD for the selected message. */
-  onOpenPayload: () => void;
+  /** The current todo list (null when the run has none) — drives the TODOS button. */
+  todos: readonly TodoItem[] | null;
+  /** Main-agent flow summary (fan-out / fan-in) — drives the Sub Agent tray popover. */
+  agentFlowSummary: SessionAgentSummary | null;
+  /** The currently open session summary — highlights the main card / active
+   *  child card in the flow popover. */
+  activeAgentSummary: SessionAgentSummary | null;
+  /** Switch to the session behind the main card or a child card. */
+  onOpenAgentSession: (sessionKey: string) => void;
 }) {
+  // The tray's expanded / collapsed state survives reloads and view switches —
+  // the same way other console preferences persist, so the Agent button keeps
+  // the state the reader left it in.
+  const [agentTrayOpen, setAgentTrayOpen] = useState<boolean>(() =>
+    readStorageBoolean(window.localStorage, storageKeys.agentTrayOpen, false),
+  );
+  useEffect(() => {
+    writeStorageValue(window.localStorage, storageKeys.agentTrayOpen, agentTrayOpen);
+  }, [agentTrayOpen]);
+  const [trayPanel, setTrayPanel] = useState<"todos" | "subagent" | null>(null);
+  const agentMenuRef = useRef<HTMLDivElement>(null);
   const move = (nextCursor: number) => {
     onSeek(Math.max(0, Math.min(events.length - 1, nextCursor)));
   };
   const progress =
     events.length > 1 ? (cursor / (events.length - 1)) * 100 : events.length ? 100 : 0;
+  const hasTodos = (todos?.length ?? 0) > 0;
+  const hasSubagents = (agentFlowSummary?.fanout.length ?? 0) > 0;
+  const hasAgentData = hasTodos || hasSubagents;
+  const closeAgentMenu = () => {
+    setAgentTrayOpen(false);
+    setTrayPanel(null);
+  };
+  // Click-away / Escape closes the tray together with its popover — the same
+  // dismissal rules as the AGENT RECORD status-bar popovers.
+  useEffect(() => {
+    if (!agentTrayOpen && !trayPanel) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      // Switching between topology and trajectory must keep the tray (and its
+      // open panel) exactly as the reader left it: the view switch is a view
+      // change, not a dismissal.
+      if (target?.closest(".canvas-view-switch")) {
+        return;
+      }
+      if (!agentMenuRef.current?.contains(event.target as Node)) {
+        setAgentTrayOpen(false);
+        setTrayPanel(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAgentTrayOpen(false);
+        setTrayPanel(null);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [agentTrayOpen, trayPanel]);
 
   return (
     <footer className="timeline-footer grid min-w-0 grid-cols-[max-content_minmax(100px,1fr)] items-center gap-5 border-t border-[var(--line)] px-3 py-2">
@@ -4905,9 +4941,6 @@ const ReplayFooter = memo(function ReplayFooter({
           variant="playback"
           size="playback"
           className={cn("live-button", live && "is-live")}
-          // The footer mirrors the run state: live only while the open run is
-          // executing, and otherwise a jump to the run that *is* — which is
-          // what makes the control usable after a resumed run appears.
           aria-label={
             live
               ? "跟随实时事件"
@@ -4928,33 +4961,148 @@ const ReplayFooter = memo(function ReplayFooter({
           <Radio data-icon="inline-start" />
           Live
         </Button>
-        {canOpenPayload ? (
-          <IconAction
-            label="在画布中查看 Agent 记录"
-            variant="playback"
-            size="playback-icon"
-            side="top"
-            onClick={onOpenPayload}
-          >
-            <Bot />
-          </IconAction>
+        {/* Compact Agent button beside Live: raises the TODOS + Sub Agent
+            pills above the strip; each pill opens its own upward popover in
+            place — the same interaction as AGENT RECORD's status-bar pills,
+            never a view jump. */}
+        {hasAgentData ? (
+          <div className="timeline-footer__agent-menu" ref={agentMenuRef}>
+            <div
+              aria-hidden={!agentTrayOpen}
+              className={cn(
+                "timeline-footer__agent-tray",
+                agentTrayOpen && "is-open",
+              )}
+            >
+              <div
+                aria-label="Agent 功能"
+                className="timeline-footer__fn-group"
+                role="group"
+              >
+                {hasTodos ? (
+                  <button
+                    aria-expanded={trayPanel === "todos"}
+                    className={cn(
+                      "timeline-footer__fn-btn",
+                      "is-todos",
+                      "has-items",
+                    )}
+                    onClick={() =>
+                      setTrayPanel((current) =>
+                        current === "todos" ? null : "todos",
+                      )
+                    }
+                    type="button"
+                  >
+                    <ListTodo />
+                    <span>待办</span>
+                    {todos ? (
+                      <span className="timeline-footer__fn-badge">
+                        {todos.filter((item) => item.status === "completed").length}/
+                        {todos.length}
+                      </span>
+                    ) : null}
+                  </button>
+                ) : null}
+                {hasSubagents ? (
+                  <button
+                    aria-expanded={trayPanel === "subagent"}
+                    className={cn(
+                      "timeline-footer__fn-btn",
+                      "is-subagent",
+                      "has-items",
+                    )}
+                    onClick={() =>
+                      setTrayPanel((current) =>
+                        current === "subagent" ? null : "subagent",
+                      )
+                    }
+                    type="button"
+                  >
+                    <GitFork />
+                    <span>Sub Agent</span>
+                  </button>
+                ) : null}
+              </div>
+              {/* Upward pull-up panels anchored above the pills. */}
+              {trayPanel === "todos" && hasTodos && todos ? (
+                <section
+                  aria-label="当前任务清单"
+                  className="agent-transcript__todos-popover"
+                >
+                  <TodoPopoverBody items={todos} />
+                </section>
+              ) : null}
+              {trayPanel === "subagent" &&
+              hasSubagents &&
+              agentFlowSummary ? (
+                <div
+                  aria-label="Sub Agents"
+                  className="agent-comm-menu timeline-footer__agent-popover"
+                  role="dialog"
+                >
+                  <AgentFlowPopoverBody
+                    active={activeAgentSummary}
+                    onClose={closeAgentMenu}
+                    onOpenSession={onOpenAgentSession}
+                    summary={agentFlowSummary}
+                  />
+                </div>
+              ) : null}
+            </div>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  aria-expanded={agentTrayOpen}
+                  aria-label="Agent"
+                  className={cn(
+                    "timeline-footer__fn-btn",
+                    "is-agent",
+                    agentTrayOpen && "is-open",
+                  )}
+                  type="button"
+                  onClick={() =>
+                    setAgentTrayOpen((current) => {
+                      if (current) {
+                        setTrayPanel(null);
+                      }
+                      return !current;
+                    })
+                  }
+                >
+                  <Bot />
+                  {!agentTrayOpen ? (
+                    <span
+                      aria-hidden="true"
+                      className="timeline-footer__fn-dot"
+                    />
+                  ) : null}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Agent</TooltipContent>
+            </Tooltip>
+          </div>
         ) : null}
       </div>
-      <label className="replay-timeline">
-        <output>
-          Event {events.length ? cursor + 1 : 0} / {events.length}
-        </output>
-        <input
-          type="range"
-          disabled={!events.length}
-          min="0"
-          max={Math.max(0, events.length - 1)}
-          value={cursor}
-          onChange={(event) => onSeek(Number(event.target.value))}
-          aria-label="回放位置"
-        />
-        <i style={{ width: `${progress}%` }} />
-      </label>
+      <div className="timeline-footer__middle flex min-w-0 flex-1 items-center gap-3">
+        <div className="timeline-footer__timeline-group flex min-w-0 flex-1 items-center gap-3">
+          <label className="replay-timeline min-w-0 flex-1">
+            <output>
+              Event {events.length ? cursor + 1 : 0} / {events.length}
+            </output>
+            <input
+              type="range"
+              disabled={!events.length}
+              min="0"
+              max={Math.max(0, events.length - 1)}
+              value={cursor}
+              onChange={(event) => onSeek(Number(event.target.value))}
+              aria-label="回放位置"
+            />
+            <i style={{ width: `${progress}%` }} />
+          </label>
+        </div>
+      </div>
     </footer>
   );
 });
@@ -6887,11 +7035,19 @@ export default function App() {
   // The Live filter reads the whole history, so there is no window to widen.
   // `historyTruncated` comes from the service: the snapshot only contains the
   // requested window, so an older session cannot prove that more exists.
+  //
+  // Empty-window rule: when the list has no rows at all the session-derived
+  // check has nothing to compare against, so the button would never surface —
+  // the reader is stuck at "0 runs" with no way to reach an older window.
+  // Treat an empty window as loadable whenever the service still has room to
+  // widen (below the cap): the click doubles the range and the next snapshot
+  // answers with either more runs or the same empty state at the wider range.
   const canLoadMoreHistory =
     !(liveFilter && !isDemo) &&
     runHistoryHours < maxStreamWindowHours &&
     (historyTruncated ||
-      canLoadMoreRunHistory(filteredSessions, now, runHistoryHours));
+      canLoadMoreRunHistory(filteredSessions, now, runHistoryHours) ||
+      filteredSessions.length === 0);
   // Recomputed only when the inputs change instead of on every parent render.
   const hasAdvancingRun = useMemo(
     () =>
@@ -7101,6 +7257,22 @@ export default function App() {
   const activeAgentSummary = activeSession
     ? sessionAgentSummary(activeSession.key, subagentMessageGraph)
     : null;
+  // The Sub Agent flow popover (footer tray) always lists the main agent's
+  // delegated children, even while a child session is the active focus.
+  const activeFlowSummary =
+    activeAgentSummary?.identity.role === "subagent" &&
+    activeAgentSummary.identity.parentSessionKey
+      ? sessionAgentSummary(
+          activeAgentSummary.identity.parentSessionKey,
+          subagentMessageGraph,
+        )
+      : activeAgentSummary;
+  // Return-state of the active child agent (surface when reading subagent
+  // messages: the header and the communication panel share one definition).
+  const activeAgentState =
+    activeAgentSummary?.identity.role === "subagent" && activeAgentSummary.link
+      ? agentReturnState(activeAgentSummary.link)
+      : null;
   const agentScopeTargets = activeSession
     ? agentSwitchTargets(activeSession.key, subagentMessageGraph)
     : [];
@@ -9073,33 +9245,147 @@ export default function App() {
           )}
         </aside>
 
+        {/* One "icon AgentName n events" caption and one agent-header block,
+            shared by the canvas toolbar and the trajectory header. */}
+        {(() => {
+          const platformLabel = getAtomPlatformConfig(platformId).label;
+          // The record header names whether the open session is the main or a
+          // delegated sub-agent; the trajectory header already carries its own
+          // MAIN / SUB AGENT badge on the right, so it skips this tag.
+          const recordRole =
+            activeAgentSummary?.identity.role === "subagent" ? "subagent" : "main";
+          const recordRoleTag =
+            activeView === "trajectory" || !activeAgentSummary ? null : (
+              <span
+                className="agent-role-tag"
+                data-agent-role={recordRole}
+                title={
+                  recordRole === "subagent"
+                    ? "当前查看的是 SUB AGENT 会话"
+                    : "当前查看的是 MAIN 主 Agent 会话"
+                }
+              >
+                {recordRole === "subagent" ? "SUB" : "MAIN"}
+              </span>
+            );
+          const agentLine = (
+            <span
+              className="toolbar-summary__agent-line"
+              title={`产生当前记录的 Agent · ${platformLabel} · ${activeEvents.length} events`}
+            >
+              {recordRoleTag}
+              <PlatformIcon platform={platformId} width={11} height={11} />
+              <span className="toolbar-summary__agent-name">{platformLabel}</span>
+              <span className="toolbar-summary__agent-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="toolbar-summary__agent-events">
+                {activeEvents.length} events
+              </span>
+            </span>
+          );
+          const agentHeaderBlock =
+            activeSession && activeAgentSummary ? (
+              <div
+                aria-label="Agent 会话信息"
+                className="agent-header-block"
+                data-agent-role={activeAgentSummary.identity.role}
+              >
+                <div className="agent-header-block__identity">
+                  <span
+                    className="toolbar-agent-badge"
+                    data-agent-role={activeAgentSummary.identity.role}
+                  >
+                    {activeAgentSummary.identity.role === "subagent" ? (
+                      <GitFork aria-hidden="true" />
+                    ) : (
+                      <Bot aria-hidden="true" />
+                    )}
+                    <span>
+                      {activeAgentSummary.identity.role === "subagent"
+                        ? "SUB AGENT"
+                        : "MAIN"}
+                    </span>
+                  </span>
+                  <span className="toolbar-summary__stream-text">
+                    {activeAgentSummary.identity.name}
+                    {activeAgentSummary.identity.handle
+                      ? ` · ${activeAgentSummary.identity.handle}`
+                      : ""}
+                  </span>
+                  {activeAgentState ? (
+                    <span
+                      className="toolbar-agent-status"
+                      data-state={activeAgentState.state}
+                      title={activeAgentState.title}
+                    >
+                      {activeAgentState.short}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="agent-header-block__row">
+                  <AgentContextBar
+                    onOpenSession={(key) => selectSession(key)}
+                    summary={activeAgentSummary}
+                  />
+                  <AgentScopeSelect
+                    activeSessionKey={activeSession.key}
+                    onSelect={(key) => selectSession(key)}
+                    targets={agentScopeTargets}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="agent-header-block">
+                <div className="toolbar-summary__stream">
+                  <Radio size={11} aria-hidden="true" />
+                  <span className="toolbar-summary__stream-text">
+                    {!eventsLoaded && !isDemo
+                      ? "正在载入捕获事件…"
+                      : "No captured events"}
+                  </span>
+                </div>
+              </div>
+            );
+          return (
         <section
           className={cn(
-            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[66px_minmax(0,1fr)_62px]",
+            "canvas-column relative grid min-h-0 min-w-0",
+            activeView === "trajectory"
+              ? "grid-rows-[minmax(0,1fr)_62px]"
+              : "grid-rows-[48px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
         >
-          <div className="canvas-toolbar flex min-w-0 flex-col justify-center gap-1 border-b border-[var(--line)] px-2.5 py-1">
+          {activeView === "trajectory" ? null : (
+          <div className="canvas-toolbar flex min-w-0 flex-col justify-center gap-1 border-b border-[var(--line)] px-2.5 py-0">
             <div className="toolbar-row flex min-w-0 items-center gap-2">
-              <div className="toolbar-summary flex min-w-0 flex-1 flex-col">
+              <div className="toolbar-summary flex min-w-0 flex-none flex-col">
                 <div className="toolbar-summary__title">
                   <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
                   <strong>
                     {selectedAtom?.label ||
                       (activeView === "payload"
-                        ? "逐条事件的 Agent 记录"
-                        : "Live execution")}
+                        ? "Agent 记录 · 当前流程"
+                        : activeView === "topology"
+                          ? "执行拓扑 · 运行时原子"
+                          : "原子化规则 · 映射引擎")}
                   </strong>
                 </div>
+                {agentLine}
               </div>
-              {/* The producing agent and the Agent / Preview / Code reading live
+              {/* The message stepper and Agent / Preview / Code reading live
                   in this top toolbar, not in a second header inside the record.
-                  The summary above stays flex-1 so the right-hand actions keep
-                  their place; this group only takes the width its content needs. */}
+                  The summary above takes only the width its content needs. */}
               {payloadView ? (
                 <div className="toolbar-payload-head">
-                  <span className="payload-surface__agent">
+                  {/* Same producing-agent pill and Agent / Preview / Code
+                      reading as the main branch's AGENT RECORD header. */}
+                  <span
+                    className="payload-surface__agent"
+                    title={`产生当前记录的 Agent · ${getAtomPlatformConfig(platformId).label}`}
+                  >
                     <PlatformIcon
                       platform={platformId}
                       width={20}
@@ -9142,7 +9428,7 @@ export default function App() {
                   </ToggleGroup>
                 </div>
               ) : null}
-              <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
+              <div className="toolbar-actions ml-auto flex flex-none items-center gap-1.5">
                 {activeView === "topology" ? (
                   <IconAction
                     label={deepView ? "仅显示运行时原子" : "显示全部原子"}
@@ -9155,80 +9441,8 @@ export default function App() {
                 ) : null}
               </div>
             </div>
-            {!mappingView ? (
-              <div className="toolbar-context flex min-w-0 items-center gap-2">
-                <span
-                  className="toolbar-summary__stream"
-                  title={
-                    activeSession
-                      ? `${activeAgentSummary?.identity.role === "subagent" ? "子 Agent" : "主 Agent"} · ${activeAgentSummary?.identity.name ?? activeSession.source} · session ${activeSession.id}`
-                      : undefined
-                  }
-                >
-                  {activeSession ? (
-                    <>
-                      <span
-                        className="toolbar-agent-badge"
-                        data-agent-role={
-                          activeAgentSummary?.identity.role === "subagent"
-                            ? "subagent"
-                            : "main"
-                        }
-                      >
-                        {activeAgentSummary?.identity.role === "subagent" ? (
-                          <GitFork aria-hidden="true" />
-                        ) : (
-                          <Bot aria-hidden="true" />
-                        )}
-                        <span>
-                          {activeAgentSummary?.identity.role === "subagent"
-                            ? "SUB AGENT"
-                            : "MAIN"}
-                        </span>
-                      </span>
-                      <span className="toolbar-summary__stream-text">
-                        {activeAgentSummary?.identity.name ?? activeSession.source}
-                        {activeAgentSummary?.identity.handle
-                          ? ` · ${activeAgentSummary.identity.handle}`
-                          : ""}{" "}
-                        · {activeEvents.length} events
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Radio size={11} aria-hidden="true" />
-                      <span className="toolbar-summary__stream-text">
-                        {!eventsLoaded && !isDemo
-                          ? "正在载入捕获事件…"
-                          : "No captured events"}
-                      </span>
-                    </>
-                  )}
-                </span>
-                {activeSession && activeAgentSummary ? (
-                  <AgentContextBar
-                    onOpenSession={(key) => selectSession(key)}
-                    summary={activeAgentSummary}
-                  />
-                ) : null}
-                {activeSession ? (
-                  payloadView ? (
-                    <AgentScopeSelect
-                      activeSessionKey={activeSession.key}
-                      onSelect={(key) => selectSession(key)}
-                      targets={agentScopeTargets}
-                    />
-                  ) : (
-                    <AgentScopeSwitcher
-                      activeSessionKey={activeSession.key}
-                      onSelect={(key) => selectSession(key)}
-                      targets={agentScopeTargets}
-                    />
-                  )
-                ) : null}
-              </div>
-            ) : null}
           </div>
+          )}
 
           {questionActionable && activeInteraction && questionFloats ? (
             <InteractionPanel
@@ -9313,6 +9527,8 @@ export default function App() {
                   onLocateSelection={locateTrajectorySelection}
                   onLocatePartner={handleLocatePairPartner}
                   onSelect={handleTrajectorySelect}
+                  agentLine={agentLine}
+                  agentInfo={agentHeaderBlock}
                 />
               ) : null}
             </div>
@@ -9386,11 +9602,15 @@ export default function App() {
             onTogglePlay={handleReplayTogglePlay}
             onSpeedChange={setReplaySpeed}
             onExit={handleReplayExit}
-              canOpenPayload={Boolean(selectedEvent)}
-              onOpenPayload={() => setActiveView("payload")}
+              todos={latestTodoList(activeEvents)}
+              agentFlowSummary={activeFlowSummary}
+              activeAgentSummary={activeAgentSummary}
+              onOpenAgentSession={(key) => selectSession(key)}
             />
           ) : null}
         </section>
+          );
+        })()}
 
         <aside className="log-column">
           <PanelToggle

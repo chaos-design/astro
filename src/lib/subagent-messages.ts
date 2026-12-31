@@ -70,6 +70,8 @@ export type SubagentMessageLink = {
   /** Canonical correlation key (`SubagentAttribution.origin`). */
   readonly key: string;
   readonly name: string;
+  /** Host-provided task label / spawn description, when captured. */
+  readonly description: string | null;
   readonly agent: string | null;
   readonly handle: string | null;
   readonly parentSessionKey: string | null;
@@ -136,25 +138,65 @@ const IDENTITY_KEYS = new Set([
   "subagentSessionId",
   "runtime",
   "parentId",
+  /** ZCode's profileId maps to subagentAgent; listing it again as "data" is redundant. */
+  "profileId",
 ]);
 
-const PRIMARY_TEXT_KEYS = [
-  "prompt",
-  "task",
-  "message",
-  "query",
-  "instructions",
-  "description",
-  "content",
-  "text",
-  "result",
-  "output",
-  "response",
-  "responseText",
-  "responsePreview",
-  "last_assistant_message",
-  "summary",
-] as const;
+/**
+ * Primary free-text preference per direction. Outbound reads what the main
+ * agent handed to the child (prompt/task/description…); inbound reads what the
+ * child returned (result/output/response…), so a `SubagentStop` payload that
+ * carries both `description` and `result` shows the result, not the label.
+ */
+const PRIMARY_TEXT_KEYS: Record<MessageDataPass["source"], readonly string[]> = {
+  spawn: [
+    "prompt",
+    "task",
+    "message",
+    "query",
+    "instructions",
+    "description",
+    "content",
+    "text",
+    "result",
+    "output",
+    "response",
+    "responseText",
+    "responsePreview",
+    "last_assistant_message",
+    "summary",
+  ],
+  "child-prompt": [
+    "prompt",
+    "message",
+    "task",
+    "query",
+    "instructions",
+    "description",
+    "content",
+    "text",
+  ],
+  stop: [
+    "result",
+    "output",
+    "response",
+    "responseText",
+    "responsePreview",
+    "last_assistant_message",
+    "message",
+    "summary",
+    "content",
+    "text",
+    "error",
+  ],
+  "child-reply": [
+    "message",
+    "content",
+    "text",
+    "responseText",
+    "result",
+  ],
+};
 
 function stringValue(value: unknown): string | null {
   if (typeof value === "string") {
@@ -185,6 +227,16 @@ function payloadOf(event: TraceEvent): Record<string, unknown> {
     : {};
 }
 
+/** Host task label on a spawn / child event (ZCode metadata description). */
+function descriptionOf(event: TraceEvent): string | null {
+  const payload = payloadOf(event);
+  return (
+    stringValue(payload.description) ??
+    stringValue(payload.subagentDescription) ??
+    null
+  );
+}
+
 /**
  * Read one message-data pass from a payload: the primary human text comes
  * from the documented free-text fields, all remaining non-identity fields
@@ -202,7 +254,7 @@ export function readMessageDataPass(
       : {};
   let text: string | null = null;
   let textKey: string | null = null;
-  for (const key of PRIMARY_TEXT_KEYS) {
+  for (const key of PRIMARY_TEXT_KEYS[source] ?? PRIMARY_TEXT_KEYS.spawn) {
     const candidate = stringValue(record[key]);
     if (candidate) {
       text = candidate;
@@ -303,6 +355,7 @@ function childPromptPass(session: TraceSession): MessageDataPass | null {
 type MutableLink = {
   key: string;
   name: string;
+  description: string | null;
   agent: string | null;
   handle: string | null;
   parentSessionKey: string | null;
@@ -337,12 +390,31 @@ function findMessageForEvent(
   eventId: string,
   promptRunsBySession?: ReadonlyMap<string, readonly TracePromptRun[]>,
 ): TracePromptRun | null {
-  for (const run of promptRunsOf(session, promptRunsBySession)) {
+  const runs = promptRunsOf(session, promptRunsBySession);
+  for (const run of runs) {
     if (run.events.some((event) => event.id === eventId)) {
       return run;
     }
   }
-  return null;
+  // A prompt run closes at its terminal event, so a late SubagentStart /
+  // SubagentStop mirror (written when the host reports a delegated child
+  // after the run stopped) sits in `session.events` but outside `run.events`.
+  // It still belongs to the prompt that launched it: attribute trailing
+  // events to the latest run whose prompt precedes them.
+  const eventIndex = session.events.findIndex((event) => event.id === eventId);
+  if (eventIndex < 0) {
+    return null;
+  }
+  let fallback: TracePromptRun | null = null;
+  for (const run of runs) {
+    const promptIndex = session.events.findIndex(
+      (event) => event.id === run.prompt.id,
+    );
+    if (promptIndex >= 0 && promptIndex <= eventIndex) {
+      fallback = run;
+    }
+  }
+  return fallback;
 }
 
 function emptyMutableLink(
@@ -352,6 +424,7 @@ function emptyMutableLink(
   return {
     key,
     name: linkName(attribution),
+    description: null,
     agent: attribution.name,
     handle: attribution.handle,
     parentSessionKey: null,
@@ -459,6 +532,9 @@ export function buildSubagentMessageGraph(
           link.spawnSequence = eventIndex + 1;
           link.order = order;
         }
+        if (!link.description) {
+          link.description = descriptionOf(event);
+        }
         if (!link.outbound) {
           link.outbound = readMessageDataPass(event.payload, "spawn", event.id);
         }
@@ -512,6 +588,15 @@ export function buildSubagentMessageGraph(
     link.childSessionKey = child.key;
     link.childSessionId = run.subagentSessionId ?? child.id;
     link.childSessionStatus = child.status;
+    if (!link.description) {
+      for (const event of child.events) {
+        const description = descriptionOf(event);
+        if (description) {
+          link.description = description;
+          break;
+        }
+      }
+    }
     link.parentSessionKey = parentKey;
     link.parentSessionId = run.parentSessionId ?? link.parentSessionId;
     const parent = sessionByKey.get(parentKey);
@@ -613,6 +698,7 @@ export function buildSubagentMessageGraph(
     .map((link) => ({
       key: link.key,
       name: link.name,
+      description: link.description,
       agent: link.agent,
       handle: link.handle,
       parentSessionKey: link.parentSessionKey,

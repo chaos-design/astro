@@ -359,10 +359,17 @@
     correlation keys and both data-passing directions derive only in
     `src/lib/subagent-messages.ts` from the session pool, `getSubagentAttribution`
     and the subagent run index (nothing guessed, no persisted-format change);
-    the canvas-toolbar `MAIN / SUB AGENT` switcher (rendered only when a child
-    exists), the toolbar identity/correlation strip, RUN HISTORY / the LOG event-key
-    role icon and the Agent view step role badges and FAN-OUT / FAN-IN blocks
-    all read that one module.
+    the canvas-toolbar `MAIN / SUB AGENT` switcher (one rich dropdown shared by
+    every view, rendered only when a child exists), the toolbar session card,
+    the `AgentCommunicationPanel` above the transcript, RUN HISTORY / the LOG
+    event-key role icon and the Agent view step role badges and FAN-OUT /
+    FAN-IN blocks all read that one module. A prompt run stays closed at its
+    terminal event, but a late `SubagentStart` / `SubagentStop` mirror still
+    binds to the prompt that launched it — and while a spawned child has not
+    returned, the run revives to `active` (detail `N sub agents running
+    (original <reason>)`) until the fan-in lands, then settles back onto its
+    terminal state; the inbound data pass prefers
+    result / output / response / error over the task description.
     The displayed message's execution
     time sits in the Agent transcript header: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,

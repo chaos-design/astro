@@ -38,7 +38,7 @@ const packageDir = join(scriptDir, "..");
  * version docs when the project cuts a new version (patch = fix line,
  * minor = feature line, per semver).
  */
-export const RELEASE_BASE = "0.1.1";
+export const RELEASE_BASE = "0.1.2";
 
 /** Fixed UTC+8 offset so CI (usually UTC) and local builds stamp the same clock. */
 const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;

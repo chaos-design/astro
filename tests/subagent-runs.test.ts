@@ -190,16 +190,14 @@ test("RUN HISTORY and LOG markers read the single attribution source", () => {
   );
 
   assert.match(model, /export function getSubagentAttribution/);
-  assert.match(app, /eventAgentMark\(event, subagentGraph\)/);
   assert.match(app, /className="run-history__subagent-tag"/);
   assert.match(app, /className="run-history__main-tag"/);
   assert.match(app, /className="run-history__parent-link"/);
-  assert.match(app, /"atomic-log__role-icon"/);
+  assert.doesNotMatch(app, /atomic-log__role-icon/);
   assert.match(app, /className="toolbar-agent-badge"/);
   assert.match(styles, /\.run-history__tags \.run-history__subagent-tag/);
   assert.match(styles, /\.run-history__tags \.run-history__main-tag/);
-  assert.match(styles, /\.atomic-log__role-icon \{/);
-  assert.match(styles, /\.atomic-log__role-icon\.is-subagent \{/);
+  assert.doesNotMatch(styles, /\.atomic-log__role-icon \{/);
   assert.match(styles, /\.toolbar-agent-badge \{/);
   assert.match(styles, /\.run-history__tags \.run-history__parent-link/);
 });
@@ -268,22 +266,24 @@ test("main/subagent switching lives in the canvas toolbar, not the LOG header", 
 
   assert.match(app, /useState<MessageAgentFocus>\(\{ kind: "main" \}\)/);
   assert.match(app, /storageKeys\.subagentView/);
-  assert.match(app, /<AgentScopeSwitcher/);
   assert.match(app, /<AgentScopeSelect/);
   assert.match(app, /agentSwitchTargets\(activeSession\.key, subagentMessageGraph\)/);
-  assert.match(switcher, /className="agent-scope-switcher"/);
-  assert.match(switcher, /role="group"/);
-  assert.match(switcher, /aria-pressed=\{active\}/);
+  assert.match(switcher, /className="agent-scope-select"/);
+  assert.match(switcher, /aria-haspopup="listbox"/);
+  assert.match(switcher, /role="listbox"/);
+  assert.match(switcher, /className="agent-switch-menu"/);
   assert.doesNotMatch(app, /atomic-log__agent-toggle/);
   assert.doesNotMatch(styles, /atomic-log__agent-toggle/);
-  // The switcher sits inside the shared canvas toolbar summary line.
+  // The switcher lives inside the agent header block, mounted by the
+  // trajectory header (topology keeps its single title row).
   const toolbar = app.slice(
-    app.indexOf('className="canvas-toolbar'),
+    app.indexOf('One "icon AgentName n events" caption'),
     app.indexOf('className="runtime-canvas-stack'),
   );
-  assert.match(toolbar, /<AgentScopeSwitcher/);
-  assert.match(styles, /\.agent-scope-switcher \{/);
-  assert.match(styles, /\.toolbar-context \{/);
+  assert.match(toolbar, /<AgentScopeSelect/);
+  assert.match(styles, /\.agent-switch-menu \{/);
+  assert.match(styles, /\.agent-switch-item \{/);
+  assert.match(styles, /\.trajectory-header__agent \{/);
   assert.match(settings, /onSubagentViewChange/);
   assert.match(settings, /画布顶栏的 MAIN \/ SUB AGENT 切换控件/);
 });
@@ -328,11 +328,10 @@ test("topology subdomain and Agent view consume the canonical attribution", () =
   const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   assert.match(agentView, /getSubagentAttribution/);
-  assert.match(app, /<AgentScopeSwitcher/);
   assert.match(app, /<AgentScopeSelect/);
-  assert.match(styles, /\.agent-scope-switcher__chip/);
-  assert.match(styles, /\.agent-step__subagent/);
   assert.match(styles, /\.agent-scope-select \{/);
+  assert.match(styles, /\.agent-switch-item \{/);
+  assert.match(styles, /\.agent-step__subagent/);
   assert.match(styles, /\.agent-context-bar/);
   assert.match(styles, /\.agent-flow-block/);
 });

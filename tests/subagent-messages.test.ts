@@ -225,7 +225,7 @@ test("write-parent steps keep trigger and data passing without a child session",
     }),
     event(base, "wp-spawn", "main-1", {
       eventName: "SubagentStart",
-      payload: { ...attribution, task: "Inspect the failing test" },
+      payload: { ...attribution, description: "Interrogate PR46: UI wiring", task: "Inspect the failing test" },
     }),
     event(base, "wp-child-step", "main-1", {
       eventName: "AgentMessage",
@@ -241,6 +241,7 @@ test("write-parent steps keep trigger and data passing without a child session",
   const [link] = graph.links;
   assert.equal(link.childSessionKey, null);
   assert.equal(link.childSessionId, "pi-child-3");
+  assert.equal(link.description, "Interrogate PR46: UI wiring");
   assert.equal(link.outbound?.source, "spawn");
   assert.equal(link.outbound?.text, "Inspect the failing test");
   assert.equal(link.inbound?.source, "stop");
@@ -436,18 +437,17 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
 
   assert.match(app, /buildSubagentMessageGraph\(/);
   assert.match(app, /const subagentMessageGraph = useMemo/);
-  assert.match(app, /<AgentScopeSwitcher/);
   assert.match(app, /<AgentScopeSelect/);
-  assert.match(app, /className="toolbar-context /);
-  assert.match(app, /<AgentContextBar/);
+  // The agent header block (with the MAIN / SUB AGENT switcher) is mounted in
+  // the trajectory header only: topology keeps its single title row.
+  assert.match(app, /className="trajectory-header__agent"/);
+  assert.match(app, /className="agent-header-block"/);
+  assert.match(app, /agent-header-block"[\s\S]{0,3200}<AgentContextBar/);
   assert.match(app, /className="run-history__subagent-tag"[\s\S]{0,900}SUB AGENT ·/);
   assert.match(app, /className="run-history__main-tag"[\s\S]{0,900}MAIN ·/);
   assert.match(app, /className="toolbar-agent-badge"/);
   assert.match(app, /className="toolbar-summary__stream-text"/);
-  assert.match(app, /"atomic-log__role-icon"/);
-  assert.match(app, /data-agent-role=\{agentMark\.role\}/);
-  assert.match(app, /title=\{agentTitle\}/);
-  assert.match(app, /atomic-log__key[\s\S]{0,500}atomic-log__role-icon/);
+  assert.doesNotMatch(app, /atomic-log__role-icon/);
   assert.doesNotMatch(app, /atomic-log__subagent-tag/);
   assert.doesNotMatch(app, /atomic-log__main-tag/);
   assert.match(app, /TRIGGERED BY/);
@@ -457,19 +457,37 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /FAN-OUT/);
   assert.match(app, /FAN-IN/);
   assert.match(app, /data-flow="fanout"/);
-  assert.match(switcher, /aria-label="主 \/ 子 Agent 切换"/);
-  assert.match(switcher, /data-agent-role=\{target\.role\}/);
+  assert.match(switcher, /aria-label="切换主 \/ 子 Agent"/);
+  assert.match(switcher, /data-agent-role=\{active\.role\}/);
   assert.match(switcher, /SUB AGENT/);
-  assert.match(switcher, /if \(!targets\.some\(\(target\) => target\.role === "subagent"\)\) \{\s*\n\s*return null;/);
+  assert.match(switcher, /if \(children\.length === 0\) \{\s*\n\s*return null;/);
   assert.match(switcher, /GitFork/);
   assert.match(switcher, /Bot/);
+  assert.match(switcher, /role="listbox"/);
+  assert.match(switcher, /"agent-switch-item"/);
+  assert.match(switcher, /AgentScopeSelect/);
   assert.match(switcher, /export function AgentContextBar/);
-  assert.match(switcher, /function ContextSegment/);
-  assert.match(switcher, /agent-context-seg/);
+  assert.match(switcher, /function ContextCell/);
+  assert.match(switcher, /agent-context-grid/);
+  assert.match(switcher, /agent-context-cell/);
+  assert.match(switcher, /export function agentReturnState/);
   assert.match(switcher, /export function AgentScopeSelect/);
-  assert.match(switcher, /aria-label="切换主 \/ 子 Agent"/);
-  assert.match(switcher, /className="agent-scope-select__control"/);
-  assert.match(switcher, /0 · 无子 Agent/);
+  assert.match(switcher, /className="agent-switch-menu"/);
+  assert.match(switcher, /className="agent-switch-item__avatar"/);
+  assert.match(switcher, /describeSubagentFanin/);
+  assert.match(switcher, /describeMessageDataPass/);
+  assert.match(switcher, /link\?\.description \|\| target\.name/);
+  assert.match(switcher, /data-role=\{target\.role\}/);
+  assert.match(switcher, /className="agent-scope-select__meta"/);
+  assert.match(switcher, /agent-context-cell__tip/);
+  assert.match(switcher, /agent-switch-item__tip/);
+  assert.match(switcher, /agent-switch-item__tip-title/);
+  assert.match(switcher, /agent-switch-item__tip-row/);
+  assert.match(switcher, /className="agent-switch-item__state"/);
+  assert.match(switcher, /agent-switch-item__spinner/);
+  assert.match(styles, /\.agent-switch-item__state\[data-state="running"\]/);
+  assert.match(styles, /\.agent-switch-item__tip-row/);
+  assert.match(styles, /@keyframes agent-switch-spin/);
   assert.doesNotMatch(switcher, /if \(!isChild && fanout\.length === 0\)/);
   assert.match(app, /GitFork/);
   assert.match(app, /hostDiffers/);
@@ -492,13 +510,193 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(transcript, /TRIGGERED BY/);
   assert.match(styles, /\.agent-context-bar \{/);
   assert.match(styles, /\.toolbar-agent-badge \{/);
-  assert.match(styles, /\.agent-context-seg \{/);
-  assert.match(styles, /\.atomic-log__role-icon \{/);
+  assert.match(styles, /\.agent-context-grid \{/);
+  assert.match(styles, /\.agent-context-cell \{/);
+  assert.match(styles, /\.toolbar-agent-status,/);
+  assert.match(styles, /\.agent-transcript__subagent-pill \{/);
+  assert.match(styles, /\.agent-comm-menu \{/);
+  assert.doesNotMatch(styles, /\.atomic-log__role-icon \{/);
   assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 27px 6px/);
   assert.match(styles, /\.agent-scope-select \{/);
-  assert.match(styles, /\.agent-scope-select__control \{/);
-  assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="main"\]/);
-  assert.match(styles, /\.agent-scope-switcher__chip\.is-active\[data-agent-role="subagent"\]/);
+  assert.match(styles, /\.agent-switch-menu \{/);
+  assert.match(styles, /\.agent-switch-item \{/);
+  assert.match(styles, /\.agent-switch-item__avatar\[data-role="subagent"\]/);
+  assert.match(styles, /\.agent-context-bar \{[\s\S]*?flex: 0 1 auto/);
   assert.doesNotMatch(styles, /\.agent-identity-card/);
   assert.match(styles, /\.agent-flow-block \{/);
+  assert.match(transcript, /isAgentTool/);
+  assert.match(transcript, /"agent-step--agent-tool"/);
+  assert.match(styles, /\.agent-step\.agent-step--agent-tool \{/);
+  assert.match(styles, /\.agent-step__call-bar-desc \{[\s\S]*?text-align: left/);
+  assert.match(styles, /\.agent-step__call-name \{[\s\S]*?flex: 0 0 auto/);
+});
+
+test("late SubagentStart/Stop mirrors after the run terminal still bind to the trigger message", () => {
+  const [base] = createDemoEvents(now);
+  const child = {
+    parentSessionId: "main-1",
+    subagentAgent: "general-purpose",
+    subagentHandle: "agent_a1",
+    subagentSessionId: "child-1",
+  };
+  const events = [
+    event(base, "p1", "main-1", {
+      eventName: "UserPromptSubmit",
+      capturedAt: new Date(now).toISOString(),
+      payload: { prompt: "Launch a child" },
+    }),
+    event(base, "done", "main-1", {
+      eventName: "Stop",
+      capturedAt: new Date(now + 1_000).toISOString(),
+      payload: { responseText: "done" },
+    }),
+    event(base, "spawn", "main-1", {
+      eventName: "SubagentStart",
+      capturedAt: new Date(now + 2_000).toISOString(),
+      payload: { ...child, prompt: "do work", description: "Worker task" },
+    }),
+    event(base, "end", "main-1", {
+      eventName: "SubagentStop",
+      capturedAt: new Date(now + 3_000).toISOString(),
+      payload: { ...child, description: "Worker task", result: "Child report" },
+    }),
+    event(base, "child-prompt", "child-1", {
+      eventName: "UserPromptSubmit",
+      capturedAt: new Date(now + 2_100).toISOString(),
+      payload: { ...child, prompt: "do work" },
+    }),
+  ];
+  const { sessions, promptRunsBySession, graph } = buildGraph(events);
+  const main = sessions.find((session) => session.id === "main-1")!;
+  const mainRun = promptRunsBySession.get(main.key)![0];
+  const [link] = graph.links;
+
+  // The late mirrors join the run that launched them (traceable in LOG /
+  // AGENT RECORD) instead of reading 未捕获; both spawned and returned, so
+  // the run settles back onto its terminal state.
+  assert.equal(mainRun.events.length, 4);
+  assert.equal(mainRun.status, "complete");
+  assert.equal(mainRun.events.at(-1)?.eventName, "SubagentStop");
+  assert.equal(link.parentMessageKey, mainRun.key);
+  assert.equal(link.parentMessageTitle, "Launch a child");
+  assert.equal(link.spawnSequence, 3);
+  assert.equal(link.description, "Worker task");
+  assert.equal(link.returned, true);
+  assert.equal(link.inbound?.source, "stop");
+  assert.equal(link.inbound?.text, "Child report");
+  assert.equal(link.outbound?.source, "spawn");
+  assert.equal(link.outbound?.text, "do work");
+});
+
+test("inbound data pass prefers the child's result over the task description", () => {
+  const pass = readMessageDataPass(
+    {
+      parentSessionId: "main-1",
+      subagentSessionId: "child-1",
+      description: "Worker task",
+      result: "Final child report",
+    },
+    "stop",
+    "evt-2",
+  );
+  assert.equal(pass?.text, "Final child report");
+  assert.deepEqual(pass?.fields, [{ label: "description", value: "Worker task" }]);
+});
+
+test("AGENT RECORD renders the communication panel and one unified header block", () => {
+  const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
+  const surface = readFileSync(
+    new URL("../src/components/payload-surface.tsx", import.meta.url),
+    "utf8",
+  );
+  const transcript = readFileSync(
+    new URL("../src/components/agent-transcript.tsx", import.meta.url),
+    "utf8",
+  );
+  const communication = readFileSync(
+    new URL("../src/components/agent-communication.tsx", import.meta.url),
+    "utf8",
+  );
+  const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+  assert.match(app, /className="agent-header-block"/);
+  assert.match(app, /className="toolbar-agent-status"/);
+  assert.match(app, /agentReturnState/);
+  assert.match(app, /className="agent-header-block"[\s\S]{0,2600}<AgentContextBar/);
+  assert.match(transcript, /<AgentCommunicationPanel/);
+  // The child navigator no longer renders inside the transcript: the status
+  // bar only carries the pill, the navigator lives in the AGENT FLOW panel.
+  assert.doesNotMatch(surface, /<AgentCommunicationPanel/);
+  assert.doesNotMatch(communication, /agent-comm-panel is-child/);
+  assert.match(communication, /agent-transcript__subagent-pill/);
+  assert.match(communication, /agent-comm-menu/);
+  // The panel is titled "Sub Agents"; the old "SUB AGENT TASKS" caption is
+  // gone (the list is obviously sub-agent tasks).
+  assert.match(communication, /<span>Sub Agents<\/span>/);
+  assert.doesNotMatch(communication, /AGENT FLOW/);
+  assert.doesNotMatch(communication, /SUB AGENT TASKS/);
+  assert.match(communication, /<PopoverTrigger/);
+  assert.match(transcript, /graph=\{subagentGraph\}/);
+  assert.match(transcript, /summary=\{agentSummary\}/);
+  assert.match(communication, /export function AgentCommunicationPanel/);
+  assert.match(communication, /Sub Agent/);
+  assert.match(communication, /查看子 Agent 消息/);
+  // The card itself is the action: the old right-hand arrow button and the
+  // "查看消息 →" copy are both gone, as is the in-panel child navigator.
+  assert.doesNotMatch(communication, /查看消息 →/);
+  assert.doesNotMatch(communication, /agent-comm-card__open/);
+  assert.doesNotMatch(communication, /<ChildNavigator/);
+  assert.doesNotMatch(communication, /返回 MAIN ·/);
+  assert.doesNotMatch(communication, /上一个子 Agent/);
+  assert.doesNotMatch(communication, /下一个子 Agent/);
+  // The main card is the "back to MAIN" click target and the active child is
+  // highlighted in the list; tag chips carry the sub-agent type and its id.
+  assert.match(communication, /回到 MAIN/);
+  assert.match(communication, /agent-comm-card", active && "is-active"/);
+  assert.match(communication, /<PassHoverCard/);
+  assert.match(communication, /agent-pass-tip/);
+  assert.match(communication, /agent-flow-tag is-type/);
+  assert.match(communication, /agent-flow-tag is-id/);
+  assert.match(communication, /"is-direction"/);
+  // The hover card carries more dimensions than the text: state + capture
+  // source, positions / identities / session ids / seq / event, the trigger
+  // message, and the fields (short as chips, long as rows, text deduplicated).
+  assert.match(communication, /agent-pass-tip__state/);
+  assert.match(communication, /agent-pass-tip__meta/);
+  assert.match(communication, /agent-pass-tip__trigger/);
+  assert.match(communication, /agent-pass-tip__row/);
+  assert.match(communication, /PASS_SOURCE_LABEL/);
+  assert.match(communication, /childSessionId/);
+  assert.match(communication, /parentSessionId/);
+  assert.match(communication, /触发消息/);
+  assert.doesNotMatch(communication, /SUB AGENT · /);
+  assert.match(communication, /下发 · 主 → 子/);
+  assert.match(communication, /回传 · 子 → 主/);
+  assert.match(communication, /describeSubagentFanout/);
+  assert.match(communication, /describeSubagentFanin/);
+  assert.match(communication, /没有子 Agent 任务/);
+  assert.match(communication, /agent-flow__fixed/);
+  assert.match(styles, /\.agent-header-block \{/);
+  assert.match(styles, /\.agent-comm-card \{/);
+  assert.match(styles, /\.agent-pass-tip \{/);
+  assert.match(styles, /\.agent-flow-tag \{/);
+});
+
+test("a failed child surfaces the host error instead of the task label", () => {
+  const pass = readMessageDataPass(
+    {
+      parentSessionId: "main-1",
+      subagentSessionId: "child-1",
+      description: "Worker task",
+      subagentStatus: "failed",
+      error: "quota exhausted",
+    },
+    "stop",
+    "evt-3",
+  );
+  assert.equal(pass?.text, "quota exhausted");
+  assert.deepEqual(
+    pass?.fields.map((field) => field.label),
+    ["description", "subagentStatus"],
+  );
 });

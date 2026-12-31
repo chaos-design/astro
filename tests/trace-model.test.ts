@@ -1347,8 +1347,82 @@ test("a stop-level failure stays failed when progress noise follows it", () => {
 
   const [promptRun] = buildSessionPromptRuns(sessions[0]);
   assert.equal(promptRun.status, "failed");
-  // The prompt window truncates at the stop-level failure event.
-  assert.equal(promptRun.events.at(-1)?.eventName, "StopFailure");
+  // The prompt window truncates at the stop-level failure event for run
+  // *state*, but a trailing agent mirror still joins the run as flow data
+  // (it cannot resurrect the failed status — no unreturned spawn).
+  assert.equal(promptRun.status, "failed");
+  assert.equal(promptRun.events.at(-1)?.eventName, "SubagentStop");
+});
+
+test("late subagent mirrors revive a finished message until fan-in lands", () => {
+  const base = {
+    source: "zcode",
+    workspaceId: "workspace",
+    cwd: "/tmp/workspace",
+    payload: {},
+  };
+  const attribution = {
+    parentSessionId: "s-late",
+    subagentAgent: "worker",
+    subagentHandle: "w1",
+    subagentSessionId: "child-late",
+  };
+  const build = (withStop: boolean) => {
+    const list = [
+      {
+        ...base,
+        id: "prompt",
+        sessionId: "s-late",
+        eventName: "UserPromptSubmit",
+        capturedAt: "2026-09-08T08:00:00.000Z",
+        payload: { prompt: "Run the task" },
+      },
+      {
+        ...base,
+        id: "stop",
+        sessionId: "s-late",
+        eventName: "Stop",
+        capturedAt: "2026-09-08T08:00:10.000Z",
+        payload: { reason: "timeout" },
+      },
+      {
+        ...base,
+        id: "spawn",
+        sessionId: "s-late",
+        eventName: "SubagentStart",
+        capturedAt: "2026-09-08T08:00:12.000Z",
+        payload: { ...attribution, prompt: "delegated work" },
+      },
+    ];
+    if (withStop) {
+      list.push({
+        ...base,
+        id: "collect",
+        sessionId: "s-late",
+        eventName: "SubagentStop",
+        capturedAt: "2026-09-08T08:00:20.000Z",
+        payload: { ...attribution, result: "child report" },
+      });
+    }
+    return buildSessionPromptRuns(buildSessions(list)[0])[0];
+  };
+
+  // While a spawned child has not returned, the message is not really over:
+  // it runs again (clock advancing to the newest mirror) with the original
+  // timeout kept as context.
+  const running = build(false);
+  assert.equal(running.status, "active");
+  assert.equal(running.terminalReason, null);
+  assert.match(running.statusDetail ?? "", /1 个子 Agent 执行中/);
+  assert.match(running.statusDetail ?? "", /原任务 completed/);
+  assert.equal(running.events.at(-1)?.eventName, "SubagentStart");
+
+  // Once the child returned, the fan-in data is in and the run settles back
+  // onto its terminal state.
+  const settled = build(true);
+  assert.equal(settled.status, "complete");
+  assert.equal(settled.terminalReason, "completed");
+  assert.equal(settled.events.at(-1)?.eventName, "SubagentStop");
 });
 
 test("a transient network failure revives the run when progress resumes", () => {

@@ -20,6 +20,8 @@ import type {
 } from "./agent-view";
 import { durationHeatClass, formatDurationMs } from "./duration-label";
 import { latestTodoList, type TodoItem } from "./todo-list";
+
+export type { TodoItem };
 import {
   resolveInputPayload,
   resolveOutputPayload,

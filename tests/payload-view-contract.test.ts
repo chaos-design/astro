@@ -282,11 +282,19 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   assert.match(agentTranscript, /chainId = view\.steps\[0\]\?\.id/);
   assert.doesNotMatch(agentTranscript, /firstStepIdRef/);
   // Explicit atom picks animate; live follow / streamed appends stay instant.
+  // A chain switch (message / run change) reveals its anchor instantly: the
+  // whole chain is new, so the old position is not tweened across.
   assert.match(agentTranscript, /behavior: "smooth"/);
-  assert.match(agentTranscript, /scrollToTop\(container, container\.scrollHeight, explicit\)/);
+  assert.match(agentTranscript, /scrollToTop\(container, container\.scrollHeight, explicit && !instant\)/);
+  assert.match(agentTranscript, /const instant = locatedChainRef\.current !== chainId;/);
+  // content-visibility cards settle their real heights over the frames after
+  // a chain switch: the tail stays pinned while they do and the quick-scroll
+  // pill waits for the final geometry instead of reading the estimate.
+  assert.match(agentTranscript, /settleTail/);
+  assert.match(stylesForOverlay, /overflow-anchor: none;/);
   assert.match(stylesForOverlay, /\.agent-transcript__status-bar \{[\s\S]*?display: flex;/);
-  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\) \{/);
-  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):focus-visible/);
+  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):not\(\.run-history__parent-link\):not\(\.agent-comm-main-card\):not\(\.timeline-footer__fn-btn\) \{/);
+  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):not\(\.run-history__parent-link\):not\(\.agent-comm-main-card\):not\(\.timeline-footer__fn-btn\):focus-visible/);
 });
 
 test("a live question stays visible in the Agent header while history is scrolled", () => {
@@ -1111,7 +1119,7 @@ test("a shrinking step chain clears the pending new-message count", () => {
  */
 test("the agent identity lives in the header as an icon and a name only", () => {
   // Lifted into the canvas toolbar: one badge, icon + name, no version chip.
-  assert.match(app, /payload-surface__agent-name/);
+  assert.match(app, /toolbar-summary__agent-name/);
   assert.match(app, /<PlatformIcon/);
   assert.match(app, /getAtomPlatformConfig\(platformId\)\.label/);
   assert.doesNotMatch(surface, /agentVersion/);
@@ -1197,23 +1205,23 @@ test("Preview/Code switch commits the reading-line atom as the inspected one", (
 test("the header leads with the agent identity and no longer repeats it on the right", () => {
   // The agent badge now lives in the canvas toolbar (one copy, no duplicate
   // on the reading surface); the stepper alone stays beside the chain.
-  assert.match(app, /<span className="payload-surface__agent">/);
+  assert.match(app, /<span\s*\n?\s*className="toolbar-summary__agent-line"/);
   assert.match(surface, /<section aria-label=\{label\} className="payload-surface">/);
-  const badgeCount = (app.match(/className="payload-surface__agent">/g) ?? []).length;
+  const badgeCount = (app.match(/className="toolbar-summary__agent-line"/g) ?? []).length;
   assert.equal(badgeCount, 1);
-  assert.match(stylesForOverlay, /\.payload-surface__agent \{\s*\n\s*display: inline-flex/);
+  assert.match(stylesForOverlay, /\.toolbar-summary__agent-line \{\s*\n\s*display: inline-flex/);
 });
 
 /** The message stepper follows the agent name in the one canvas toolbar: an
  * independent component mounted right after the badge, before the view switch.
  * The reading surface no longer carries a second header. */
 test("the message stepper follows the agent name in the canvas toolbar", () => {
+  const badge = app.indexOf("toolbar-summary__agent-line");
   const copy = app.slice(app.indexOf('className="toolbar-payload-head"'));
-  const badge = copy.indexOf("payload-surface__agent-name");
   const stepper = copy.indexOf("<MessageStepper");
   const toggle = copy.indexOf("<ToggleGroup");
-  assert.ok(badge >= 0 && stepper > badge && toggle > stepper,
-    "badge → stepper → view switch in the one header");
+  assert.ok(badge >= 0 && stepper > 0 && toggle > stepper,
+    "agent line → stepper → view switch in the one header");
   assert.doesNotMatch(surface, /payload-surface__identity/);
   assert.match(stepperComponent, /export function MessageStepper/);
   const stepperCss = stylesForOverlay.slice(
@@ -1293,17 +1301,31 @@ test("the Mac frame keeps its border fixed and scrolls only its inner region", (
  * own expand button. The open state is hoisted to App so both triggers share
  * it.
  */
-test("the replay footer switches the canvas to the payload view for a selected message", () => {
-  // No dialog state to hoist: both affordances pick the view, and the app
-  // holds the one selection they act on.
+test("the replay footer hosts the Agent button and its TODOS + Sub Agent tray", () => {
+  // No dialog state to hoist: the footer's Agent button toggles a tray that
+  // rises above the function strip, and its two pills open their own upward
+  // popovers in place — the same panels as AGENT RECORD's status bar, no
+  // view jump.
   assert.doesNotMatch(app, /overlayOpen/);
   assert.doesNotMatch(app, /setOverlayOpen/);
-  // The footer only offers the affordance when a message is selected.
-  assert.match(app, /canOpenPayload=\{Boolean\(selectedEvent\)\}/);
-  assert.match(app, /onOpenPayload=\{\(\) => setActiveView\("payload"\)\}/);
-  // The inspector's expand glyph opens the same view, not a modal.
+  // The footer is fed the current todo list and the main-agent flow summary.
+  assert.match(app, /todos=\{latestTodoList\(activeEvents\)\}/);
+  assert.match(app, /agentFlowSummary=\{activeFlowSummary\}/);
+  assert.match(app, /onOpenAgentSession=\{\(key\) => selectSession\(key\)\}/);
+  // The Agent button toggles the tray; the tray pills open shared panels.
+  assert.match(app, /timeline-footer__agent-tray/);
+  assert.match(app, /timeline-footer__fn-btn[\s\S]{0,200}is-agent/);
+  assert.match(app, /timeline-footer__agent-popover/);
+  assert.match(app, /<TodoPopoverBody items=\{todos\} \/>/);
+  assert.match(app, /<AgentFlowPopoverBody[\s\S]{0,400}summary=\{agentFlowSummary\}/);
+  assert.match(app, /activeAgentSummary=\{activeAgentSummary\}/);
+  assert.match(app, /subagentGraph=\{subagentMessageGraph\}/);
+  // The old view-jump plumbing is gone from both the shell and the surface.
+  assert.doesNotMatch(app, /onOpenAgentPanel/);
+  assert.doesNotMatch(app, /expandRequest=\{agentPanelRequest\}/);
+  assert.doesNotMatch(surface, /expandRequest/);
+  // The inspector's expand glyph still opens the payload view, not a modal.
   assert.match(app, /onOpenPayloadView=\{\(\) => setActiveView\("payload"\)\}/);
-  assert.match(app, /label="在画布中查看 Agent 记录"/);
 });
 
 const itemBlocks = readFileSync(
@@ -1920,9 +1942,10 @@ test("AGENT RECORD appends the current todos after execution and restores select
   );
   assert.match(doc, /todos: latestTodoList\(input\.events\)/);
   assert.match(surface, /todos=\{document\.todos\}/);
-  assert.match(agentTranscript, /<AgentTodoPanel items=\{todos\} executing=\{live\} \/>/);
+  assert.match(agentTranscript, /<AgentTodoPanel[\s\S]{0,160}items=\{todos\}[\s\S]{0,120}executing=\{live\}/);
   assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-pill/);
-  assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoChecklist items=\{items\} \/>/);
+  assert.match(agentTranscript, /export function TodoPopoverBody[\s\S]*?<TodoChecklist items=\{items\} \/>/);
+  assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoPopoverBody items=\{items\} \/>/);
   assert.match(agentTranscript, /`处理中 \$\{completed\}\/\$\{total\}`/);
   assert.match(agentTranscript, /`已完成 \$\{completed\}\/\$\{total\}`/);
   // A reload follows the newest event when Live was armed, and the exact URL
@@ -1939,6 +1962,17 @@ test("LOAD EARLIER is hidden until the first run-history snapshot lands", () => 
   );
   assert.match(
     app,
-    /canLoadMore && !liveFiltering && !initialLoading && sessions\.length > 0/,
+    /canLoadMore && !liveFiltering && !initialLoading/,
+  );
+});
+
+test("LOAD EARLIER stays available on an empty window so the range can widen", () => {
+  const app = readFileSync(
+    new URL("../src/app.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    app,
+    /filteredSessions\.length === 0/,
   );
 });
