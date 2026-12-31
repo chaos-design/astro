@@ -525,6 +525,7 @@ export function SettingsDialog({
   questionPanelMode,
   retention,
   retentionScope,
+  subagentView,
   taskCompletionChime,
   theme,
   onActiveViewChange,
@@ -540,6 +541,7 @@ export function SettingsDialog({
   onRetentionChange,
   onRetentionPreview,
   onRetentionPrune,
+  onSubagentViewChange,
   onTaskCompletionChimeChange,
   onThemeChange,
 }: {
@@ -556,6 +558,7 @@ export function SettingsDialog({
   retention: RetentionPreference;
   /** The service's data directory, shown as the sweep's only scope. */
   retentionScope: string;
+  subagentView: "main" | "subagent";
   taskCompletionChime: boolean;
   theme: Theme;
   onActiveViewChange: (view: ActiveView) => void;
@@ -571,6 +574,7 @@ export function SettingsDialog({
   onRetentionChange: (next: RetentionPreference) => void;
   onRetentionPreview: (days: number) => Promise<RetentionPreview>;
   onRetentionPrune: (days: number) => Promise<RetentionPruneResult>;
+  onSubagentViewChange: (view: "main" | "subagent") => void;
   onTaskCompletionChimeChange: (value: boolean) => void;
   onThemeChange: (theme: Theme) => void;
 }) {
@@ -723,6 +727,24 @@ export function SettingsDialog({
                 value={liveView}
                 onChange={onLiveViewChange}
               />
+              <div className="settings-field">
+                <div className="settings-field__copy">
+                  <strong>消息列表默认视角</strong>
+                  <span>
+                    打开主会话时默认查看主 Agent 或子 Agent 的消息；切换会话会重置。画布顶栏的 MAIN / SUB AGENT 切换控件可随时切换并在各视图生效。
+                  </span>
+                </div>
+                <ChoiceGroup
+                  label="消息列表默认视角"
+                  value={subagentView}
+                  columns={2}
+                  onChange={onSubagentViewChange}
+                  options={[
+                    { id: "main", label: "主 Agent" },
+                    { id: "subagent", label: "子 Agent" },
+                  ]}
+                />
+              </div>
               <RetentionField
                 onChange={onRetentionChange}
                 onPreview={onRetentionPreview}

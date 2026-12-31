@@ -86,7 +86,7 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 
 ## 4. 规范事件类型
 
-当前识别 17 类核心规范事件：
+当前识别 18 类核心规范事件：
 
 | 类别 | 事件 | 语义 |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ ASTRO 事件协议把不同编码智能体的生命周期、消息、工具和�
 | 会话 | `SessionEnd` | 会话明确结束。 |
 | 会话 | `Interrupt` | 会话或轮次被中止、取消或打断。 |
 | 交互 | `UserPromptSubmit` | 用户提交一轮输入；同文案重复提交也必须保留。 |
+| 模型输入 | `ModelPrompt` | 模型请求发出前读取到的完整 prompt 状态快照（版本），见 §9.1。 |
 | 消息 | `AgentMessage` | 智能体中间或最终可见消息。 |
 | 消息 | `Reasoning` | 来源提供的推理摘要或推理更新。 |
 | 工具 | `PreToolUse` | 工具调用开始。 |
@@ -262,6 +263,57 @@ source::sessionId
 
 `parentId`、`payload.agent_id`、`payload.subagent_id` 等来源字段用于识别委派关系。ASTRO 会为观测到的子智能体动态建立执行域；没有直接事件证据的中间原子会明确标记为 `INFERRED`。
 
+#### 6.3.1 子会话捕获契约（issue #42）
+
+主 Agent 派生的子 Agent 若拥有独立会话，子会话按既有「每会话一个目录」的 JSONL 布局写入，并由子会话首条事件（或每条事件）的 payload 携带 #36 canonical 归因键：
+
+```json
+{
+  "parentSessionId": "<主会话 id>",
+  "subagentAgent": "<宿主名>",
+  "subagentHandle": "<spawn 句柄>",
+  "subagentSessionId": "<自身真实会话 id>"
+}
+```
+
+主会话的 `SubagentStart` payload 同带这些键；两条链在 `parentSessionId` + `subagentSessionId` 上互为镜像，配对即 `Set` 等值判断，**不发明新键**。缺失的字段整项缺省，不写空值占位。前端唯一读取器是 `src/lib/trace-model.ts` 的 `getSubagentAttribution`（按事件 WeakMap 缓存）；`messageSubagent` 标记、RUN HISTORY / LOG 行、Agent 视图徽标与拓扑子域全部经它派生，绝不由事件名猜测。消息级的主/子身份、触发消息、fan-out / fan-in 分组与数据传递统一由 `src/lib/subagent-messages.ts` 从该读取器与子运行索引派生（见 §6.3.4）。
+
+#### 6.3.2 逐宿主 spawn 证据表
+
+| host | mode | spawnEvidence | coverage |
+| --- | --- | --- | --- |
+| `pi` | `write-parent` | `SubagentStart`；env `PI_SUBAGENT_DEPTH` / `PI_SUBAGENT_STACK` / `PI_SUBAGENT_DELEGATION` 与会话 JSONL `pi-subagent:delegation`；handleFields `parentSessionId` / `childSessionId` / `agent` / `handle` | `full` |
+| `deepseek` | `independent` | `session/created`、`session/event`、`session/disposed` 的 `session.header.parentSession` → `parentId`，`subagentSessionId = session.id`，`subagentAgent = "deepseek"` | `partial` |
+| `claude` | `none` | `SubagentStart` / `SubagentStop` hook 无子会话 id | `none` |
+| `workbuddy` | `none` | `SubagentStart` / `SubagentStop` / `TeammateIdle` hook 仅带 `--event=`，无 stdin payload | `none` |
+| `chatgpt` | `none` | `SubagentStart` / `SubagentStop` hook 无子会话 id | `none` |
+| `opencode` | `none` | 当前全局事件订阅无 parent 字段证据 | `none` |
+| `zcode` | `independent` | `~/.zcode/cli/agents/<parentSessionId>/agent_*/metadata.json`（`childSessionId` / `profileId` / `description` / `prompt` / `status` / `parentToolUseId` / `createdAt` / `outputFile`；目录可用 `ASTRO_ZCODE_AGENTS_DIR` 改写）+ 子会话自己的 `~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl`（`querySource: "subagent"`）；父会话镜像 `SubagentStart` / `SubagentStop` | `partial` |
+
+未列入 `full` / `partial` 的宿主维持现状，零回归；证据表随宿主能力更新，不预先声明覆盖。
+
+#### 6.3.3 呈现决策（Q1–Q4）
+
+- **Q1 子会话模式**：允许共存。Pi = `write-parent`（维持现状）；DeepSeek = `independent` + canonical 归因关联。
+- **Q2 呈现形态**：子会话作为 RUN HISTORY 独立行（主会话 Prompt 线程之外），带 `SUB AGENT · <名称>` 消息类型标记、`PARENT` 父会话跳转与 `FAN-OUT i/N` / `FAN-IN i/N` 位置；主 Agent 行显式带 `MAIN · <source>`，不再重复显示同名的 `AGENT <source>`（仅当子 Agent 名称与宿主 source 不同才补宿主标签）。无归因的孤儿行退化为普通行，不猜归属。
+- **Q3 live 语义**：子运行计入 `N LIVE`，完全复用 `isLiveRunStatus` / `isFreshLiveRun` / `collectLiveRunKeys` / `scopeLiveRunIndex` / `pinLiveRunHistory`，不生长第二套判定。
+- **Q4 主子切换**：`MAIN / SUB AGENT` 切换控件放在画布顶栏第二行（`canvas-toolbar` 的 `toolbar-context`，与 `MAIN · <source> · N events` 同一行），覆盖 EXECUTION TOPOLOGY / RUN TRAJECTORY / AGENT RECORD 三视图，不再占用右边狭窄的 LOG 列表头。所有视图共用同一个富下拉（`AgentScopeSelect`，Popover 实现）：触发按钮显示当前角色（MAIN / SUB AGENT）、任务名（子 Agent 取捕获的 `description`）与 FAN-OUT / FAN-IN 计数，点开的菜单列出 MAIN 与当前主会话的全部子运行——每项带角色头像、任务标题、Agent 类型 / handle / 运行状态、`FAN-OUT i/N`、`FAN-IN i/N` 与 `↓`/`↑` 双向数据摘要；**仅在存在子运行时渲染，没有子运行整个控件不展示（不存在禁用占位）**。切换只写根状态 `messageAgentFocus` 并重投影既有选择，不新增视图面；偏好 `ASTROX_SUBAGENT_VIEW` 默认 `main`、按会话重置。顶栏第二行的会话信息读作**一个带边框的块**（`agent-header-block`）：先是带角色图标（Bot=MAIN、GitFork=SUB AGENT）的角色徽标与名称/handle/事件数（子会话额外带返回状态章：已返回 / 运行中 · 等待返回 / 等待中 / 失败 / 已终止，与通信面板共用 `agentReturnState` 单一判定），随后是 **2×2 迷你信息栅格**——主会话四格为 `FAN-OUT n` / `FAN-IN r/n` / `↓ 下发 o` / `↑ 回传 i`（无子 Agent 时为 0 值，不隐藏、header 形状不变）；子会话为 `← MAIN` 回跳 + `FAN-OUT i/N` / `FAN-IN i/M 或 待返回` / `↓ 下发` / `↑ 回传` 摘要。每格悬停 title 给**完整明细**：主会话 FAN-OUT 格列出全部子 Agent（名称、handle、状态、位置、触发消息），FAN-IN 格列出已返回/未返回清单，下发/回传格逐子 Agent 给全文；子会话格带触发消息与关联键。触发消息与 LINK 关联键收进悬停 title，不再单独占段。
+
+#### 6.3.4 消息关联、fan-out / fan-in 与数据传递
+
+`src/lib/subagent-messages.ts` 是消息级主子关系的唯一派生模块，输入只有会话池、`getSubagentAttribution` 与子运行索引；不改写 `TraceEvent`、不新增持久字段。
+
+- **关联单元（`SubagentMessageLink`）**：按 canonical `origin`（`subagentSessionId` → `subagentHandle` → `subagentAgent` → `parentSessionId`）聚合；映射 `parentSessionId ↔ subagentSessionId` 与 `subagentHandle`，并指向子会话行（独立子会话存在时）与父会话行。
+- **触发消息**：父会话中包含 `SubagentStart` 的 Prompt run（消息）即触发消息，记录其 `messageKey` / `title` / `index` 与 spawn 在父会话的 1-based LOG 序号；没有镜像 `SubagentStart` 时触发消息留空并显示「未捕获」，不猜测归属。
+- **fan-out / fan-in 分组**：同一父会话 + 同一触发消息派生出的子 Agent 组成一个 fan-out 组（`{ groupKey, index, total }`）；该组内捕获到 `SubagentStop` 的子 Agent 组成 fan-in 组（`{ groupKey, index, total }`），未返回者显式显示 `PENDING`。
+- **数据传递**：
+  - 下发（main → child）：优先读 `SubagentStart` payload 中除归因键（`parentSessionId` / `subagentAgent` / `subagentHandle` / `subagentSessionId` / `runtime` / `parentId`）以外的字段（主文本取 `prompt` / `task` / `message` 等）；payload 只有归因键时回退到子会话首条 `UserPromptSubmit`；write-parent 模式在父会话内按同一 origin 查找。
+  - 回传（child → main）：优先读 `SubagentStop` payload 的非归因字段，缺失时回退到子会话最后一条 `AgentMessage` 或 `Stop` 的响应文本。
+  - 全部缺失时界面显示「未捕获」或「等待返回（未捕获 SubagentStop）」，绝不编造。
+- **迟到事件归属与复活**：prompt run 在终止事件处关闭，宿主在运行结束后才写入的迟到 `SubagentStart` / `SubagentStop` 镜像仍在 `session.events` 里；派生把它们并入其前的 prompt run（触发消息不读「未捕获」，LOG / AGENT RECORD 可追溯这些交接）。只要镜像里还有未返回的 `SubagentStart`，该消息就不算真正结束：run 重新变回 `active`（状态细节写 `N 个子 Agent 执行中（原任务 <终态原因>）`，时钟走到最新镜像）；fan-in 全部落地后 run 回落到原终态并携带更新后的数据。已关闭的 run 不会被普通噪声（非镜像事件）重开。
+- **主文本按键方向取值**：下发（spawn / child-prompt）优先 `prompt` / `task` / `message` / `query` / `instructions` / `description`…；回传（stop / child-reply）优先 `result` / `output` / `response` / `responseText` / `responsePreview` / `last_assistant_message` / `message` / `summary` / `content` / `text` / `error`。`description` 在 stop 方向只作为普通字段保留，不再把任务标签误当成回传数据；失败的子 Agent 优先显示宿主记录的 `error`。
+- **呈现**：RUN HISTORY 行显式标记 `MAIN · <agent>` 或 `SUB AGENT · <name>`（不重复同名宿主标签），展示 `FAN-OUT` / `FAN-IN` 与父跳转；角色 / PARENT / FAN 标签与 `AGENT` / `STATUS` 等普通标签共用同一套芯片样式（角色只以安静的文字色区分，不再用更重的底色框），悬停卡补充 `ROLE` / `TRIGGERED BY` / `CORRELATION` / `DATA TO CHILD` / `DATA FROM CHILD`；LOG 行不再在名称前放角色文字徽标：角色标记是**事件键（event key）之后**的一个小图标（主 Agent=Bot、子 Agent=GitFork，按角色着色），悬停图标的 `title` 给出完整身份、触发者、关联键、fan-in/out 与数据摘要；点击行仍按既有选中态定位（可追溯即可）；画布顶栏第二行把会话信息渲染为一个块（见 Q4）。AGENT RECORD 在转录上方渲染 **`AgentCommunicationPanel`（AGENT 通信）**：正文只保留一行纤细头部（`AGENT 通信` 标签 + 下拉触发按钮 `{n} 个子任务 · 已返回 r/n · ↓o ↑i`），任务卡收进**浮层下拉**（`agent-comm-menu`，不占正文高度）——卡片内容不变：任务名、`FAN-OUT i/N`、返回状态、Agent 类型 / handle、触发消息与 `↓ 下发` / `↑ 回传` 摘要（悬停全文），点击整卡即切到该子 Agent 的消息；子会话渲染兄弟导航（`← 返回 MAIN`、`子任务 i/N`、上一个 / 下一个子 Agent）并带同一返回状态章，另有触发消息、组内位置与双向数据全文；无可关联内容时整个面板不渲染。消息步骤卡片不再给主 Agent 步骤加 `MAIN` 徽标，子会话自己的步骤也不逐个加 `SUB AGENT` 徽标；只有主时间线里的 Agent-to-Agent 通信（子 Agent 的回复消息与本会话的 `SubagentStart` / `SubagentStop` 交接）才在卡片头部带 `SUB AGENT · <name>` 标记，`SubagentStart` / `SubagentStop` 步骤额外渲染 FAN-OUT / FAN-IN 结构化块（路由、触发消息、关联键、同组兄弟、双向数据与打开子会话入口）。所有派生只经 `src/lib/subagent-messages.ts`。
+
 ### 6.4 轮次关系
 
 优先使用显式 `turnId`。来源没有轮次 ID 时，轨迹模型会依据提示词、停止和事件顺序推断轮次边界。推断结果只用于展示，不会回写原始事件。
@@ -376,6 +428,39 @@ max(已记录跨度, 当前时间 - 开始时间)
 
 字符串形式的工具参数会优先尝试 JSON 解析，解析失败则保留原字符串。
 
+### 9.1 模型输入快照（`ModelPrompt`）
+
+`ModelPrompt` 携带 `payload.modelPrompt`：宿主在模型请求发出时提供的完整 prompt 状态快照（一个版本）。只捕获宿主提供的证据；宿主不提供时不产生该事件（零回归），也不用已捕获事件重建一份「伪完整 prompt」。本事件不承载结果内容：助手回复与工具结果仍归既有 `AgentMessage` / 工具事件，`history` 只按 `messageId` 锚定既有事件，不复制正文。
+
+| 字段 | 说明 |
+| --- | --- |
+| `version` | 同一 Agent（按归因分组）会话内单调递增的版本序号，从 1 开始 |
+| `parentVersion` | 上一版本序号；`null` 表示链首 |
+| `executedAt` | 宿主提供的模型读取 / 请求发出时刻（ISO 8601）。缺失时消费端退化为事件 `capturedAt` 并标 `executedAtInferred: true`，不静默混同 |
+| `change.kind` | 产生该版本的变更类型：`initial` / `system` / `tool` / `history` / `memory`，可组合为 `system+tool` |
+| `change.inferred` | 采集端按与上一版的结构差异推导时为 `true`；宿主直接提供时为 `false` |
+| `system` | `{ text, source? }`；宿主未暴露 system prompt 时整块缺省 |
+| `tools` | `[{ name, description? }]`；按 `name` 对齐 |
+| `history` | `[{ role, messageId, contentLength }]`；不复制结果正文 |
+| `memory` | `[{ id, label, content? }]`；宿主不暴露记忆 / 规则通道时整块缺省，不造空数组 |
+| `postCompaction` / `compactEventId` | 压缩后的首个版本为 `true`，并指向同轮 `PostCompact` 事件 id |
+| `requestMeta` | `{ model?, requestId? }` |
+| `truncated` / `truncatedBytes` | 超出体积上限时截断并带可见标注，不静默截断 |
+
+变更点驱动：与上一版无结构差异的请求不产生新版本。版本只在同一 Agent 的序列内浏览与对比（跨 Agent 对比不做）；压缩后的历史变更与 `PreCompact` / `PostCompact` 同轮关联。前端版本序列、断链与 diff 只有一份定义（`src/lib/model-prompt.ts` 的 `buildModelPromptSequences` / `diffModelPrompt`），预览走 `payloadToMarkdown`，不造第二渲染器。
+
+宿主能力矩阵（v1 只实现 `pi`；其余宿主零回归，不产生占位）：
+
+| 宿主 | 完整请求 | 仅 messages | 初始状态 | 压缩后 | 通道 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| pi | ✅ | ✅ | ✅ | ✅ | `before_provider_request` + `before_agent_start` + `session_compact` | 首个覆盖宿主；provider payload 为最终序列化请求 |
+| opencode | ⚠️ 部分 | ✅ | ✅ | ✅ | 插件 hook / 服务器事件 | 仅 system 可观测，无工具声明；v1 不覆盖 |
+| claude | ❌ | ✅ | ❌ | TBD | hook（`transcript_path`） | hook 层拿不到请求体；transcript 无 system / tools；v1 不覆盖 |
+| zcode | ❌ | ⚠️ 尾部窗口 | ❌ | ✅ | rollout `model-io-*.jsonl` | 有 `tools` 与尾部 messages 窗口，无 system prompt；不冒充完整 prompt，v1 不覆盖 |
+| chatgpt / deepseek / workbuddy / 其他 | ❌ | ❌ | ❌ | ❌ | 无模型输入 hook | 零回归 |
+
+体积策略：`system.text` ≤ 256 KiB、单个 tool `description` ≤ 8 KiB、单条 `memory.content` ≤ 64 KiB；超限截断并置 `truncated` / `truncatedBytes`。`history` 不存正文，因此天然有界。
+
 ## 10. 写入前脱敏
 
 以下键名会递归替换为 `[redacted]`：authorization、cookie、password、passwd、secret、API key、access token、refresh token、credential 和 private key 的常见写法。
@@ -478,6 +563,23 @@ max(已记录跨度, 当前时间 - 开始时间)
   不会被撇在后面。
 - **fail-open**：文件缺失、行损坏、状态目录只读都只损失那一次读取，hook
   不会失败；两级补采（转录尾 + 持久 rollout）各自幂等。
+
+**ZCode 子 Agent 补采**：ZCode 给每个派生的子 Agent 建独立子会话，宿主持久化在
+`~/.zcode/cli/agents/<parentSessionId>/agent_*/metadata.json`（`childSessionId` /
+`profileId` / `description` / `prompt` / `status` / `parentToolUseId` / `createdAt` /
+`completedAt` / `outputFile`）与 `~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl`。
+`plugin/zcode-rollout.cjs` 的 `recoverZcodeSubagents` 在每次 hook 里按 metadata 为每个子
+Agent 建立普通独立会话（`SessionStart` + `UserPromptSubmit`（以 `description` 作为任务标题，
+完整 prompt 留在父 `SubagentStart` 的 `payload.prompt`）+ 该子 rollout 补采的
+`Reasoning` / `AgentMessage` + 终态 `Stop` / `StopFailure` / `Interrupt`），每条子事件带
+canonical 归因键与 `parentId`；同时在父时间线镜像 `SubagentStart`（含 `prompt` /
+`description` / `profileId` / `parentToolUseId`）与 `SubagentStop`（含 `result`（读
+`outputFile`，上限 256 KiB）/ `subagentStatus` / `error`）。状态写入
+`zcode-subagent-state-<parentSessionId>.json`，增量、幂等、fail-open；宿主 UI 中显示为
+`General Purpose` 的子 Agent 因此进入 RUN HISTORY / 顶栏切换列表 / fan-out 与 fan-in
+数据链路。
+旧捕获（恢复逻辑上线前录制的会话）用 `scripts/backfill-zcode-subagents.cjs` 补采：默认 dry-run，
+`--apply` 后经 canonical recorder 写入，事件 id 稳定、可重复执行。
 
 ### 12.2 保留策略（retention）
 

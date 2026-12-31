@@ -42,6 +42,10 @@ import type {
   PayloadDocument,
   PayloadScope,
 } from "@/lib/payload-document";
+import type {
+  SessionAgentSummary,
+  SubagentMessageGraph,
+} from "@/lib/subagent-messages";
 import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
 import { renderMarkdownPreview } from "@/lib/markdown-preview";
 import {
@@ -382,6 +386,15 @@ export type PayloadSurfaceProps = {
    * jump to it once, exactly like an in-view pick.
    */
   locateRequest?: number;
+  /** Active session's main / child identity summary (message correlation). */
+  agentSummary?: SessionAgentSummary | null;
+  /** The one message graph for step badges and fan-out / fan-in blocks. */
+  subagentGraph?: SubagentMessageGraph | null;
+  /** Switch to another session from a child link in the transcript. */
+  onOpenSession?: (sessionKey: string) => void;
+  /** Shared timestamp formatters (LOG clock / date), for model prompt versions. */
+  formatClock: (timestamp: string | number) => string;
+  formatDate: (timestamp: string | number) => string;
 };
 
 export function PayloadSurface({
@@ -401,6 +414,11 @@ export function PayloadSurface({
   selectedEventId,
   loading = false,
   locateRequest = 0,
+  agentSummary = null,
+  subagentGraph = null,
+  onOpenSession,
+  formatClock,
+  formatDate,
 }: PayloadSurfaceProps) {
   const {
     atoms,
@@ -1255,21 +1273,29 @@ export function PayloadSurface({
           )}
         >
           {viewMode === "agent" ? (
-            <AgentTranscript
-              view={agentView}
-              selectedEventId={selectedEventId || null}
-              onSelectEvent={handleAgentSelectEvent}
-              questionBinding={questionBinding}
-              questionEventId={questionEventId}
-              live={agentRunExecuting}
-              apiBase={apiBase}
-              locateRequest={agentLocateRequest}
-              runDurationMs={agentRunDurationMs}
-              runState={agentRunState}
-              onActiveEventChange={setContentActiveEventId}
-              onReturnToBottom={onReturnToBottom}
-              todos={document.todos}
-            />
+            <>
+              <AgentTranscript
+                view={agentView}
+                selectedEventId={selectedEventId || null}
+                onSelectEvent={handleAgentSelectEvent}
+                questionBinding={questionBinding}
+                questionEventId={questionEventId}
+                live={agentRunExecuting}
+                apiBase={apiBase}
+                locateRequest={agentLocateRequest}
+                runDurationMs={agentRunDurationMs}
+                runState={agentRunState}
+                onActiveEventChange={setContentActiveEventId}
+                onReturnToBottom={onReturnToBottom}
+                todos={document.todos}
+                agentSummary={agentSummary}
+                subagentGraph={subagentGraph}
+                onOpenSession={onOpenSession}
+                modelPrompt={document.modelPrompt}
+                formatClock={formatClock}
+                formatDate={formatDate}
+              />
+            </>
           ) : viewMode === "preview" ? (
             <div className="payload-surface__preview-grid">
               {preview.showQuestion ? (

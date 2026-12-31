@@ -86,8 +86,14 @@ function payloadsFromEntry(entry, options) {
       cwd,
       source,
       capturedAt,
+      ...(options.attribution?.parentId
+        ? { parentId: options.attribution.parentId }
+        : {}),
       nativeEventName: "zcode-rollout",
       payload: {
+        ...(options.attribution && typeof options.attribution === "object"
+          ? options.attribution
+          : {}),
         client: source,
         recoveredFrom: "zcode-rollout",
         transcriptKey: `${base}:${kind}`,
@@ -133,6 +139,8 @@ function recoverZcodeRollout(options) {
     environment = process.env,
     source = "zcode",
     stateDirectory,
+    attribution = null,
+    cwd = null,
     now = new Date().toISOString(),
   } = options;
   if (!stateDirectory) {
@@ -216,8 +224,9 @@ function recoverZcodeRollout(options) {
     }
     for (const payload of payloadsFromEntry(entry, {
       sessionId,
-      cwd: null,
+      cwd,
       source,
+      attribution,
       now,
     })) {
       const key = payload.payload.transcriptKey;
@@ -236,12 +245,556 @@ function recoverZcodeRollout(options) {
   return payloads;
 }
 
+const SUBAGENT_STATE_FILE = "zcode-subagent-state.json";
+const TERMINAL_SUBAGENT_STATUSES = new Set([
+  "completed",
+  "failed",
+  "stopped",
+  "cancelled",
+  "canceled",
+  "error",
+  "interrupted",
+]);
+const MAX_OUTPUT_BYTES = 256 * 1024;
+
+function zcodeAgentsDirectory(environment = {}) {
+  const configured = stringValue(environment.ASTRO_ZCODE_AGENTS_DIR).trim();
+  return (
+    configured ||
+    path.join(require("node:os").homedir(), ".zcode", "cli", "agents")
+  );
+}
+
+function isoOr(value, fallback) {
+  const parsed = Date.parse(stringValue(value));
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : fallback;
+}
+
+function readJsonFile(file) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function readOutputText(metadata) {
+  const file = stringValue(metadata?.outputFile).trim();
+  if (!file) {
+    return "";
+  }
+  try {
+    const stats = fs.statSync(file);
+    if (!stats.isFile() || stats.size <= 0) {
+      return "";
+    }
+    const length = Math.min(stats.size, MAX_OUTPUT_BYTES);
+    const buffer = Buffer.alloc(length);
+    const fd = fs.openSync(file, "r");
+    try {
+      fs.readSync(fd, buffer, 0, length, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return buffer.toString("utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * ZCode persists every message/part of each (child) session in its local
+ * SQLite database (~/.zcode/cli/db/db.sqlite) — the durable record the
+ * rollout file only mirrors for main turns. Child sessions never fire hooks,
+ * so their model replies / tool calls are read from here when the parent
+ * hook runs. Read-only, fail-open: a missing DB, an unavailable sqlite module
+ * or a schema change yields no events, never a failed hook.
+ */
+function zcodeDbPath(environment = {}) {
+  const configured = stringValue(environment.ASTRO_ZCODE_DB_PATH).trim();
+  if (configured) {
+    return configured;
+  }
+  return path.join(path.dirname(zcodeAgentsDirectory(environment)), "db", "db.sqlite");
+}
+
+let sqliteModule;
+function loadSqlite() {
+  if (sqliteModule !== undefined) {
+    return sqliteModule;
+  }
+  try {
+    const originalEmit = process.emitWarning;
+    process.emitWarning = () => {};
+    try {
+      sqliteModule = require("node:sqlite");
+    } finally {
+      process.emitWarning = originalEmit;
+    }
+  } catch {
+    sqliteModule = null;
+  }
+  return sqliteModule;
+}
+
+const DB_PART_LIMIT = 600;
+
+function dbRowsForSession(dbPath, sessionId) {
+  const sqlite = loadSqlite();
+  if (!sqlite || typeof sqlite.DatabaseSync !== "function") {
+    return [];
+  }
+  if (!dbPath || !fs.existsSync(dbPath)) {
+    return [];
+  }
+  let db;
+  try {
+    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+  } catch {
+    return [];
+  }
+  try {
+    const statement = db.prepare(
+      `select p.id as partId, p.message_id as messageId, p.time_created as created,
+              p.data as partData, m.data as msgData
+         from part p join message m on m.id = p.message_id
+        where p.session_id = ?
+        order by p.time_created, p.sequence, p.id`,
+    );
+    const rows = statement.all(sessionId) || [];
+    return rows.length > DB_PART_LIMIT
+      ? rows.slice(rows.length - DB_PART_LIMIT)
+      : rows;
+  } catch {
+    return [];
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // Closing a short-lived read handle must never fail the hook.
+    }
+  }
+}
+
+function isoFromMs(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0
+    ? new Date(parsed).toISOString()
+    : fallback;
+}
+
+/**
+ * Canonical events for one child session recovered from ZCode's message store:
+ * assistant replies -> AgentMessage, reasoning -> Reasoning, tool parts ->
+ * PreToolUse + PostToolUse / PostToolUseFailure. Ids are stable per part, so
+ * repeated hook drains dedupe in the repository.
+ */
+function recoverZcodeChildMessages(options) {
+  const {
+    childSessionId,
+    parent,
+    environment = {},
+    source = "zcode",
+    attribution = {},
+    cwd = null,
+    now = new Date().toISOString(),
+  } = options;
+  const base = `zcode-subagent-db:${childSessionId}`;
+  const rows = dbRowsForSession(zcodeDbPath(environment), childSessionId);
+  const events = [];
+  for (const row of rows) {
+    let part;
+    let message;
+    try {
+      part = JSON.parse(row.partData);
+      message = JSON.parse(row.msgData);
+    } catch {
+      continue;
+    }
+    if (!part || typeof part !== "object") {
+      continue;
+    }
+    const role = stringValue(message && message.role);
+    const created = isoFromMs(row.created, now);
+    const common = {
+      sessionId: childSessionId,
+      parentId: parent,
+      cwd,
+      source,
+      nativeEventName: "zcode-subagent",
+      payload: {
+        ...attribution,
+        client: source,
+        recoveredFrom: "zcode-db",
+      },
+    };
+    if (part.type === "reasoning") {
+      const text = stringValue(part.text).trim();
+      if (text) {
+        events.push({
+          ...common,
+          eventName: REASONING_EVENT,
+          id: `${base}:${row.partId}:reasoning`,
+          capturedAt: isoFromMs(part.time && part.time.end, created),
+          payload: {
+            ...common.payload,
+            transcriptKey: `${row.partId}:reasoning`,
+            messageId: `zcode-db-${row.messageId}`,
+            text,
+          },
+        });
+      }
+      continue;
+    }
+    if (part.type === "text") {
+      if (role !== "assistant") {
+        continue;
+      }
+      const text = stringValue(part.text).trim();
+      if (!text) {
+        continue;
+      }
+      events.push({
+        ...common,
+        eventName: MESSAGE_EVENT,
+        id: `${base}:${row.partId}:message`,
+        capturedAt: isoFromMs(part.time && part.time.end, created),
+        payload: {
+          ...common.payload,
+          transcriptKey: `${row.partId}:message`,
+          messageId: `zcode-db-${row.messageId}`,
+          message: text,
+          streamed: false,
+        },
+      });
+      continue;
+    }
+    if (part.type === "tool") {
+      const state = part.state && typeof part.state === "object" ? part.state : {};
+      const status = stringValue(state.status);
+      const tool = stringValue(part.tool) || stringValue(state.title);
+      const callId =
+        stringValue(part.callID).trim() ||
+        stringValue(state.callID).trim() ||
+        stringValue(part.id).trim() ||
+        String(row.partId || "");
+      if (!tool || !callId) {
+        continue;
+      }
+      const input = state.input === undefined ? {} : state.input;
+      const startedAt = isoFromMs(state.time && state.time.start, created);
+      const finishedAt = isoFromMs(state.time && state.time.end, created);
+      const toolCommon = {
+        sessionId: childSessionId,
+        parentId: parent,
+        cwd,
+        source,
+        toolName: tool,
+        toolUseId: callId,
+        nativeEventName: "zcode-subagent",
+      };
+      if (status === "completed" || status === "error") {
+        events.push({
+          ...toolCommon,
+          eventName: "PreToolUse",
+          id: `${base}:${row.partId}:pre`,
+          capturedAt: startedAt,
+          payload: {
+            ...common.payload,
+            hook_event_name: "PreToolUse",
+            tool_name: tool,
+            tool_input: input,
+            toolUseId: callId,
+            tool_use_id: callId,
+          },
+        });
+      }
+      if (status === "completed") {
+        events.push({
+          ...toolCommon,
+          eventName: "PostToolUse",
+          id: `${base}:${row.partId}:post`,
+          capturedAt: finishedAt,
+          payload: {
+            ...common.payload,
+            hook_event_name: "PostToolUse",
+            tool_name: tool,
+            tool_input: input,
+            tool_response: state.output === undefined ? "" : state.output,
+            toolUseId: callId,
+            tool_use_id: callId,
+          },
+        });
+      } else if (status === "error") {
+        events.push({
+          ...toolCommon,
+          status: "failed",
+          eventName: "PostToolUseFailure",
+          id: `${base}:${row.partId}:post`,
+          capturedAt: finishedAt,
+          payload: {
+            ...common.payload,
+            hook_event_name: "PostToolUseFailure",
+            tool_name: tool,
+            tool_input: input,
+            error: stringValue(state.error) || stringValue(state.output),
+            tool_response: state.output === undefined ? "" : state.output,
+            toolUseId: callId,
+            tool_use_id: callId,
+          },
+        });
+      }
+    }
+  }
+  return events;
+}
+
+/**
+ * Recover ZCode subagents from the host's durable per-child metadata plus each
+ * child's own rollout file.
+ *
+ * ZCode stores an independent child session per delegated agent:
+ *   ~/.zcode/cli/agents/<parentSessionId>/agent_<id>/metadata.json
+ * with childSessionId / profileId / description / prompt / status /
+ * parentToolUseId, and writes the child's model calls to
+ *   ~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl
+ * whose entries carry querySource "subagent".
+ *
+ * Each child becomes an ordinary session (its SessionStart / prompt / recovered
+ * reasoning+replies / terminal event) with the canonical #36 attribution keys,
+ * while the parent timeline mirrors SubagentStart / SubagentStop like every
+ * other independent-mode host. Reads are incremental, deduplicated through a
+ * state file and fail-open: missing/corrupt metadata or rollouts yield nothing.
+ */
+function recoverZcodeSubagents(options) {
+  const {
+    sessionId,
+    environment = process.env,
+    source = "zcode",
+    stateDirectory,
+    cwd: parentCwd = null,
+    now = new Date().toISOString(),
+  } = options;
+  const parent = stringValue(sessionId).trim();
+  if (!stateDirectory || !parent) {
+    return [];
+  }
+  const directory = path.join(zcodeAgentsDirectory(environment), parent);
+  let entries;
+  try {
+    entries = fs.readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const stateFile = path.join(
+    stateDirectory,
+    `${SUBAGENT_STATE_FILE.replace(".json", "")}-${sanitize(parent) || "session"}.json`,
+  );
+  const previous = readStateFile(stateFile);
+  const children =
+    previous && previous.children && typeof previous.children === "object"
+      ? { ...previous.children }
+      : {};
+  const payloads = [];
+  let changed = false;
+
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith("agent_")) {
+      continue;
+    }
+    const metadata = readJsonFile(path.join(directory, entry.name, "metadata.json"));
+    if (!metadata) {
+      continue;
+    }
+    const metadataParent = stringValue(metadata.parentSessionId).trim();
+    if (metadataParent && metadataParent !== parent) {
+      continue;
+    }
+    const childSessionId =
+      stringValue(metadata.childSessionId).trim() ||
+      `sess_subagent_${stringValue(metadata.agentId).trim() || entry.name}`;
+    const agentId =
+      stringValue(metadata.agentId).trim() || entry.name.replace(/^agent_/, "");
+    const profileId =
+      stringValue(metadata.profileId).trim() ||
+      stringValue(metadata.profileSnapshot?.name).trim() ||
+      "zcode";
+    const description = stringValue(metadata.description).trim();
+    const prompt = stringValue(metadata.prompt);
+    const metaCwd =
+      stringValue(metadata.cwd).trim() || stringValue(parentCwd).trim() || null;
+    const createdAt =
+      isoOr(metadata.createdAt, isoOr(metadata.updatedAt, now));
+    const attribution = {
+      parentSessionId: parent,
+      subagentAgent: profileId,
+      subagentHandle: agentId,
+      subagentSessionId: childSessionId,
+    };
+    const childAttribution = { ...attribution, parentId: parent };
+    const state = children[childSessionId] || {};
+    const status = stringValue(metadata.status).trim().toLowerCase();
+    const terminal = TERMINAL_SUBAGENT_STATUSES.has(status);
+
+    if (!state.started) {
+      payloads.push({
+        eventName: "SubagentStart",
+        id: `zcode-subagent-start:${parent}:${childSessionId}`,
+        sessionId: parent,
+        cwd: metaCwd,
+        source,
+        capturedAt: createdAt,
+        nativeEventName: "zcode-subagent",
+        payload: {
+          ...attribution,
+          ...(prompt ? { prompt } : {}),
+          ...(description ? { description } : {}),
+          profileId,
+          ...(metadata.parentToolUseId
+            ? { parentToolUseId: metadata.parentToolUseId }
+            : {}),
+        },
+      });
+      payloads.push({
+        eventName: "SessionStart",
+        id: `zcode-subagent-session-start:${childSessionId}`,
+        sessionId: childSessionId,
+        parentId: parent,
+        cwd: metaCwd,
+        source,
+        capturedAt: createdAt,
+        nativeEventName: "zcode-subagent",
+        payload: {
+          ...childAttribution,
+          client: source,
+          runtime: "ZCode",
+          ...(description ? { description } : {}),
+          profileId,
+        },
+      });
+      if (prompt.trim() || description) {
+        payloads.push({
+          eventName: "UserPromptSubmit",
+          id: `zcode-subagent-prompt:${childSessionId}`,
+          sessionId: childSessionId,
+        parentId: parent,
+          cwd: metaCwd,
+          source,
+          capturedAt: createdAt,
+          nativeEventName: "zcode-subagent",
+          payload: {
+            ...childAttribution,
+            client: source,
+            // The host's task label is what distinguishes the child row in
+            // RUN HISTORY; the full prompt stays on the parent SubagentStart.
+            prompt: description || prompt.trim(),
+            ...(description ? { description } : {}),
+            profileId,
+          },
+        });
+      }
+      state.started = true;
+      changed = true;
+    }
+
+    payloads.push(
+      ...recoverZcodeRollout({
+        sessionId: childSessionId,
+        environment,
+        source,
+        stateDirectory,
+        attribution: childAttribution,
+        cwd: metaCwd,
+        now,
+      }),
+    );
+    // Child sessions never fire hooks themselves: their replies, reasoning
+    // and tool calls live in ZCode's message store and are drained here.
+    payloads.push(
+      ...recoverZcodeChildMessages({
+        childSessionId,
+        parent,
+        environment,
+        source,
+        attribution: childAttribution,
+        cwd: metaCwd,
+        now,
+      }),
+    );
+
+    if (terminal && !state.terminal) {
+      const result = readOutputText(metadata);
+      const completedAt = isoOr(
+        metadata.completedAt,
+        isoOr(metadata.updatedAt, now),
+      );
+      const error = stringValue(metadata.error).trim();
+      if (!state.parentStopped) {
+        payloads.push({
+          eventName: "SubagentStop",
+          id: `zcode-subagent-stop:${parent}:${childSessionId}`,
+          sessionId: parent,
+          cwd: metaCwd,
+          source,
+          capturedAt: completedAt,
+          nativeEventName: "zcode-subagent",
+          payload: {
+            ...attribution,
+            ...(description ? { description } : {}),
+            ...(result ? { result } : {}),
+            subagentStatus: status,
+            ...(error ? { error } : {}),
+            profileId,
+          },
+        });
+        state.parentStopped = true;
+      }
+      const childStopEvent =
+        status === "failed"
+          ? "StopFailure"
+          : status === "stopped" || status === "interrupted"
+            ? "Interrupt"
+            : "Stop";
+      payloads.push({
+        eventName: childStopEvent,
+        id: `zcode-subagent-end:${childSessionId}`,
+        sessionId: childSessionId,
+        parentId: parent,
+        cwd: metaCwd,
+        source,
+        capturedAt: completedAt,
+        nativeEventName: "zcode-subagent",
+        payload: {
+          ...childAttribution,
+          client: source,
+          ...(result ? { responseText: result } : {}),
+          ...(error ? { error } : {}),
+        },
+      });
+      state.terminal = status;
+      changed = true;
+    }
+
+    children[childSessionId] = state;
+  }
+
+  if (changed) {
+    writeStateFile(stateFile, { path: directory, children });
+  }
+  return payloads;
+}
+
 module.exports = {
   MAX_DRAIN_BYTES,
   MESSAGE_EVENT,
   REASONING_EVENT,
   STATE_FILE,
+  SUBAGENT_STATE_FILE,
   payloadsFromEntry,
+  recoverZcodeChildMessages,
   recoverZcodeRollout,
+  recoverZcodeSubagents,
   rolloutPathFor,
+  zcodeAgentsDirectory,
 };

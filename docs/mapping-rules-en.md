@@ -37,7 +37,7 @@ Every effective rule carries a layer badge (builtin / local file / remote URL); 
 
 Closed vocabularies (an invalid document is rejected whole, never partially applied):
 
-- `event` / `then.eventName` ∈ the 17 canonical names in `docs/event-protocol-en.md` §4;
+- `event` / `then.eventName` ∈ the 18 canonical names in `docs/event-protocol-en.md` §4;
 - `then.atom` ∈ the atom id table;
 - `match` is a closed predicate vocabulary `eq` / `in` / `exists` / `gt` — no expressions, no scripts; **capture rules only**: a projection rule overlays the static atom landing table (the canvas routes by event name alone), so a projection rule whose `when.match` is non-empty is rejected by the validator — otherwise the canvas and the mapping-page preview would disagree on the same event;
 - `then.status` only writes the `status` field, never a new terminal/failure semantic; `then.rename` only renames fields; `then.drop` drops the whole event.

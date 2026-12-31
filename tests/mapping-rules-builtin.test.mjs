@@ -13,6 +13,9 @@ import { builtinEventAtomMap } from "../shared/mapping-rules.cjs";
 const HISTORICAL_TABLE = {
   SessionStart: "session-resume",
   UserPromptSubmit: "run",
+  // Added with issue #43: the model prompt snapshot lands on the existing
+  // model-invoke atom (no new atom, no new view).
+  ModelPrompt: "model-invoke",
   Reasoning: "model-invoke",
   PreToolUse: "tool-call",
   PostToolUse: "tool-result",

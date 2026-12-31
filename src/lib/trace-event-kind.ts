@@ -44,6 +44,7 @@ const traceEventKeys: Readonly<Record<string, string>> = {
   SessionEnd: "run.finish",
   Interrupt: "run.interrupt",
   UserPromptSubmit: "prompt.input",
+  ModelPrompt: "model.prompt",
   AgentMessage: "agent.message",
   Reasoning: "model.reasoning",
   PreToolUse: "tool.call",

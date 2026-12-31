@@ -31,6 +31,7 @@ test("installs a self-contained extension into the global extension directory", 
     for (const file of [
       "index.ts",
       "mapping.ts",
+      "model-prompt.ts",
       "claim.ts",
       "session.ts",
       "package.json",

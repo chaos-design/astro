@@ -42,6 +42,7 @@ const canonicalEventNames = new Map(
     "SessionStart",
     "SessionEnd",
     "UserPromptSubmit",
+    "ModelPrompt",
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",

@@ -56,6 +56,18 @@
 - Raw `TraceEvent` data is immutable. Status, duration, topology, and trajectory
   state are derived at read/render time; never rewrite or synthesize events.
 - One definition per concept:
+  - model prompt snapshots and their change sequence (issue #43): canonical
+    payload parsing, labels, summary and the single-state Markdown render live
+    only in `src/lib/model-prompt-state.ts` (called from `payloadToMarkdown`,
+    never a second renderer); the version sequence, chain breaks and
+    `diffModelPrompt` (block alignment for system / tools / history / memory,
+    the only diff source) live only in `src/lib/model-prompt.ts`; Pi capture,
+    normalization and change-kind inference live only in
+    `pi-plugin/model-prompt.ts`; the panel is
+    `src/components/model-prompt-panel.tsx`. `history` stores only `role` /
+    `messageId` / `contentLength`, never result bodies; a host exposing no
+    `modelPrompt` produces no placeholder; `ModelPrompt` lands on the existing
+    `model-invoke` atom (no new atom or view);
   - error/exception classification lives only in
     `src/lib/exception-events.ts`;
   - RUN HISTORY liveness lives only in `src/lib/run-history-state.ts`
@@ -334,7 +346,30 @@
     reader of Pi's payload spellings (`subagentSessionId` / `subagentHandle` /
     `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
     reuses it for reply grouping, so envelope-written test fixtures and
-    payload-written real captures cannot drift. A main-Agent step stays unmarked.
+    payload-written real captures cannot drift. Main-Agent steps carry an explicit `MAIN · <agent>` badge.
+    Issue #42 extends the same reader with canonical `parentSessionId` /
+    `subagentSessionId` / `handle`; `src/lib/subagent-runs.ts` derives
+    `messageSubagent`, the child-run index and `messageAgentFocus` from it only.
+    RUN HISTORY / LOG `SUB AGENT` markers, parent jumps, topology subdomains
+    and Agent view badges share that one source. Child runs reuse
+    `collectLiveRunKeys` / `scopeLiveRunIndex` / `pinLiveRunHistory` with no
+    second liveness rule; switching writes only `messageAgentFocus`, and only
+    `ASTROX_SUBAGENT_VIEW` (default `main`) is persisted. Message-level main /
+    child identity and names, triggering messages, fan-out / fan-in groups,
+    correlation keys and both data-passing directions derive only in
+    `src/lib/subagent-messages.ts` from the session pool, `getSubagentAttribution`
+    and the subagent run index (nothing guessed, no persisted-format change);
+    the canvas-toolbar `MAIN / SUB AGENT` switcher (one rich dropdown shared by
+    every view, rendered only when a child exists), the toolbar session card,
+    the `AgentCommunicationPanel` above the transcript, RUN HISTORY / the LOG
+    event-key role icon and the Agent view step role badges and FAN-OUT /
+    FAN-IN blocks all read that one module. A prompt run stays closed at its
+    terminal event, but a late `SubagentStart` / `SubagentStop` mirror still
+    binds to the prompt that launched it — and while a spawned child has not
+    returned, the run revives to `active` (detail `N sub agents running
+    (original <reason>)`) until the fan-in lands, then settles back onto its
+    terminal state; the inbound data pass prefers
+    result / output / response / error over the task description.
     The displayed message's execution
     time sits in the Agent transcript header: it reads the root display state
     (the same source the RUN HISTORY row reads — prompt-anchored,

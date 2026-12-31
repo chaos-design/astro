@@ -278,3 +278,182 @@ test("both ZCode adapter copies recover from the durable rollout", () => {
     assert.match(source, /recoverZcodeRollout\(/);
   }
 });
+
+test("ZCode subagent metadata and rollouts become attributed child sessions", () => {
+  const { recoverZcodeSubagents } = require("../plugin/zcode-rollout.cjs");
+  const os = require("node:os");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astro-zcode-subagent-"));
+  const agentsRoot = path.join(tmp, "agents");
+  const rolloutDir = path.join(tmp, "rollout");
+  const stateDir = path.join(tmp, "state");
+  const parentId = "sess_parent";
+  const childId = "sess_subagent_agent_child1";
+  const agentDir = path.join(agentsRoot, parentId, "agent_child1");
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.mkdirSync(rolloutDir, { recursive: true });
+  const outputFile = path.join(agentDir, "output.txt");
+  const metadata = {
+    agentId: "agent_child1",
+    childSessionId: childId,
+    parentSessionId: parentId,
+    parentToolUseId: "call_agent_1",
+    profileId: "general-purpose",
+    description: "Interrogate PR46: DeepSeek capture",
+    prompt: "Inspect the DeepSeek capture path",
+    cwd: "/tmp/astro-zcode",
+    status: "running",
+    createdAt: "2026-12-30T13:08:38.283Z",
+    updatedAt: "2026-12-30T13:08:38.283Z",
+    outputFile,
+  };
+  fs.writeFileSync(
+    path.join(agentDir, "metadata.json"),
+    JSON.stringify(metadata),
+  );
+  fs.writeFileSync(
+    path.join(rolloutDir, `model-io-${childId}.jsonl`),
+    JSON.stringify({
+      type: "model_io",
+      requestId: "req-sub-1",
+      attempt: 1,
+      querySource: "subagent",
+      sessionId: childId,
+      completedAt: "2026-12-30T13:08:48.000Z",
+      response: { reasoningText: "checking capture", text: "interim report" },
+    }) + "\n",
+  );
+  const env = {
+    ASTRO_ZCODE_AGENTS_DIR: agentsRoot,
+    ASTRO_ZCODE_ROLLOUT_DIR: rolloutDir,
+  };
+
+  const first = recoverZcodeSubagents({
+    sessionId: parentId,
+    environment: env,
+    source: "zcode",
+    stateDirectory: stateDir,
+  });
+  const parentStart = first.find(
+    (payload) => payload.eventName === "SubagentStart",
+  );
+  assert.equal(parentStart.sessionId, parentId);
+  assert.equal(parentStart.payload.parentSessionId, parentId);
+  assert.equal(parentStart.payload.subagentAgent, "general-purpose");
+  assert.equal(parentStart.payload.subagentHandle, "agent_child1");
+  assert.equal(parentStart.payload.subagentSessionId, childId);
+  assert.equal(parentStart.payload.description, "Interrogate PR46: DeepSeek capture");
+  assert.equal(parentStart.payload.prompt, "Inspect the DeepSeek capture path");
+
+  const childEvents = first.filter((payload) => payload.sessionId === childId);
+  assert.deepEqual(
+    childEvents.map((payload) => payload.eventName),
+    ["SessionStart", "UserPromptSubmit", "Reasoning", "AgentMessage"],
+  );
+  for (const event of childEvents) {
+    assert.equal(event.payload.parentSessionId, parentId);
+    assert.equal(event.payload.subagentSessionId, childId);
+    assert.equal(event.parentId, parentId);
+  }
+  const childPrompt = childEvents.find((event) => event.eventName === "UserPromptSubmit");
+  assert.equal(childPrompt.payload.prompt, "Interrogate PR46: DeepSeek capture");
+  assert.equal(first.some((payload) => payload.eventName === "SubagentStop"), false);
+
+  // A second read of unchanged metadata/rollout adds nothing.
+  assert.deepEqual(
+    recoverZcodeSubagents({
+      sessionId: parentId,
+      environment: env,
+      source: "zcode",
+      stateDirectory: stateDir,
+    }),
+    [],
+  );
+
+  // A terminal metadata status emits the parent SubagentStop mirror (with
+  // the output file result) and closes the child session exactly once.
+  fs.writeFileSync(outputFile, "Final child report");
+  fs.writeFileSync(
+    path.join(agentDir, "metadata.json"),
+    JSON.stringify({
+      ...metadata,
+      status: "completed",
+      completedAt: "2026-12-30T13:10:00.000Z",
+      updatedAt: "2026-12-30T13:10:00.000Z",
+    }),
+  );
+  const terminal = recoverZcodeSubagents({
+    sessionId: parentId,
+    environment: env,
+    source: "zcode",
+    stateDirectory: stateDir,
+  });
+  const parentStop = terminal.find(
+    (payload) => payload.eventName === "SubagentStop",
+  );
+  assert.equal(parentStop.sessionId, parentId);
+  assert.equal(parentStop.payload.result, "Final child report");
+  assert.equal(parentStop.payload.subagentStatus, "completed");
+  assert.equal(parentStop.payload.subagentSessionId, childId);
+  const childStop = terminal.find(
+    (payload) => payload.sessionId === childId && payload.eventName === "Stop",
+  );
+  assert.equal(childStop.payload.responseText, "Final child report");
+  assert.deepEqual(
+    recoverZcodeSubagents({
+      sessionId: parentId,
+      environment: env,
+      source: "zcode",
+      stateDirectory: stateDir,
+    }),
+    [],
+  );
+
+  // Failed metadata closes with StopFailure and the host error text.
+  const failedDir = path.join(agentsRoot, parentId, "agent_failed");
+  fs.mkdirSync(failedDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(failedDir, "metadata.json"),
+    JSON.stringify({
+      ...metadata,
+      agentId: "agent_failed",
+      childSessionId: "sess_subagent_agent_failed",
+      description: "Broken child",
+      prompt: "Run broken task",
+      status: "failed",
+      error: "provider quota exhausted",
+      outputFile: "",
+      createdAt: "2026-12-30T13:11:00.000Z",
+      completedAt: "2026-12-30T13:11:05.000Z",
+    }),
+  );
+  const failed = recoverZcodeSubagents({
+    sessionId: parentId,
+    environment: env,
+    source: "zcode",
+    stateDirectory: stateDir,
+  });
+  const failedStop = failed.find(
+    (payload) => payload.eventName === "StopFailure",
+  );
+  assert.equal(failedStop.sessionId, "sess_subagent_agent_failed");
+  assert.equal(failedStop.payload.error, "provider quota exhausted");
+  const failedParentStop = failed.find(
+    (payload) =>
+      payload.eventName === "SubagentStop" &&
+      payload.sessionId === parentId &&
+      payload.payload.subagentSessionId === "sess_subagent_agent_failed",
+  );
+  assert.equal(failedParentStop.payload.subagentStatus, "failed");
+});
+
+test("both ZCode adapter copies recover subagents from host metadata", () => {
+  for (const file of [
+    "plugin/zcode-adapter.cjs",
+    "zcode-plugin/plugin/zcode-adapter.cjs",
+  ]) {
+    const source = readFileSync(join(__dirname, "..", file), "utf8");
+    assert.match(source, /recoverZcodeSubagents\(/);
+  }
+});

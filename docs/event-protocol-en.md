@@ -84,7 +84,7 @@ Custom producers should use a durable product identifier rather than embedding a
 
 ## 4. Canonical Event Names
 
-ASTRO currently recognizes 17 core canonical events:
+ASTRO currently recognizes 18 core canonical events:
 
 | Category | Event | Meaning |
 | --- | --- | --- |
@@ -92,6 +92,7 @@ ASTRO currently recognizes 17 core canonical events:
 | Session | `SessionEnd` | Session explicitly ended. |
 | Session | `Interrupt` | Session or turn was aborted, cancelled, or interrupted. |
 | Interaction | `UserPromptSubmit` | A user submitted one turn, including repeated text. |
+| Model input | `ModelPrompt` | A snapshot (version) of the complete prompt the model read when a request was sent; see §9.1. |
 | Message | `AgentMessage` | Visible intermediate or final agent message. |
 | Message | `Reasoning` | Producer-provided reasoning summary or update. |
 | Tool | `PreToolUse` | Tool execution started. |
@@ -284,6 +285,58 @@ A `PreToolUse` event pairs with `PostToolUse` or `PostToolUseFailure` through `t
 
 `parentId` and source fields such as `agent_id` or `subagent_id` identify delegated work. ASTRO creates a dynamic execution domain for observed subagents. Structural steps without direct evidence are marked `INFERRED`.
 
+#### 6.3.1 Subagent session capture contract (issue #42)
+
+A child Agent with its own session is written into the existing "one directory per session" JSONL layout. Its first (or every) event payload carries the #36 canonical attribution keys:
+
+```json
+{
+  "parentSessionId": "<parent session id>",
+  "subagentAgent": "<host name>",
+  "subagentHandle": "<spawn handle>",
+  "subagentSessionId": "<this child's real session id>"
+}
+```
+
+The parent session's `SubagentStart` payload carries the same keys; the two chains mirror each other on `parentSessionId` + `subagentSessionId`, paired by `Set` equality with **no new keys**. Omitted fields are absent, never empty placeholders. The single frontend reader is `getSubagentAttribution` in `src/lib/trace-model.ts` (WeakMap-cached per event); `messageSubagent`, RUN HISTORY / LOG rows, Agent view badges and topology subdomains all derive from it, never from event names. Message-level role/name, triggering message, fan-out / fan-in groups and data passing are derived from that reader plus the subagent run index only in `src/lib/subagent-messages.ts` (see §6.3.4).
+
+#### 6.3.2 Per-host spawn evidence table
+
+| host | mode | spawnEvidence | coverage |
+| --- | --- | --- | --- |
+| `pi` | `write-parent` | `SubagentStart`; env `PI_SUBAGENT_DEPTH` / `PI_SUBAGENT_STACK` / `PI_SUBAGENT_DELEGATION` and session JSONL `pi-subagent:delegation`; handleFields `parentSessionId` / `childSessionId` / `agent` / `handle` | `full` |
+| `deepseek` | `independent` | `session.header.parentSession` on `session/created`, `session/event`, `session/disposed` → `parentId`, `subagentSessionId = session.id`, `subagentAgent = "deepseek"` | `partial` |
+| `claude` | `none` | `SubagentStart` / `SubagentStop` hooks carry no child session id | `none` |
+| `workbuddy` | `none` | `SubagentStart` / `SubagentStop` / `TeammateIdle` hooks pass `--event=` with no stdin payload | `none` |
+| `chatgpt` | `none` | `SubagentStart` / `SubagentStop` hooks carry no child session id | `none` |
+| `opencode` | `none` | current global event subscription exposes no parent field | `none` |
+| `zcode` | `independent` | `~/.zcode/cli/agents/<parentSessionId>/agent_*/metadata.json` (`childSessionId` / `profileId` / `description` / `prompt` / `status` / `parentToolUseId` / `createdAt` / `outputFile`; `ASTRO_ZCODE_AGENTS_DIR` overrides the root) + the child's own `~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl` (`querySource: "subagent"`); parent timeline mirrors `SubagentStart` / `SubagentStop` | `partial` |
+
+Hosts not marked `full` / `partial` keep today's behaviour with zero regression. The table tracks observed host capability; it does not pre-declare coverage.
+
+#### 6.3.3 Presentation decisions (Q1–Q4)
+
+- **Q1 session mode**: both modes coexist. Pi = `write-parent` (unchanged); DeepSeek = `independent` + canonical attribution.
+- **Q2 presentation**: child sessions are independent RUN HISTORY rows outside the parent's Prompt thread, carrying a `SUB AGENT · <name>` message-type marker, a `PARENT` jump and `FAN-OUT i/N` / `FAN-IN i/N` positions; main rows carry an explicit `MAIN · <source>` and no longer repeat the same-name `AGENT <source>` (the host tag is only added for a child whose name differs from the host source). Orphan rows without attribution degrade to ordinary rows; ownership is never guessed.
+- **Q3 live semantics**: child runs count in `N LIVE` and reuse `isLiveRunStatus`, `isFreshLiveRun`, `collectLiveRunKeys`, `scopeLiveRunIndex` and `pinLiveRunHistory` with no second liveness rule.
+- **Q4 main/sub switching**: the `MAIN / SUB AGENT` switcher lives on the canvas toolbar's second line (`canvas-toolbar`'s `toolbar-context`, beside `MAIN · <source> · N events`), covering EXECUTION TOPOLOGY, RUN TRAJECTORY and AGENT RECORD, instead of the cramped LOG header. Every view shares one rich dropdown (`AgentScopeSelect`, a Popover): the trigger shows the active role (MAIN / SUB AGENT), the task name (the child's captured `description`) and FAN-OUT / FAN-IN counts, and the menu lists MAIN plus every child run of the current main session — each row with a role avatar, task title, agent type / handle / status, `FAN-OUT i/N`, `FAN-IN i/N` and `↓` / `↑` data summaries; it renders **only when a child run exists — with no child runs the whole switcher is absent (no disabled placeholder)**. Switching writes only root state `messageAgentFocus` and re-projects existing selection; no new view surface. Preference `ASTROX_SUBAGENT_VIEW` defaults to `main` and resets per session. The toolbar's session facts read as **one bordered block** (`agent-header-block`): a role badge with an icon (Bot=MAIN, GitFork=SUB AGENT) plus name/handle/event count — a child additionally carries its return-state chip (returned / running · waiting / waiting / failed / terminated, the same `agentReturnState` the communication panel uses) — followed by a **2×2 mini-grid**: a main session shows `FAN-OUT n` / `FAN-IN r/n` / `↓ outbound o` / `↑ inbound i` (zero values stay visible so the header shape never shifts); a child shows the `← MAIN` return plus its own `FAN-OUT i/N` / `FAN-IN i/M or pending` / `↓ outbound` / `↑ inbound` snippets. Every cell's hover title carries the **complete detail** — the main grid's FAN-OUT cell lists every child (name, handle, state, position, trigger), FAN-IN lists returned and pending children, the data cells quote the full text per child; the child cells include the trigger message and correlation keys. TRIGGER and LINK live in the hover titles instead of taking their own segments.
+
+#### 6.3.4 Message correlation, fan-out / fan-in and data passing
+
+`src/lib/subagent-messages.ts` is the single derivation for message-level main/child relationships; its inputs are the session pool, `getSubagentAttribution` and the subagent run index. It never rewrites `TraceEvent` and adds no persisted field.
+
+- **Link (`SubagentMessageLink`)**: grouped by canonical `origin` (`subagentSessionId` → `subagentHandle` → `subagentAgent` → `parentSessionId`); it maps `parentSessionId ↔ subagentSessionId` and `subagentHandle`, and points at both the child session row (when independent) and the parent row.
+- **Triggering message**: the parent session's Prompt run (message) containing `SubagentStart` is the trigger; its `messageKey` / `title` / `index` and the spawn's 1-based LOG row in the parent are recorded. Without a mirrored `SubagentStart` the trigger stays empty and reads "not captured" — ownership is never guessed.
+- **fan-out / fan-in groups**: children spawned by the same parent session + triggering message form one fan-out group (`{ groupKey, index, total }`); children in that group with a captured `SubagentStop` form the fan-in group (`{ groupKey, index, total }`), while unreturned ones read `PENDING`.
+- **Data passing**:
+  - outbound (main → child): fields of the `SubagentStart` payload minus correlation keys (`parentSessionId` / `subagentAgent` / `subagentHandle` / `subagentSessionId` / `runtime` / `parentId`), with primary text from `prompt` / `task` / `message` etc.; when the payload carries only correlation keys it falls back to the child's first `UserPromptSubmit`; `write-parent` mode searches the parent timeline by the same origin.
+  - inbound (child → main): non-correlation fields of the `SubagentStop` payload, falling back to the child's last `AgentMessage` or the `Stop` response text.
+  - When nothing was captured the UI reads "not captured" or "waiting for return (no SubagentStop captured)"; nothing is invented.
+
+- **Late-event attribution and revival**: a prompt run closes at its terminal event, but mirrors written afterwards still join the prompt that launched them (the trigger never reads "not captured" because of slicing, and LOG / AGENT RECORD can trace the handoffs). While a spawned child has not returned, the message is not really over: the run returns to `active` (detail `N sub agents running (original <terminal reason>)`, clock advancing to the newest mirror); once fan-in lands the run settles back onto its terminal state carrying the updated data. Ordinary (non-mirror) noise never reopens a closed run.
+- **Direction-aware primary text**: outbound (spawn / child-prompt) prefers `prompt` / `task` / `message` / `query` / `instructions` / `description`…; inbound (stop / child-reply) prefers `result` / `output` / `response` / `responseText` / `responsePreview` / `last_assistant_message` / `message` / `summary` / `content` / `text` / `error`. On the stop side `description` stays an ordinary field, so a task label is never mistaken for returned data; a failed child surfaces the host-recorded `error`.
+- **Presentation**: RUN HISTORY rows carry an explicit `MAIN · <agent>` or `SUB AGENT · <name>` marker (never repeating a same-name host tag), show `FAN-OUT` / `FAN-IN` plus the parent jump; the role / PARENT / fan tags share the exact base chip styling of the `AGENT` / `STATUS` tags (the role reads through a quiet text accent instead of a heavier box), and the hover card adds `ROLE` / `TRIGGERED BY` / `CORRELATION` / `DATA TO CHILD` / `DATA FROM CHILD`; LOG rows no longer put a role text badge before the name: the role mark is a small icon right after the event key (Bot for main, GitFork for child, colored by role), whose hover `title` carries the full identity, trigger, correlation keys, fan-in/out and data summaries, while a click keeps the existing selection/locate tracing; the canvas toolbar's second line renders the session facts as one block (see Q4). AGENT RECORD renders the **`AgentCommunicationPanel` (AGENT communication)** above the transcript: the page keeps only one slim header row (`AGENT COMMUNICATION` label plus a dropdown trigger `{n} tasks · r/n returned · ↓o ↑i`) and the task cards open as a **floating dropdown** (`agent-comm-menu`, no page height spent) — each card keeps its content (task name, `FAN-OUT i/N`, return state, agent type / handle, trigger and `↓ outbound` / `↑ inbound` snippets with full text on hover; clicking a card opens that child's messages); on a child it renders sibling navigation (`← back to MAIN`, `task i/N`, previous / next subagent) with the same return-state chip plus the trigger, group position and both data directions in full; with nothing to correlate the whole panel is absent. Main-agent step cards carry no `MAIN` badge and a child session's own steps carry no per-step `SUB AGENT` badge; only agent-to-agent communication inside the main timeline (a child's reply message and the session's `SubagentStart` / `SubagentStop` handoffs) carries the `SUB AGENT · <name>` marker, and `SubagentStart` / `SubagentStop` steps additionally render a structured FAN-OUT / FAN-IN block (route, trigger, correlation keys, sibling group, both data directions and an open-child-session action). Every derivation reads `src/lib/subagent-messages.ts` only.
+
 ### 6.4 Turns
 
 An explicit `turnId` takes precedence. When a producer has no turn ID, the trajectory model infers boundaries from prompts, stop events, and ordering. Inference affects presentation only and never rewrites raw events.
@@ -412,6 +465,39 @@ Never deduplicate by message text, and never compare sequence numbers across unr
 
 String tool arguments are parsed as JSON when possible and otherwise preserved verbatim.
 
+### 9.1 Model Input Snapshot (`ModelPrompt`)
+
+`ModelPrompt` carries `payload.modelPrompt`: the complete prompt state (one version) the host exposes when a model request is sent. Capture only host-provided evidence; a host that exposes nothing produces no such event (zero regression), and captured events are never used to reconstruct a "full prompt". The event does not carry result content: assistant replies and tool results stay on `AgentMessage` / tool events, and `history` only anchors existing events by `messageId` without copying their body.
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Monotonic version number within one agent's (attribution-grouped) session, starting at 1 |
+| `parentVersion` | Previous version number; `null` for the chain head |
+| `executedAt` | Host-provided time the model read / the request was sent (ISO 8601). When absent, consumers fall back to the event `capturedAt` and mark `executedAtInferred: true` |
+| `change.kind` | Why this version exists: `initial` / `system` / `tool` / `history` / `memory`, combinable as `system+tool` |
+| `change.inferred` | `true` when the capture side derived the kind from the structural diff against the previous version; `false` when the host provided it |
+| `system` | `{ text, source? }`; omitted when the host does not expose a system prompt |
+| `tools` | `[{ name, description? }]`; aligned by `name` |
+| `history` | `[{ role, messageId, contentLength }]`; no result body is copied |
+| `memory` | `[{ id, label, content? }]`; omitted when the host exposes no memory / rules channel, never an empty array |
+| `postCompaction` / `compactEventId` | `true` on the first version after compaction, pointing at the same-turn `PostCompact` event id |
+| `requestMeta` | `{ model?, requestId? }` |
+| `truncated` / `truncatedBytes` | Set when a volume cap truncated the snapshot; visible, never silent |
+
+Change-point driven: a request whose structural state equals the previous version produces no new version. Versions are browsed and diffed only inside one agent's sequence (no cross-agent diff); post-compaction history changes correlate with the same-turn `PreCompact` / `PostCompact` events. The front end has one definition for sequences, chain breaks and diff (`buildModelPromptSequences` / `diffModelPrompt` in `src/lib/model-prompt.ts`); previews go through `payloadToMarkdown`, never a second renderer.
+
+Host capability matrix (v1 implements `pi` only; every other host keeps zero regression and produces no placeholder):
+
+| Host | Full request | Messages only | Initial state | Post-compaction | Channel | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| pi | ✅ | ✅ | ✅ | ✅ | `before_provider_request` + `before_agent_start` + `session_compact` | First covered host; the provider payload is the final serialized request |
+| opencode | ⚠️ partial | ✅ | ✅ | ✅ | plugin hooks / server events | System prompt only; no tool declarations; not covered in v1 |
+| claude | ❌ | ✅ | ❌ | TBD | hook (`transcript_path`) | Hooks see no request body; transcript has no system / tools; not covered in v1 |
+| zcode | ❌ | ⚠️ tail window | ❌ | ✅ | rollout `model-io-*.jsonl` | Has `tools` and a tail-windowed `messages`, no system prompt; not presented as a full prompt; not covered in v1 |
+| chatgpt / deepseek / workbuddy / others | ❌ | ❌ | ❌ | ❌ | no model-input hook | Zero regression |
+
+Volume policy: `system.text` ≤ 256 KiB, one tool `description` ≤ 8 KiB, one `memory.content` ≤ 64 KiB; over-cap content is truncated with `truncated` / `truncatedBytes`. `history` stores no body and is therefore bounded by construction.
+
 ## 10. Redaction Before Write
 
 Keys matching common authorization, cookie, password, secret, API key, token, credential, and private-key forms are recursively replaced with `[redacted]`. Strings are also scanned for Bearer tokens, `sk-` keys, common secret assignments, and three-part JWTs.
@@ -504,6 +590,29 @@ the recorder reads the transcript's new tail and emits canonical events:
 - **Fail-open**: a missing file, a corrupt line or a read-only state
   directory costs only that read; the hook never fails. Both recovery levels
   (transcript tail + durable rollout) are idempotent on their own cursors.
+
+**ZCode subagent recovery**: ZCode creates an independent child session per
+delegated agent. The host persists each child in
+`~/.zcode/cli/agents/<parentSessionId>/agent_*/metadata.json` (`childSessionId` /
+`profileId` / `description` / `prompt` / `status` / `parentToolUseId` /
+`createdAt` / `completedAt` / `outputFile`) plus
+`~/.zcode/cli/rollout/model-io-<childSessionId>.jsonl`. On every hook,
+`recoverZcodeSubagents` in `plugin/zcode-rollout.cjs` turns each metadata record
+into an ordinary independent child session (`SessionStart`, `UserPromptSubmit`
+using `description` as the task title while the full prompt stays on the
+parent `SubagentStart`'s `payload.prompt`, recovered `Reasoning` /
+`AgentMessage` steps from the child rollout, and a terminal `Stop` /
+`StopFailure` / `Interrupt`), with canonical attribution keys and `parentId` on
+each child event. The parent timeline mirrors `SubagentStart` (carrying
+`prompt` / `description` / `profileId` / `parentToolUseId`) and `SubagentStop`
+(carrying `result` read from `outputFile`, capped at 256 KiB, plus
+`subagentStatus` / `error`). State lives in
+`zcode-subagent-state-<parentSessionId>.json`; recovery is incremental,
+idempotent and fail-open. Hosts' `General Purpose` subagents therefore appear in
+RUN HISTORY, the header switcher, and the fan-out / fan-in data chain.
+Captures recorded before that recovery shipped are backfilled by
+`scripts/backfill-zcode-subagents.cjs` (dry-run by default, `--apply` writes
+canonical events with stable, idempotent ids).
 
 ### 12.2 Retention
 

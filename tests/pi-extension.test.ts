@@ -62,6 +62,7 @@ test("observes the expected Pi lifecycle events", () => {
     "model_select",
     "session_before_compact",
     "session_compact",
+    "before_provider_request",
     "session_shutdown",
   ]) {
     assert.equal(handlers.has(event), true, event);
@@ -589,6 +590,80 @@ test("a live foreign owner keeps the session until it exits", async () => {
       (file) => file.endsWith("events.jsonl"),
     );
     assert.ok(recorded, "a dead owner hands the session over");
+  } finally {
+    if (previousHome === undefined) {
+      delete process.env.ASTRO_HOME;
+    } else {
+      process.env.ASTRO_HOME = previousHome;
+    }
+    if (previousAutoOpen === undefined) {
+      delete process.env.ASTRO_AUTO_OPEN;
+    } else {
+      process.env.ASTRO_AUTO_OPEN = previousAutoOpen;
+    }
+    rmSync(astroHome, { recursive: true, force: true });
+  }
+});
+
+test("records model prompt versions from before_provider_request", async () => {
+  const astroHome = mkdtempSync(join(tmpdir(), "astro-pi-model-prompt-"));
+  const previousHome = process.env.ASTRO_HOME;
+  const previousAutoOpen = process.env.ASTRO_AUTO_OPEN;
+  process.env.ASTRO_HOME = astroHome;
+  process.env.ASTRO_AUTO_OPEN = "0";
+  const handlers = loadExtension();
+  const ctx = createContext();
+  const payload = {
+    model: "model-1",
+    system: "You are Pi.",
+    messages: [{ role: "user", content: "hello" }],
+    tools: [{ name: "read", description: "Read a file." }],
+  };
+  try {
+    await handlers.get("session_start")!({ reason: "startup" }, ctx);
+    await handlers.get("before_agent_start")!(
+      { prompt: "hello", systemPrompt: "You are Pi." },
+      ctx,
+    );
+    await handlers.get("before_provider_request")!({ payload }, ctx);
+    await handlers.get("before_provider_request")!({ payload }, ctx);
+    await handlers.get("before_provider_request")!(
+      {
+        payload: {
+          ...payload,
+          messages: [
+            { role: "user", content: "hello" },
+            { role: "assistant", content: "hi" },
+          ],
+        },
+      },
+      ctx,
+    );
+    await handlers.get("session_shutdown")!({ reason: "quit" }, ctx);
+
+    const eventsFile = collectFiles(astroHome).find((file) =>
+      file.endsWith("events.jsonl"),
+    );
+    assert.ok(eventsFile, "events.jsonl under the pi trace root");
+    const events = readFileSync(eventsFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const prompts = events.filter((event) => event.eventName === "ModelPrompt");
+    assert.equal(prompts.length, 2, "unchanged request produces no new version");
+    assert.equal(prompts[0].payload.modelPrompt.version, 1);
+    assert.deepEqual(prompts[0].payload.modelPrompt.change, {
+      kind: "initial",
+      inferred: false,
+    });
+    assert.equal(prompts[1].payload.modelPrompt.version, 2);
+    assert.equal(prompts[1].payload.modelPrompt.parentVersion, 1);
+    assert.deepEqual(prompts[1].payload.modelPrompt.change, {
+      kind: "history",
+      inferred: true,
+    });
+    assert.equal(prompts[0].payload.modelPrompt.system.text, "You are Pi.");
+    assert.equal(prompts[0].payload.modelPrompt.tools[0].name, "read");
   } finally {
     if (previousHome === undefined) {
       delete process.env.ASTRO_HOME;

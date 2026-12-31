@@ -92,6 +92,18 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   — pi's `model`/`provider` keys, deepseek's model source object, opencode's
   step notification, zcode's session-start model — into one display string;
   the UI shows the tag only when a run reports a model.
+  Model prompt snapshots (issue #43) have one definition per layer: canonical
+  payload parsing, labels, summary and the single-state Markdown render live
+  only in `src/lib/model-prompt-state.ts` (called from `payloadToMarkdown`,
+  never a second renderer); the version sequence, chain breaks and the
+  block-structured `diffModelPrompt` live only in `src/lib/model-prompt.ts`
+  (`buildModelPromptSequences` / `diffModelPrompt`, rendered through the shared
+  `diff` fence); Pi capture, normalization and change-kind inference live only in
+  `pi-plugin/model-prompt.ts`; the panel is
+  `src/components/model-prompt-panel.tsx`. `history` stores only `role` /
+  `messageId` / `contentLength` — never result bodies; a host that exposes no
+  `modelPrompt` produces no placeholder, and `ModelPrompt` maps to the existing
+  `model-invoke` atom (no new atom/view).
   The atomic mapping-rule engine, the builtin event→atom table and the rule
   resolution algorithm live only in `shared/mapping-rules.cjs`; the browser uses
   the typed facade `shared/mapping-rules.ts` and the service/hooks require the
@@ -1292,7 +1304,45 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `subagentAgent`), the envelope spellings and `parentId`; `buildAgentView`
   reuses that same helper for reply grouping, so tests that put the fields on
   the envelope and real captures that write them into the payload cannot drift.
-  A main-Agent step stays unmarked. Once armed, a live run's pill carries the pending-step
+  Step cards are not stamped per step; only agent-to-agent communication in
+  the main timeline (a child's reply and the session's `SubagentStart` /
+  `SubagentStop` handoffs) carries the `SUB AGENT · <name>` mark. Issue #42
+  extends the same single reader with
+  canonical `parentSessionId` / `subagentSessionId` / `handle` fields;
+  `src/lib/subagent-runs.ts` derives `messageSubagent`, `buildSubagentRunIndex`
+  and `messageAgentFocus` from it only (WeakMap-cached, no second attribution
+  table). Independent child sessions (DeepSeek `session.header.parentSession`)
+  are ordinary RUN HISTORY rows with a `SUB AGENT` message-type marker, a
+  `PARENT` jump and live semantics reused from `collectLiveRunKeys` /
+  `scopeLiveRunIndex` / `pinLiveRunHistory`; Pi's `write-parent` mode stays
+  unchanged. The main / child switcher lives in the canvas toolbar's second
+  line and is one rich dropdown (`AgentScopeSelect`) shared by topology,
+  trajectory and AGENT RECORD — rendered only when a child run exists, the
+  trigger shows the active role / task name / fan counts, the menu lists MAIN
+  plus every child run (avatar, task description, agent type / handle /
+  status, FAN-OUT / FAN-IN position, both data summaries), and it writes one
+  focus field to re-project existing selection; only `ASTROX_SUBAGENT_VIEW`
+  (default `main`) is persisted. The toolbar's session facts (role badge,
+  name/handle/event count, a child's return-state chip, then a 2×2 mini-grid
+  of FAN-OUT / FAN-IN / outbound / inbound with full hover detail) read as one
+  bordered block (`agent-header-block`), and AGENT RECORD renders the
+  `AgentCommunicationPanel` above the transcript as one slim row whose task
+  cards open as a floating dropdown (clicking a card opens that child's
+  messages; a child gets the back-to-MAIN / state / previous / next
+  navigator). A prompt run stays closed at its terminal event, but a late
+  `SubagentStart` / `SubagentStop` mirror still binds to the prompt that
+  launched it, and while a spawned child is unreturned the run revives to
+  `active` until the fan-in lands; the inbound data pass prefers result /
+  output / response / error over the task description. RUN HISTORY role /
+  PARENT / fan tags share the base chip styling of the other tags. Message-level role names, triggering parent message, fan-out /
+  fan-in groups, correlation keys and both data-passing directions live only
+  in `src/lib/subagent-messages.ts` (session pool + `getSubagentAttribution` +
+  `buildSubagentRunIndex`; nothing guessed, no persisted-format change).
+  RUN HISTORY / LOG rows mark `MAIN` or `SUB AGENT · <name>` with flow tags;
+  LOG rows put a role icon after the event key (hover title carries the full
+  correlation), and AGENT RECORD renders the communication panel, step role
+  marks and FAN-OUT / FAN-IN blocks from that one module — no separate
+  identity card. Once armed, a live run's pill carries the pending-step
   count and an ended run's becomes a plain scroll-to-bottom control. Locating
   the *newest* step — a live follow, a
   jump, or an explicit pick of the last step alike — pins the container to the
@@ -1611,6 +1661,17 @@ use Node.js ES modules or CommonJS according to their existing file extension.
   `zcode-plugin/plugin/zcode-rollout.cjs` copy is maintained by
   `scripts/build-native-plugins.mjs` (the zcode `extraRuntimeFiles`), never
   by hand; the adapter's hard `require` of it makes that mirror load-bearing.
+  ZCode delegates each subagent into an independent child session described by
+  `~/.zcode/cli/agents/<parent>/agent_*/metadata.json` plus a child rollout
+  file; `recoverZcodeSubagents` in the same module turns each record into a
+  child session (`SessionStart` / task-labelled `UserPromptSubmit` / recovered
+  reasoning+replies / terminal Stop) with canonical attribution and mirrors
+  `SubagentStart` / `SubagentStop` on the parent (`prompt`, `description`,
+  `result` from `outputFile`; capped; state in
+  `zcode-subagent-state-<parent>.json`, incremental and fail-open). Captures
+  recorded before that recovery shipped are restored by
+  `scripts/backfill-zcode-subagents.cjs` (dry-run by default, `--apply`
+  writes idempotent canonical events).
 - ZCode plan approval arrives as `PermissionRequest` with
   `toolName: "ExitPlanMode"` and `tool_input: { plan: "<Markdown>",
   allowedPrompts? }`. The adapter preserves it verbatim; the capture side does

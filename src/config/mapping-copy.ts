@@ -33,6 +33,11 @@ export const canonicalEventNotes: Readonly<
     category: "交互",
     meaning: "用户提交一轮输入；重复文案也必须保留，开启新的执行轮次。",
   },
+  ModelPrompt: {
+    category: "模型输入",
+    meaning:
+      "模型请求发出前读取到的完整 prompt 状态快照（版本）；只在变更点产生新版本，不承载结果内容。",
+  },
   AgentMessage: {
     category: "消息",
     meaning: "智能体中间或最终可见消息。",

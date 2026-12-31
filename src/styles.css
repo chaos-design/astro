@@ -322,14 +322,16 @@ button[aria-disabled="true"],
 
 /* Strip the UA button border, except for controls that draw their own:
  * console/playback buttons, Radix triggers, the custom pills below, and the
- * pair-link marker shared by LOG / trajectory rows. Without the exclusions
- * the LIVE chip, the service card's restart action and the pair marker lost
- * their borders and read as plain text. */
+ * pair-link marker shared by LOG / trajectory rows, the RUN HISTORY PARENT
+ * link (a tag-styled button) and the footer Agent pills (ghost controls whose
+ * border appears on hover / open). Without the exclusions the LIVE chip, the
+ * service card's restart action, the pair marker, the PARENT tag and the
+ * footer pills lost their borders and read as plain text. */
 button:not([data-variant="console"]):not([data-variant="playback"]):not([data-slot="select-trigger"]):not(
     [data-slot="tabs-trigger"]
   ):not(.run-history__live-jump):not(.service-card__restart):not(.settings-footer__button):not(.pair-link-marker):not(
     .question-options__option
-  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle) {
+  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):not(.run-history__parent-link):not(.agent-comm-main-card):not(.timeline-footer__fn-btn) {
   border: 0;
 }
 
@@ -337,7 +339,7 @@ button:not([data-variant="console"]):not([data-variant="playback"]):not([data-sl
     [data-slot="tabs-trigger"]
   ):not(.run-history__live-jump):not(.service-card__restart):not(.settings-footer__button):not(.pair-link-marker):not(
     .question-options__option
-  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):focus-visible,
+  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):not(.run-history__parent-link):not(.agent-comm-main-card):not(.timeline-footer__fn-btn):focus-visible,
 input:not([data-slot="input-group-control"]):focus-visible {
   outline: 1px solid var(--selection-border);
   outline-offset: 2px;
@@ -4161,7 +4163,9 @@ pre,
   border-style: solid;
   border-color: var(--selection-border);
   color: var(--selection-text);
-  cursor: progress;
+  /* Normal arrow cursor while loading — the spinner + label already carry
+     the busy read; a progress / wait cursor looked broken next to it. */
+  cursor: default;
 }
 
 .run-history__load-earlier:disabled:hover {
@@ -4309,7 +4313,11 @@ pre,
   gap: 3px;
 }
 
-.run-history__tags > span {
+/* Every child of the tag cluster — including the PARENT button — shares one
+   compact tag box so a clickable tag never falls back to the browser's
+   default button typography and collides with its neighbours. */
+.run-history__tags > span,
+.run-history__tags > button {
   display: inline-flex;
   max-width: 100%;
   min-width: 0;
@@ -4320,7 +4328,9 @@ pre,
   border-radius: 3px;
   color: var(--muted);
   background: color-mix(in srgb, var(--panel-raised) 78%, transparent);
+  font-family: inherit;
   font-size: 7px;
+  line-height: 1.45;
 }
 
 .run-history__tags b {
@@ -4330,6 +4340,44 @@ pre,
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+/* Role / parent / fan tags share the exact base tag look so a row's chip
+   cluster reads as one unit; the role is carried by a quiet text accent
+   instead of a heavier boxed treatment. */
+.run-history__tags .run-history__subagent-tag,
+.run-history__tags .run-history__parent-link {
+  color: color-mix(in srgb, var(--violet) 72%, var(--text-strong));
+}
+
+.run-history__tags .run-history__main-tag {
+  color: color-mix(in srgb, var(--teal) 82%, var(--text-strong));
+}
+
+.run-history__tags .run-history__subagent-tag,
+.run-history__tags .run-history__main-tag {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-history__tags .run-history__flow-tag {
+  color: var(--muted-soft);
+}
+
+.run-history__tags .run-history__flow-tag[data-returned="false"] {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.run-history__tags .run-history__parent-link {
+  cursor: pointer;
+}
+
+.run-history__tags .run-history__parent-link:hover {
+  border-color: var(--line-bright);
+  color: var(--text-strong);
 }
 
 .run-history__row.is-selected small,
@@ -4627,24 +4675,19 @@ pre,
   background: var(--panel);
 }
 
-/* The Agent badge, message stepper and Agent / Preview / Code reading sit in
-   the dead centre of this top toolbar. Absolutely positioned so the summary
-   on the left and the actions on the right keep their own flow — neither side
-   shifts when this group appears or changes width. */
+/* The message stepper and Agent / Preview / Code reading sit inline in the
+   toolbar row, beside the content-width summary on the left and the actions
+   on the right — nothing is absolutely positioned or compressed. */
 .canvas-toolbar:has(.toolbar-payload-head) {
   position: relative;
 }
 
 .toolbar-payload-head {
-  position: absolute;
-  left: 50%;
-  top: 50%;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 10px;
   min-width: 0;
-  transform: translate(-50%, -50%);
 }
 
 .toolbar-summary strong {
@@ -4676,6 +4719,950 @@ pre,
   width: 10px;
   height: 10px;
   flex: none;
+}
+
+.toolbar-summary__stream-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The "icon AgentName n events" line beneath the canvas title on every view
+   (and beneath the trajectory header's title). Width follows its content. */
+.toolbar-summary__agent-line {
+  display: inline-flex;
+  min-width: 0;
+  width: max-content;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  color: var(--muted-soft);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* MAIN / SUB tag on the record header line: the same role split the RUN
+   HISTORY rows and the trajectory badge use, so the open record says at a
+   glance whose session it is. */
+.agent-role-tag {
+  display: inline-flex;
+  height: 15px;
+  flex: none;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--teal) 56%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+  color: var(--teal);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.06em;
+}
+
+.agent-role-tag[data-agent-role="subagent"] {
+  border-color: color-mix(in srgb, var(--violet) 60%, transparent);
+  background: color-mix(in srgb, var(--violet) 17%, transparent);
+  color: color-mix(in srgb, var(--violet) 86%, var(--text));
+}
+
+.toolbar-summary__agent-line svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+
+.toolbar-summary__agent-name {
+  color: var(--text);
+}
+
+.toolbar-summary__agent-events {
+  color: var(--muted-soft);
+}
+
+/* Explicit role badge in the view header: icon + MAIN / SUB AGENT, colored by
+   role so the active agent is readable before the name text. */
+.toolbar-agent-badge {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 48%, var(--line));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--teal) 14%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.toolbar-agent-badge svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  color: var(--teal);
+}
+
+.toolbar-agent-badge[data-agent-role="subagent"] {
+  border-color: color-mix(in srgb, var(--violet) 52%, var(--line));
+  background: color-mix(in srgb, var(--violet) 16%, var(--panel-raised));
+}
+
+.toolbar-agent-badge[data-agent-role="subagent"] svg {
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+}
+
+/* Second toolbar line: session identity + correlation facts, then the main /
+   child agent switcher. Shared by every view; the identity facts used to sit
+   in a separate card inside AGENT RECORD, now they fill the toolbar header. */
+.toolbar-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+/* AGENT RECORD's header follows the main branch: one 48px row with the
+   title + "icon AgentName n events" caption on the left and the producing
+   agent pill plus Agent / Preview / Code reading on the right. The second
+   row's agent-header-block lives on topology only; in AGENT RECORD the
+   Sub Agent pill in the status bar owns that interaction. */
+.canvas-column.is-payload-view .canvas-toolbar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* The title block + agent caption sit at the canvas left edge — aligned with
+   the RUN HISTORY header row beside it (both 48px, one shared baseline). */
+.canvas-column.is-payload-view .toolbar-row {
+  position: static;
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+.canvas-column.is-payload-view .toolbar-summary {
+  flex: 0 1 auto;
+}
+
+/* The agent pill + message stepper + Agent / Preview / Code reading are
+   centred in the header row (anchor of the 48px bar), the title block keeps
+   the left edge. */
+.canvas-column.is-payload-view .toolbar-payload-head {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+}
+
+.canvas-column.is-payload-view .toolbar-summary__title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+/* AGENT RECORD's header is identified by the eyebrow + agent line alone;
+   the selected atom's label belongs in the LOG / inspector, not here. */
+.canvas-column.is-payload-view .toolbar-summary__title strong {
+  display: none;
+}
+
+.canvas-column.is-payload-view .toolbar-summary__agent-line {
+  margin-top: 1px;
+}
+
+/* One complete session card in the header: row 1 = role badge + name +
+   status chip; row 2 = the 4-cell correlation grid on the left and the main
+   / sub agent switcher on the right. A vertical stack so a child session
+   (with its `← MAIN` button) never competes for the same width as the
+   switcher, and content-driven height keeps the block inside the 66px
+   toolbar row. */
+.agent-header-block {
+  display: flex;
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px;
+  overflow: visible;
+  border: 1px solid color-mix(in srgb, var(--line-bright) 70%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--panel-raised) 58%, transparent);
+}
+
+/* Row 1: identity — role badge, session name / handle, status chip. */
+.agent-header-block__identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Row 2: correlation grid on the left, switcher pinned right. */
+.agent-header-block__row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-header-block .toolbar-agent-badge {
+  flex: none;
+}
+
+.agent-header-block .toolbar-summary__stream-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 220px;
+}
+
+.agent-header-block__row .agent-context-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-header-block__identity .toolbar-agent-status {
+  flex: none;
+}
+
+.agent-header-block__row .agent-scope-select {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.agent-context-bar {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  padding: 0;
+}
+
+.agent-context-bar__parent {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px 0 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 48%, var(--line));
+  border-radius: 4px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--teal) 22%, var(--panel-raised)), color-mix(in srgb, var(--teal) 6%, var(--panel-raised)));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.agent-context-bar__parent:hover:not(:disabled) {
+  border-color: var(--teal);
+}
+
+.agent-context-bar__parent:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.agent-context-bar__parent-role {
+  color: var(--teal);
+  letter-spacing: 0.04em;
+}
+
+.agent-context-bar__parent-name {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The 2×2 correlation mini-grid inside the header block: FAN-OUT / FAN-IN /
+   ↓下发 / ↑回传 as four compact cells (a child session swaps the row-1
+   cells for its own FAN-OUT / FAN-IN positions beside the `← MAIN` button).
+   Each cell carries a Tooltip with the complete detail — the child list
+   with positions / states / triggers or the full data in that direction —
+   so the header stays short while nothing is lost. Cells lay out in a single
+   row when width allows (image-1 look: label + value inline, muted value)
+   and wrap to 2×2 only below the narrow breakpoint. */
+.agent-context-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(4, minmax(58px, auto));
+  grid-auto-rows: min-content;
+  align-items: center;
+  gap: 0 12px;
+  padding: 0;
+}
+
+/* Below the narrow breakpoint the correlation cells stack vertically — one
+   metric per row — so a compact header block reads top-to-bottom instead of
+   folding into a cramped 2×2 that used to clip inside the header row. */
+@media (max-width: 1200px) {
+  .agent-context-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+}
+
+.agent-context-cell {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  cursor: help;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.agent-context-cell__label {
+  flex: none;
+  color: var(--muted-soft);
+  font-size: 7px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.agent-context-cell__value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+/* Rich hover card shared by every agent correlation surface (grid cells and
+   switch-menu items): wide enough for the full data text, structured with
+   pre-line so the label / value rows read as a table instead of one blob. */
+.agent-context-cell__tip,
+.agent-switch-item__tip {
+  width: 360px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--violet) 32%, var(--line-bright));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 96%, var(--violet) 6%);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 52%);
+}
+
+.agent-switch-item__tip-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Title line: the task label is the focal point of the card. */
+.agent-switch-item__tip-title {
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.agent-switch-item__tip-sub {
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Label / value rows: the label is a fixed-width mono tag, the value wraps
+   freely below it so long data text never squashes the column. */
+.agent-switch-item__tip-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 64px 1fr;
+  gap: 2px 8px;
+  padding: 4px 0;
+  border-top: 1px solid color-mix(in srgb, var(--line-bright) 50%, transparent);
+}
+
+.agent-switch-item__tip-row em {
+  grid-row: span 2;
+  align-self: start;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agent-switch-item__tip-row > span:not(.agent-switch-item__state) {
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 500;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* The state chip inside the tooltip reuses the menu chip styling. */
+.agent-switch-item__tip-row .agent-switch-item__state {
+  align-self: start;
+}
+
+.agent-context-cell__tip-body {
+  display: block;
+  white-space: pre-line;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.7;
+}
+
+/* The first line of the tip is the item title — give it emphasis so the
+   card has a clear focal point before the detail rows. */
+.agent-context-cell__tip-body::first-line {
+  color: var(--text-strong);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.agent-context-cell:hover .agent-context-cell__value {
+  color: var(--text-strong);
+}
+
+.agent-context-cell.is-flow .agent-context-cell__label {
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+}
+
+.agent-context-cell.is-out .agent-context-cell__label {
+  color: var(--amber);
+}
+
+.agent-context-cell.is-out .agent-context-cell__value {
+  color: color-mix(in srgb, var(--amber) 78%, var(--text));
+}
+
+.agent-context-cell.is-in .agent-context-cell__label {
+  color: var(--cyan);
+}
+
+.agent-context-cell.is-in .agent-context-cell__value {
+  color: color-mix(in srgb, var(--cyan) 78%, var(--text));
+}
+
+.agent-context-cell.is-in[data-pending="true"] .agent-context-cell__value,
+.agent-context-cell.is-flow[data-pending="true"] .agent-context-cell__value {
+  color: var(--muted-soft);
+}
+
+/* Return-state chip shown beside the stream text when reading a subagent:
+   the same agentReturnState() the communication panel's navigator uses. */
+.toolbar-agent-status,
+.agent-comm-nav__status {
+  display: inline-flex;
+  height: 15px;
+  flex: none;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--muted-soft);
+  background: color-mix(in srgb, var(--panel) 66%, transparent);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.toolbar-agent-status[data-state="returned"],
+.agent-comm-nav__status[data-state="returned"] {
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 15%, transparent);
+}
+
+.toolbar-agent-status[data-state="running"],
+.agent-comm-nav__status[data-state="running"] {
+  color: color-mix(in srgb, var(--blue) 82%, var(--text));
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+}
+
+.toolbar-agent-status[data-state="waiting"],
+.agent-comm-nav__status[data-state="waiting"] {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 15%, transparent);
+}
+
+.toolbar-agent-status[data-state="failed"],
+.agent-comm-nav__status[data-state="failed"] {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 15%, transparent);
+}
+
+/* Header agent switcher (all views): a trigger showing the active agent and
+   a rich dropdown list styled after the host's subagent picker. Renders as
+   a plain block so it nests inside the agent-header-block (left-merged);
+   the trigger button carries the visual chrome. */
+.agent-scope-select {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  align-items: center;
+  min-height: 24px;
+}
+
+.agent-scope-select__trigger {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px 0 4px;
+  border: 1px solid color-mix(in srgb, var(--teal) 46%, var(--line));
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--teal) 16%, var(--panel-raised)), color-mix(in srgb, var(--teal) 4%, var(--panel-raised)));
+  color: var(--text-strong);
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+
+.agent-scope-select__trigger:hover,
+.agent-scope-select__trigger[aria-expanded="true"] {
+  border-color: var(--teal);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 5%),
+    0 0 12px color-mix(in srgb, var(--teal) 22%, transparent);
+}
+
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__trigger {
+  border-color: color-mix(in srgb, var(--violet) 52%, var(--line));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--violet) 20%, var(--panel-raised)), color-mix(in srgb, var(--violet) 5%, var(--panel-raised)));
+}
+
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__trigger:hover,
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__trigger[aria-expanded="true"] {
+  border-color: var(--violet);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 5%),
+    0 0 12px color-mix(in srgb, var(--violet) 24%, transparent);
+}
+
+.agent-scope-select__trigger:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.agent-scope-select__badge {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.agent-scope-select__badge svg {
+  width: 9px;
+  height: 9px;
+  color: var(--teal);
+}
+
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__badge {
+  background: color-mix(in srgb, var(--violet) 18%, var(--panel-raised));
+}
+
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__badge svg {
+  color: color-mix(in srgb, var(--violet) 80%, var(--text));
+}
+
+.agent-scope-select__current {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.agent-scope-select__name {
+  min-width: 0;
+  max-width: 120px;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-scope-select__meta {
+  flex: none;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.agent-scope-select__chevron {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  color: var(--muted-soft);
+  transition: transform 140ms ease;
+}
+
+.agent-scope-select__trigger[aria-expanded="true"] .agent-scope-select__chevron {
+  transform: rotate(180deg);
+  color: var(--text-strong);
+}
+
+/* Rich agent list popup: avatar, task label, agent identity + status,
+   FAN-OUT / FAN-IN positions and data summaries; matches the host's
+   subagent picker feel while staying in the console theme. */
+.agent-switch-menu {
+  width: 380px;
+  max-width: min(380px, calc(100vw - 24px));
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 32%, var(--line-bright));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 94%, var(--violet) 6%);
+  box-shadow: 0 18px 46px rgb(0 0 0 / 48%);
+}
+
+.agent-switch-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-switch-menu__list {
+  display: flex;
+  max-height: min(420px, 60vh);
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* The menu's scroll affordance is pushed to the card's right edge: the
+   container carries no right padding, so the scrollbar overlays the card
+   border directly instead of floating with a gap. */
+.agent-switch-menu__list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.agent-switch-menu__list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.agent-switch-menu__list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--violet) 40%, var(--line));
+}
+
+/* Firefox: a slim scrollbar that hugs the content edge. */
+.agent-switch-menu__list {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--violet) 40%, var(--line)) transparent;
+}
+
+.agent-switch-item {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.agent-switch-item:hover {
+  border-color: color-mix(in srgb, var(--violet) 34%, var(--line));
+  background: color-mix(in srgb, var(--panel-raised) 86%, var(--violet) 14%);
+}
+
+.agent-switch-item.is-active {
+  border-color: color-mix(in srgb, var(--teal) 46%, var(--line));
+  background: color-mix(in srgb, var(--teal) 10%, var(--panel-raised));
+}
+
+.agent-switch-item.is-subagent.is-active {
+  border-color: color-mix(in srgb, var(--violet) 54%, var(--line));
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+}
+
+.agent-switch-item:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.agent-switch-item__avatar {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--teal) 18%, var(--panel-raised));
+  color: var(--teal);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 30%, transparent);
+}
+
+.agent-switch-item__avatar[data-role="subagent"] {
+  background: color-mix(in srgb, var(--blue) 22%, var(--panel-raised));
+  color: color-mix(in srgb, var(--blue) 78%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 36%, transparent);
+}
+
+.agent-switch-item__avatar svg {
+  width: 14px;
+  height: 14px;
+}
+
+.agent-switch-item__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-switch-item__title {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-switch-item__sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-switch-item__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 3px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-switch-item__stat {
+  color: var(--muted-soft);
+  white-space: nowrap;
+}
+
+.agent-switch-item__stat b {
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+}
+
+/* Execution-state chip inside a menu item: a highlighted label, not a
+   muted line. Running / waiting spin or pulse so a live task reads as
+   "in progress" before the reader reads the text. */
+.agent-switch-item__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-switch-item__state svg {
+  width: 9px;
+  height: 9px;
+  animation: agent-switch-spin 1.1s linear infinite;
+}
+
+.agent-switch-item__state[data-state="running"] {
+  color: color-mix(in srgb, var(--blue) 82%, var(--text));
+  background: color-mix(in srgb, var(--blue) 18%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 36%, transparent);
+}
+
+.agent-switch-item__state[data-state="returned"] {
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 34%, transparent);
+}
+
+.agent-switch-item__state[data-state="waiting"] {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 16%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 34%, transparent);
+}
+
+.agent-switch-item__state[data-state="failed"],
+.agent-switch-item__state[data-state="ended"] {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 32%, transparent);
+}
+
+/* A pending child (no SubagentStop yet) is the "PENDING" state: amber, the
+   same hue as waiting but read as data-not-captured. */
+.agent-switch-item__state.is-pending {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 30%, transparent);
+}
+
+.agent-switch-item__spinner {
+  width: 10px;
+  height: 10px;
+  margin-left: 5px;
+  color: color-mix(in srgb, var(--blue) 82%, var(--text));
+  animation: agent-switch-spin 1.1s linear infinite;
+}
+
+@keyframes agent-switch-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-switch-item__state svg,
+  .agent-switch-item__spinner {
+    animation: none;
+  }
+}
+
+.agent-switch-item__stat.is-data,
+.agent-switch-item__data {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-switch-item__stat.is-data i,
+.agent-switch-item__data i {
+  font-style: normal;
+  color: var(--muted-soft);
+}
+
+/* Down-direction (main → child): amber tag. */
+.agent-switch-item__stat.is-data.is-out,
+.agent-switch-item__data.is-out {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 28%, transparent);
+}
+
+.agent-switch-item__stat.is-data.is-out i,
+.agent-switch-item__data.is-out i {
+  color: var(--amber);
+}
+
+/* Up-direction (child → main): cyan tag. */
+.agent-switch-item__stat.is-data.is-in,
+.agent-switch-item__data.is-in {
+  color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 28%, transparent);
+}
+
+.agent-switch-item__stat.is-data.is-in i,
+.agent-switch-item__data.is-in i {
+  color: var(--cyan);
+}
+
+/* Pending up-direction: muted, the data has not landed yet. */
+.agent-switch-item__data.is-in.is-pending {
+  color: var(--muted-soft);
+  background: color-mix(in srgb, var(--panel) 60%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.agent-switch-item__data.is-in.is-pending i {
+  color: var(--muted-soft);
+}
+
+.agent-switch-item__check {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--teal);
+}
+
+.agent-switch-item.is-subagent .agent-switch-item__check {
+  color: color-mix(in srgb, var(--violet) 80%, var(--text));
 }
 
 .toolbar-actions [data-variant="console"],
@@ -5790,8 +6777,10 @@ pre,
   min-height: 0;
   /* Header, lane overview, atom list. The overview keeps a deliberately wide,
    * short lane strip: its marks are the primary way to scan a long run, but
-   * they should stay compact so the atom list below gets the vertical room. */
-  grid-template-rows: 58px 86px minmax(0, 1fr);
+   * they should stay compact so the atom list below gets the vertical room.
+   * The header row may grow past 66px so the stacked agent block never
+   * clips on narrow canvases. */
+  grid-template-rows: minmax(66px, auto) 86px minmax(0, 1fr);
   overflow: hidden;
   background: var(--bg);
 }
@@ -5801,9 +6790,40 @@ pre,
   min-width: 0;
   align-items: center;
   gap: 10px;
-  padding: 9px 14px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--chrome-line);
   background: color-mix(in srgb, var(--panel) 86%, var(--bg));
+}
+
+/* Left block: title line + "icon AgentName n events" caption underneath,
+   both sized to their own content so the right-hand markers never compress. */
+.trajectory-header__lead {
+  display: flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.trajectory-header__lead .toolbar-summary__agent-line {
+  margin-top: 0;
+}
+
+/* Sub-agent / main-agent marker info on the right of the trajectory header.
+   It replaces the secondary stats / legend in this single header so nothing
+   is squeezed or wrapped on narrower canvases. */
+.trajectory-header__agent {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.trajectory-header__agent ~ .trajectory-summary,
+.trajectory-header__agent ~ .trajectory-legend {
+  display: none;
 }
 
 .trajectory-header hgroup {
@@ -7438,6 +8458,20 @@ pre,
   letter-spacing: 0.01em;
 }
 
+/* Event count beside the agent name in the payload toolbar head: how many
+   captured events the reading surface is projecting right now. */
+.payload-surface__agent-events {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 14%, var(--panel-raised));
+  color: var(--teal);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
 .payload-surface__body {
   flex: 1;
   min-height: 0;
@@ -8750,7 +9784,318 @@ pre,
 }
 
 .timeline-footer {
+  position: relative;
   background: var(--panel);
+}
+
+/* The Agent tray rises from the bottom just above the function strip when
+   the footer's Agent button is clicked. Two floating pills, centred above
+   the strip; kept mounted so the slide-up transition plays in both
+   directions, with pointer events only while open. */
+.timeline-footer__agent-tray {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 20;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    visibility 140ms ease;
+}
+
+.timeline-footer__agent-tray.is-open {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.timeline-footer__fn-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The footer's right-side group: the replay timeline stretches to fill the
+   space between the replay-controls and the Agent button; the button
+   itself is content-width and sits at the far right. */
+.timeline-footer__middle {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The timeline wrapper inside the middle group. */
+.timeline-footer__timeline-group {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The TODOS + Sub Agent function buttons read as compact, content-width
+   pinned controls, not a toolbar — they replace the old "在画布中查看
+   Agent 记录" affordance with two purpose-specific actions. */
+.timeline-footer__actions {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.timeline-footer__fn-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line-bright);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--muted-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.timeline-footer__fn-btn svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.timeline-footer__fn-btn:hover:not(:disabled) {
+  border-color: var(--muted);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.timeline-footer__fn-btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.timeline-footer__fn-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* TODOS button — amber-tinted when the run has an active todo list. */
+.timeline-footer__fn-btn.is-todos {
+  border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+}
+
+.timeline-footer__fn-btn.is-todos.has-items {
+  border-color: color-mix(in srgb, var(--amber) 70%, transparent);
+  color: var(--amber);
+}
+
+.timeline-footer__fn-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--amber) 22%, transparent);
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: var(--weight-medium);
+  text-align: center;
+  line-height: 1;
+}
+
+/* Sub Agent button — violet-tinted when sub-agent links exist. */
+.timeline-footer__fn-btn.is-subagent {
+  border-color: color-mix(in srgb, var(--violet) 40%, transparent);
+}
+
+.timeline-footer__fn-btn.is-subagent.has-items {
+  border-color: color-mix(in srgb, var(--violet) 70%, transparent);
+  color: var(--violet);
+}
+
+/* The Agent toggle beside Live in the function strip. Ghost chrome at rest
+   (no border, no fill — same 32px footprint as the playback buttons), a quiet
+   fill + icon lift on hover, teal when its tray is open. Hover reads "Agent"
+   (Tooltip), never the old native title. */
+.timeline-footer__fn-btn.is-agent {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-soft);
+  transition:
+    border-color 140ms ease,
+    color 140ms ease,
+    background 140ms ease,
+    transform 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.timeline-footer__fn-btn.is-agent svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 160ms ease;
+}
+
+.timeline-footer__fn-btn.is-agent:hover:not(:disabled) {
+  border-color: var(--line-bright);
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel-raised) 74%, transparent);
+}
+
+.timeline-footer__fn-btn.is-agent:hover:not(:disabled) svg {
+  transform: scale(1.08);
+}
+
+.timeline-footer__fn-btn.is-agent:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.timeline-footer__fn-btn.is-agent.is-open {
+  border-color: color-mix(in srgb, var(--teal) 58%, transparent);
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--teal) 20%, transparent),
+    0 0 14px color-mix(in srgb, var(--teal) 26%, transparent);
+}
+
+.timeline-footer__fn-btn.is-agent.is-open svg {
+  transform: rotate(-8deg) scale(1.06);
+}
+
+/* Tiny pulsing dot: the Agent button is ghost chrome, so this is what makes
+   the tray discoverable when it is closed. */
+.timeline-footer__fn-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--teal);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--panel) 88%, transparent),
+    0 0 8px var(--teal);
+  animation: agent-tray-dot 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes agent-tray-dot {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* No positioning context here: the tray and its popovers anchor to the
+   footer itself so they centre in the function strip, not over the button. */
+.timeline-footer__agent-menu {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The two pills in the raised tray are ghost controls too: transparent at
+   rest, a tinted hairline + lift on hover, the matching accent once their
+   panel is open. They slide up with the tray so the action is noticeable. */
+.timeline-footer__agent-tray .timeline-footer__fn-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-soft);
+  opacity: 0;
+  transform: translateY(6px);
+  box-shadow: none;
+  backdrop-filter: blur(8px);
+  transition:
+    opacity 150ms ease,
+    transform 170ms ease,
+    border-color 140ms ease,
+    background 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.timeline-footer__agent-tray.is-open .timeline-footer__fn-btn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.timeline-footer__agent-tray.is-open .timeline-footer__fn-btn:nth-child(2) {
+  transition-delay: 45ms;
+}
+
+.timeline-footer__agent-tray .timeline-footer__fn-btn:hover:not(:disabled) {
+  border-color: var(--line-bright);
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel-raised) 82%, transparent);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 32%);
+}
+
+.timeline-footer__agent-tray .timeline-footer__fn-btn.is-todos,
+.timeline-footer__agent-tray .timeline-footer__fn-btn.is-subagent {
+  border-color: transparent;
+}
+
+.timeline-footer__agent-tray .timeline-footer__fn-btn.is-todos.has-items {
+  color: var(--amber);
+}
+
+.timeline-footer__agent-tray .timeline-footer__fn-btn.is-subagent.has-items {
+  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+}
+
+.timeline-footer__agent-tray .timeline-footer__fn-btn.is-todos:hover:not(:disabled),
+.timeline-footer__agent-tray .timeline-footer__fn-btn.is-todos[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--amber) 58%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, color-mix(in srgb, var(--panel-raised) 70%, transparent));
+}
+
+.timeline-footer__agent-tray .timeline-footer__fn-btn.is-subagent:hover:not(:disabled),
+.timeline-footer__agent-tray .timeline-footer__fn-btn.is-subagent[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--violet) 58%, transparent);
+  background: color-mix(in srgb, var(--violet) 12%, color-mix(in srgb, var(--panel-raised) 70%, transparent));
+}
+
+/* Upward pull-up panels (todo checklist / agent flow) anchored above the tray
+   pills — the same content and interaction as AGENT RECORD's status-bar
+   popovers, but opened in place instead of jumping to another view. */
+.timeline-footer__agent-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 5;
+  max-height: min(460px, 62vh);
+  overflow-y: auto;
+  transform: translateX(-50%);
+}
+
+.timeline-footer__fn-btn[aria-expanded="true"] {
+  background: var(--panel-hover);
 }
 
 .replay-controls {
@@ -11498,7 +12843,7 @@ pre,
   }
 
   .trajectory-view {
-    grid-template-rows: 82px 104px minmax(0, 1fr);
+    grid-template-rows: minmax(82px, auto) 104px minmax(0, 1fr);
   }
 
   .trajectory-header hgroup {
@@ -12722,12 +14067,1002 @@ pre,
 /* Agent view: one card per captured artifact. The tone map mirrors the LOG
  * rail, so a reasoning block and a tool result keep the same colour from the
  * canvas to the overlay. */
+
+/* AGENT RECORD communication panel above the transcript: the readable task
+   list of the main session's children (description, agent, status, fan-out /
+   fan-in, both data directions) with one-click switching into each child's
+   messages; in a child session it turns into sibling navigation + the trigger
+   and the data passed in both directions. */
+.agent-comm-panel {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 12px 8px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, var(--violet) 12%);
+}
+
+.agent-comm-panel__head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-comm-panel__title {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-comm-panel__title svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* The task cards live inside the floating dropdown menu, not on the page:
+   one slim header row stays in the AGENT RECORD body and everything else
+   opens as an overlay. */
+.agent-comm-list {
+  display: flex;
+  gap: 4px;
+  max-height: min(430px, 62vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex-direction: column;
+  list-style: none;
+}
+
+/* The Sub Agent pill in the AGENT RECORD status bar, beside the todos pill.
+   Only present when the session has sub-agent tasks. */
+.agent-transcript__subagent-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.agent-transcript__subagent-pill {
+  border-color: color-mix(in srgb, var(--violet) 55%, var(--line-bright));
+  background: color-mix(in srgb, var(--panel) 88%, var(--violet) 16%);
+}
+
+.agent-transcript__subagent-pill svg {
+  color: var(--violet);
+}
+
+.agent-transcript__subagent-pill:hover,
+.agent-transcript__subagent-pill.is-open {
+  background: color-mix(in srgb, var(--panel) 80%, var(--violet) 26%);
+}
+
+.agent-transcript__subagent-count {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--violet) 20%, var(--panel-raised));
+  color: var(--violet);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.agent-comm-trigger__chevron {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  color: var(--muted-soft);
+  transition: transform 140ms ease;
+}
+
+.agent-comm-trigger__chevron.is-open {
+  transform: rotate(180deg);
+  color: var(--text-strong);
+}
+
+.agent-comm-menu {
+  display: flex;
+  width: 600px;
+  max-width: min(600px, calc(100vw - 32px));
+  max-height: min(70vh, 600px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line-bright));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 94%, var(--violet) 6%);
+  box-shadow: 0 18px 46px rgb(0 0 0 / 48%);
+}
+
+/* AGENT FLOW panel: one fixed header block (summary / main agent / child
+   navigator / list caption) above a scrolling card list whose scrollbar hugs
+   the panel's right edge. */
+.agent-flow {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  max-height: inherit;
+  flex-direction: column;
+}
+
+.agent-flow__fixed {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0;
+  padding: 10px 12px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line-bright) 55%, transparent);
+  background: color-mix(in srgb, var(--panel) 96%, var(--violet) 4%);
+}
+
+.agent-comm-menu .agent-comm-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 6px 0 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--violet) 50%, transparent) transparent;
+}
+
+/* Scrollbar flush against the panel's right border — no gutter. */
+.agent-comm-menu .agent-comm-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.agent-comm-menu .agent-comm-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.agent-comm-menu .agent-comm-list::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--violet) 46%, transparent);
+}
+
+.agent-comm-item {
+  padding: 2px 10px 2px 12px;
+}
+
+.agent-comm-empty {
+  padding: 16px 12px;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  text-align: center;
+  list-style: none;
+}
+
+.agent-comm-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 7px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-comm-menu__head > span:first-child {
+  color: var(--text-strong);
+  letter-spacing: 0.08em;
+}
+
+/* Main-agent summary card at the top of the combined AGENT FLOW panel. */
+/* The main-agent card is also the "back to MAIN" action when a child is
+   open, and the highlighted current row when MAIN is already the open one. */
+.agent-comm-main-card {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--teal) 30%, var(--line-bright));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--teal) 7%, var(--panel-raised));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.agent-comm-main-card:hover {
+  border-color: color-mix(in srgb, var(--teal) 58%, var(--line-bright));
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel-raised));
+}
+
+.agent-comm-main-card.is-active {
+  border-color: color-mix(in srgb, var(--teal) 68%, var(--line-bright));
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  box-shadow: inset 3px 0 0 var(--teal);
+}
+
+.agent-comm-main-card__avatar {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--teal) 20%, var(--panel-raised));
+  color: var(--teal);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 35%, transparent);
+}
+
+.agent-comm-main-card__avatar svg {
+  width: 12px;
+  height: 12px;
+}
+
+.agent-comm-main-card__body {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  color: var(--muted);
+}
+
+.agent-comm-main-card__body strong {
+  color: var(--text-strong);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.agent-comm-main-card__body > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-main-card__stats {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.agent-comm-main-card__stats b {
+  color: color-mix(in srgb, var(--teal) 82%, var(--text));
+  font-weight: 700;
+}
+
+.agent-comm-main-card__check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--teal);
+}
+
+.agent-comm-menu .agent-comm-list {
+  margin-top: 8px;
+}
+
+.agent-comm-card {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--line-bright) 66%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--panel-raised) 72%, transparent);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.agent-comm-card:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--violet) 50%, var(--line));
+  background: color-mix(in srgb, var(--violet) 10%, var(--panel-raised));
+}
+
+.agent-comm-card:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.agent-comm-card:focus-visible,
+.agent-comm-main-card:focus-visible,
+.agent-transcript__subagent-pill:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.agent-comm-card__avatar {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--violet) 24%, var(--panel-raised));
+  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--violet) 40%, transparent);
+}
+
+.agent-comm-card__avatar svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* The leading glyph already carries the child's state: teal check for a
+   returned child, amber spinner while it runs, red cross when it failed,
+   muted dash when it ended without a captured return. */
+.agent-comm-card__avatar.is-returned {
+  background: color-mix(in srgb, var(--teal) 20%, var(--panel-raised));
+  color: var(--teal);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 42%, transparent);
+}
+
+.agent-comm-card__avatar.is-running,
+.agent-comm-card__avatar.is-waiting {
+  background: color-mix(in srgb, var(--amber) 18%, var(--panel-raised));
+  color: var(--amber);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 42%, transparent);
+}
+
+.agent-comm-card__avatar.is-failed {
+  background: color-mix(in srgb, var(--red) 18%, var(--panel-raised));
+  color: var(--red);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 42%, transparent);
+}
+
+.agent-comm-card__avatar.is-ended {
+  background: color-mix(in srgb, var(--muted) 16%, var(--panel-raised));
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 36%, transparent);
+}
+
+.agent-comm-card__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-comm-card__line {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.agent-comm-card__title {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-card__state {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-comm-card__state.is-returned {
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  color: var(--teal);
+}
+
+.agent-comm-card__state.is-pending {
+  background: color-mix(in srgb, var(--amber) 14%, var(--panel-raised));
+  color: var(--amber);
+}
+
+.agent-comm-card__meta {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-comm-card__meta-item {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-card__meta-item b {
+  color: color-mix(in srgb, var(--teal) 82%, var(--text));
+  font-weight: 700;
+}
+
+.agent-comm-card__data {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 1px 10px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-comm-card__pass {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-card__pass.is-out {
+  color: color-mix(in srgb, var(--amber) 82%, var(--text));
+}
+
+.agent-comm-card__pass.is-in {
+  color: color-mix(in srgb, var(--cyan) 82%, var(--text));
+}
+
+.agent-comm-card__pass.is-pending {
+  color: var(--muted-soft);
+}
+
+/* Highlight the child session that is currently open: the task list doubles
+   as the navigator, so the active row carries a violet accent. */
+.agent-comm-card.is-active {
+  border-color: color-mix(in srgb, var(--violet) 72%, var(--line-bright));
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  box-shadow:
+    inset 3px 0 0 var(--violet),
+    0 0 0 1px color-mix(in srgb, var(--violet) 18%, transparent);
+}
+
+/* Tag-chip vocabulary shared by the AGENT FLOW header, the task cards and the
+   下发 / 回传 hover card: a muted label + a highlighted value in one small
+   bordered chip, the same read as the inspector's MAIN / MODEL / STATUS tags. */
+.agent-flow-tag {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--line-bright) 78%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--panel-raised) 62%, transparent);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.agent-flow-tag em {
+  flex: none;
+  color: var(--muted-soft);
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.agent-flow-tag b {
+  min-width: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+.agent-flow-tag.is-fanout {
+  border-color: color-mix(in srgb, var(--violet) 42%, var(--line-bright));
+  background: color-mix(in srgb, var(--violet) 10%, var(--panel-raised));
+}
+
+.agent-flow-tag.is-fanout b {
+  color: color-mix(in srgb, var(--violet) 86%, var(--text));
+}
+
+.agent-flow-tag.is-fanin {
+  border-color: color-mix(in srgb, var(--teal) 42%, var(--line-bright));
+  background: color-mix(in srgb, var(--teal) 10%, var(--panel-raised));
+}
+
+.agent-flow-tag.is-fanin b {
+  color: color-mix(in srgb, var(--teal) 86%, var(--text));
+}
+
+.agent-flow-tag.is-out b {
+  color: color-mix(in srgb, var(--amber) 82%, var(--text));
+}
+
+.agent-flow-tag.is-in b {
+  color: color-mix(in srgb, var(--cyan) 82%, var(--text));
+}
+
+.agent-flow-tag.is-type {
+  border-color: color-mix(in srgb, var(--violet) 46%, var(--line-bright));
+  background: color-mix(in srgb, var(--violet) 13%, var(--panel-raised));
+}
+
+.agent-flow-tag.is-type b {
+  color: color-mix(in srgb, var(--violet) 86%, var(--text));
+}
+
+/* Agent id / session id chips: teal mono, the same highlight as the
+   inspector's session id line. */
+.agent-flow-tag.is-id {
+  max-width: 230px;
+  flex: 0 1 auto;
+  border-color: color-mix(in srgb, var(--teal) 40%, var(--line-bright));
+  background: color-mix(in srgb, var(--teal) 8%, var(--panel-raised));
+}
+
+/* Direction chip in the 下发 / 回传 hover card: same tag chrome as the
+   FAN-OUT / FAN-IN chips it sits between, tinted by the data direction. */
+.agent-flow-tag.is-direction {
+  height: 18px;
+  flex: 0 0 auto;
+  padding: 0 8px;
+}
+
+.agent-flow-tag.is-direction b {
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.agent-flow-tag.is-direction.is-out {
+  border-color: color-mix(in srgb, var(--amber) 44%, var(--line-bright));
+  background: color-mix(in srgb, var(--amber) 10%, var(--panel-raised));
+}
+
+.agent-flow-tag.is-direction.is-out b {
+  color: color-mix(in srgb, var(--amber) 84%, var(--text));
+}
+
+.agent-flow-tag.is-direction.is-in {
+  border-color: color-mix(in srgb, var(--cyan) 44%, var(--line-bright));
+  background: color-mix(in srgb, var(--cyan) 10%, var(--panel-raised));
+}
+
+.agent-flow-tag.is-direction.is-in b {
+  color: color-mix(in srgb, var(--cyan) 84%, var(--text));
+}
+
+.agent-flow-tag.is-id em {
+  color: color-mix(in srgb, var(--teal) 62%, var(--muted-soft));
+}
+
+.agent-flow-tag.is-id b {
+  color: color-mix(in srgb, var(--teal) 88%, var(--text));
+}
+
+.agent-flow-tag.is-main {
+  height: 18px;
+  border-color: color-mix(in srgb, var(--teal) 54%, var(--line-bright));
+  background: color-mix(in srgb, var(--teal) 14%, var(--panel-raised));
+}
+
+.agent-flow-tag.is-main em {
+  color: color-mix(in srgb, var(--teal) 72%, var(--muted-soft));
+}
+
+.agent-flow-tag.is-main b {
+  color: var(--text-strong);
+  font-size: 10px;
+}
+
+.agent-flow-tag.is-field {
+  height: auto;
+  max-width: 100%;
+  padding: 2px 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow-tag.is-field b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow-tag b.is-id {
+  color: color-mix(in srgb, var(--teal) 88%, var(--text));
+}
+
+/* Hover card for one 下发 / 回传 line. It is positioned inside the AGENT FLOW
+   panel (absolute, relative to .agent-flow), never in a body portal, so it
+   cannot spill outside the popup. Both directions share one layout: FAN-OUT
+   on the left, the direction title in the middle, FAN-IN on the right. */
+.agent-pass-tip {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  min-width: 0;
+  max-height: 240px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid color-mix(in srgb, var(--violet) 44%, var(--line-bright));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--panel) 97%, var(--violet) 5%);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 52%);
+  /* The pointer can move onto the card (and wheel-scroll long 下发 / 回传
+     text inside it); leaving the card closes it on the same short delay. */
+  pointer-events: auto;
+  animation: agent-pass-tip-in 120ms ease-out;
+}
+
+@keyframes agent-pass-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.agent-pass-tip__head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-pass-tip__state {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 16%, var(--panel-raised));
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-pass-tip__state[data-state="returned"] {
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  color: var(--teal);
+}
+
+.agent-pass-tip__state[data-state="running"] {
+  background: color-mix(in srgb, var(--blue) 18%, var(--panel-raised));
+  color: color-mix(in srgb, var(--blue) 84%, var(--text));
+}
+
+.agent-pass-tip__state[data-state="waiting"] {
+  background: color-mix(in srgb, var(--amber) 16%, var(--panel-raised));
+  color: var(--amber);
+}
+
+.agent-pass-tip__state[data-state="failed"] {
+  background: color-mix(in srgb, var(--red) 16%, var(--panel-raised));
+  color: var(--red);
+}
+
+.agent-pass-tip__head .agent-flow-tag.is-source {
+  margin-left: auto;
+}
+
+.agent-flow-tag.is-source b {
+  color: color-mix(in srgb, var(--text) 82%, var(--violet));
+}
+
+.agent-pass-tip__meta,
+.agent-pass-tip__fields {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The full agent handle and the session ids are the point of the identity
+   row: let them take the row's whole width instead of truncating at 230px. */
+.agent-pass-tip__meta .agent-flow-tag.is-id {
+  max-width: 100%;
+}
+
+.agent-pass-tip__trigger {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel-raised) 44%, transparent);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-pass-tip__trigger em {
+  flex: none;
+  color: var(--muted-soft);
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.agent-pass-tip__trigger span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-pass-tip__text {
+  margin: 0;
+  max-height: 132px;
+  padding: 6px 8px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel-raised) 48%, transparent);
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+.agent-pass-tip__text.is-empty {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-soft);
+}
+
+.agent-pass-tip__row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.agent-pass-tip__row em {
+  padding-top: 1px;
+  color: var(--muted-soft);
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.agent-pass-tip__row b {
+  min-width: 0;
+  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-pass-tip__row b.is-id {
+  color: color-mix(in srgb, var(--teal) 88%, var(--text));
+}
+
 .agent-transcript {
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+}
+
+.agent-flow-block__grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 4px 14px;
+  margin: 0;
+}
+
+.agent-flow-block__grid > div {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.agent-flow-block__grid dt {
+  flex: none;
+  width: 88px;
+  color: var(--muted-soft);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.agent-flow-block__grid dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.agent-flow-pass {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-flow-pass.is-empty {
+  color: var(--muted-soft);
+  font-style: italic;
+}
+
+.agent-flow-pass__text {
+  max-height: 84px;
+  overflow: auto;
+  color: var(--text-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow-pass__field {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  font-size: 8px;
+}
+
+.agent-flow-pass__field em {
+  flex: none;
+  color: var(--muted-soft);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.agent-flow-pass__field span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow-pass__source {
+  align-self: flex-start;
+  padding: 0 4px;
+  border: 1px solid var(--line-bright);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+/* FAN-OUT / FAN-IN block inside a SubagentStart / SubagentStop step card. */
+.agent-flow-block {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 42%, var(--line));
+  border-left: 3px solid var(--violet);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--violet) 7%, var(--panel-raised));
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+}
+
+.agent-flow-block.is-fanin {
+  border-color: color-mix(in srgb, var(--teal) 34%, var(--line));
+  border-left-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 6%, var(--panel-raised));
+}
+
+.agent-flow-block__head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-flow-block__badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--violet) 48%, var(--line));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--violet) 16%, var(--panel-raised));
+  color: var(--text-strong);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.agent-flow-block.is-fanin .agent-flow-block__badge {
+  border-color: color-mix(in srgb, var(--teal) 46%, var(--line));
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel-raised));
+}
+
+.agent-flow-block__route {
+  display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+
+.agent-flow-block__route b {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.agent-flow-block__open {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--line-bright);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  color: var(--muted-soft);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-flow-block__open:hover {
+  border-color: var(--violet);
+  color: var(--text-strong);
 }
 
 .agent-transcript__head {
@@ -13090,6 +15425,10 @@ pre,
   padding: 14px 16px 96px;
   overflow: auto;
   overscroll-behavior: contain;
+  /* content-visibility cards settle their heights after mount; scroll
+     anchoring would move the pinned tail while they do. The transcript owns
+     the scroll position itself. */
+  overflow-anchor: none;
 }
 
 /* Both bottom controls — jump-to-latest on top, todos underneath — stack
@@ -13116,7 +15455,9 @@ pre,
 .agent-transcript__status-bar-row {
   display: flex;
   height: 30px;
+  align-items: center;
   justify-content: center;
+  gap: 8px;
   width: 100%;
   pointer-events: none;
 }
@@ -13655,8 +15996,8 @@ pre,
 }
 
 .agent-step__call-name {
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 auto;
+  max-width: 46%;
   overflow: hidden;
   color: var(--text-strong);
   font-family: var(--font-mono, monospace);
@@ -13720,9 +16061,10 @@ pre,
    block at all, where the description is the only thing between the head
    and the raw result. */
 .agent-step__call-bar-desc {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  text-align: left;
   color: var(--text-soft, var(--muted));
   font-family: var(--font-mono, monospace);
   font-size: 0.6875rem;
@@ -13760,6 +16102,37 @@ pre,
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Delegation tool calls (ZCode `Agent` / Claude `Task`) get their own
+   distinct accent instead of the shared tool/cyan tones so an agent spawn is
+   recognisable at a glance from ordinary tools. */
+.agent-step.agent-step--agent-tool {
+  --log-tone: color-mix(in srgb, var(--violet) 62%, var(--blue));
+  --type-accent: color-mix(in srgb, var(--violet) 62%, var(--blue));
+  border-color: color-mix(in srgb, var(--violet) 40%, var(--line));
+  border-left-color: var(--log-tone);
+  background: color-mix(in srgb, var(--panel) 84%, color-mix(in srgb, var(--violet) 62%, var(--blue)) 16%);
+}
+
+.agent-step.agent-step--agent-tool .agent-step__call,
+.agent-step.agent-step--agent-tool .agent-step__command {
+  border-color: color-mix(in srgb, var(--violet) 46%, var(--line-bright));
+  background: color-mix(in srgb, var(--panel) 80%, var(--violet) 20%);
+}
+
+.agent-step.agent-step--agent-tool .agent-step__call-bar,
+.agent-step.agent-step--agent-tool .agent-step__command-bar {
+  border-color: color-mix(in srgb, var(--violet) 32%, var(--line));
+  background: color-mix(in srgb, var(--panel) 70%, var(--violet) 24%);
+}
+
+.agent-step.agent-step--agent-tool .agent-step__call-name {
+  color: color-mix(in srgb, var(--violet) 55%, var(--text-strong));
+}
+
+.agent-step.agent-step--agent-tool .agent-step__call-bar .agent-step__command-label {
+  color: color-mix(in srgb, var(--violet) 76%, var(--text));
 }
 
 /* The host's one-line summary of the result (e.g. a subagent's title): a
@@ -16013,4 +18386,358 @@ pre,
   .agent-transcript__todos-popover .todo-checklist {
     min-width: 0;
   }
+}
+
+/* MODEL PROMPT version sequence + diff panel (issue #43). One panel serves the
+   Agent view's Prompt step and the inspector Input tab. */
+.model-prompt-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 10px 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 26%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--violet) 5%, var(--panel));
+  font-size: var(--text-body);
+  color: var(--text);
+}
+
+.model-prompt-panel--inspector {
+  align-content: start;
+  height: 100%;
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+  background: transparent;
+}
+
+.model-prompt-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.model-prompt-panel__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.06em;
+}
+
+.model-prompt-panel__title svg {
+  width: 12px;
+  height: 12px;
+  color: var(--violet);
+}
+
+.model-prompt-panel__count {
+  color: var(--muted);
+  font-weight: var(--weight-regular);
+  letter-spacing: 0;
+}
+
+.model-prompt-panel__agent {
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 40%, var(--line));
+  border-radius: 999px;
+  color: var(--cyan);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  letter-spacing: 0.05em;
+}
+
+.model-prompt-panel__agent[data-agent-role="subagent"],
+.model-prompt-panel__flag[data-agent-role="subagent"] {
+  border-color: color-mix(in srgb, var(--violet) 45%, var(--line));
+  color: var(--violet);
+}
+
+.model-prompt-panel__groups {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.model-prompt-panel__group {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  color: var(--muted-soft);
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+}
+
+.model-prompt-panel__group[aria-pressed="true"] {
+  border-color: var(--violet);
+  color: var(--text-strong);
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+}
+
+.model-prompt-panel__versions {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model-prompt-panel__break {
+  margin: 2px 0;
+  padding: 2px 8px;
+  border-top: 1px dashed var(--amber);
+  color: var(--amber);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+}
+
+.model-prompt-panel__version {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-raised);
+}
+
+.model-prompt-panel__version.is-base {
+  border-color: color-mix(in srgb, var(--amber) 55%, var(--line));
+}
+
+.model-prompt-panel__version.is-compare {
+  border-color: color-mix(in srgb, var(--cyan) 60%, var(--line));
+  background: color-mix(in srgb, var(--cyan) 7%, var(--panel-raised));
+}
+
+.model-prompt-panel__version.is-selected {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--selection-border) 60%, transparent);
+}
+
+.model-prompt-panel__version-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.model-prompt-panel__version-no {
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-weight: var(--weight-strong);
+}
+
+.model-prompt-panel__change {
+  color: var(--code-accent);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+}
+
+.model-prompt-panel__flag {
+  padding: 0 5px;
+  border: 1px solid var(--line-bright);
+  border-radius: 999px;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.model-prompt-panel__flag.is-compaction {
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
+  color: var(--amber);
+}
+
+.model-prompt-panel__flag.is-truncated {
+  border-color: color-mix(in srgb, var(--red) 45%, var(--line));
+  color: var(--red);
+}
+
+.model-prompt-panel__time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.model-prompt-panel__time svg {
+  width: 11px;
+  height: 11px;
+}
+
+.model-prompt-panel__inferred-time {
+  color: var(--amber);
+  cursor: help;
+}
+
+.model-prompt-panel__version-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.model-prompt-panel__base,
+.model-prompt-panel__locate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+}
+
+.model-prompt-panel__locate {
+  width: 22px;
+  padding: 0;
+}
+
+.model-prompt-panel__locate svg {
+  width: 11px;
+  height: 11px;
+}
+
+.model-prompt-panel__base[aria-pressed="true"] {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.model-prompt-panel__base:hover,
+.model-prompt-panel__locate:hover {
+  border-color: var(--line-bright);
+  color: var(--text-strong);
+}
+
+.model-prompt-panel__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding-top: 2px;
+}
+
+.model-prompt-panel__control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+}
+
+.model-prompt-panel__control select {
+  height: 22px;
+  max-width: 160px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+}
+
+.model-prompt-panel__delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+}
+
+.model-prompt-panel__delta svg {
+  width: 12px;
+  height: 12px;
+  color: var(--teal);
+}
+
+.model-prompt-panel__diff,
+.model-prompt-panel__state {
+  border-top: 1px dashed var(--line-bright);
+  padding-top: 7px;
+}
+
+.model-prompt-panel__section-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  letter-spacing: 0.04em;
+}
+
+.model-prompt-panel__section-title svg {
+  width: 12px;
+  height: 12px;
+  color: var(--code-accent);
+}
+
+.model-prompt-panel__same {
+  margin-left: 6px;
+  color: var(--muted);
+}
+
+.model-prompt-panel__state > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-soft);
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-caption);
+  list-style: none;
+}
+
+.model-prompt-panel__state > summary::-webkit-details-marker {
+  display: none;
+}
+
+.model-prompt-panel__state > summary::before {
+  color: var(--violet);
+  content: "▸";
+}
+
+.model-prompt-panel__state[open] > summary::before {
+  content: "▾";
+}
+
+.model-prompt-panel__state > summary + * {
+  margin-top: 6px;
+}
+
+.model-prompt-panel__diff .markdown-preview pre,
+.model-prompt-panel__state .markdown-preview pre {
+  max-height: 360px;
+  overflow: auto;
 }
