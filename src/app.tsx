@@ -4768,7 +4768,6 @@ const ReplayFooter = memo(function ReplayFooter({
   todos,
   agentFlowSummary,
   activeAgentSummary,
-  subagentGraph,
   onOpenAgentSession,
 }: {
   events: TraceEvent[];
@@ -4787,11 +4786,10 @@ const ReplayFooter = memo(function ReplayFooter({
   todos: readonly TodoItem[] | null;
   /** Main-agent flow summary (fan-out / fan-in) — drives the Sub Agent tray popover. */
   agentFlowSummary: SessionAgentSummary | null;
-  /** The currently open session summary — renders its child navigator inside the popover. */
+  /** The currently open session summary — highlights the main card / active
+   *  child card in the flow popover. */
   activeAgentSummary: SessionAgentSummary | null;
-  /** The one subagent message graph shared by the navigator / cards. */
-  subagentGraph: SubagentMessageGraph | null;
-  /** Switch to the session behind a child card in the flow popover. */
+  /** Switch to the session behind the main card or a child card. */
   onOpenAgentSession: (sessionKey: string) => void;
 }) {
   // The tray's expanded / collapsed state survives reloads and view switches —
@@ -4824,6 +4822,13 @@ const ReplayFooter = memo(function ReplayFooter({
       return;
     }
     const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      // Switching between topology and trajectory must keep the tray (and its
+      // open panel) exactly as the reader left it: the view switch is a view
+      // change, not a dismissal.
+      if (target?.closest(".canvas-view-switch")) {
+        return;
+      }
       if (!agentMenuRef.current?.contains(event.target as Node)) {
         setAgentTrayOpen(false);
         setTrayPanel(null);
@@ -5006,13 +5011,12 @@ const ReplayFooter = memo(function ReplayFooter({
               hasSubagents &&
               agentFlowSummary ? (
                 <div
-                  aria-label="AGENT FLOW"
+                  aria-label="Sub Agents"
                   className="agent-comm-menu timeline-footer__agent-popover"
                   role="dialog"
                 >
                   <AgentFlowPopoverBody
                     active={activeAgentSummary}
-                    graph={subagentGraph}
                     onClose={closeAgentMenu}
                     onOpenSession={onOpenAgentSession}
                     summary={agentFlowSummary}
@@ -5041,6 +5045,12 @@ const ReplayFooter = memo(function ReplayFooter({
                   }
                 >
                   <Bot />
+                  {!agentTrayOpen ? (
+                    <span
+                      aria-hidden="true"
+                      className="timeline-footer__fn-dot"
+                    />
+                  ) : null}
                 </button>
               </TooltipTrigger>
               <TooltipContent side="top">Agent</TooltipContent>
@@ -9207,11 +9217,31 @@ export default function App() {
             shared by the canvas toolbar and the trajectory header. */}
         {(() => {
           const platformLabel = getAtomPlatformConfig(platformId).label;
+          // The record header names whether the open session is the main or a
+          // delegated sub-agent; the trajectory header already carries its own
+          // MAIN / SUB AGENT badge on the right, so it skips this tag.
+          const recordRole =
+            activeAgentSummary?.identity.role === "subagent" ? "subagent" : "main";
+          const recordRoleTag =
+            activeView === "trajectory" || !activeAgentSummary ? null : (
+              <span
+                className="agent-role-tag"
+                data-agent-role={recordRole}
+                title={
+                  recordRole === "subagent"
+                    ? "当前查看的是 SUB AGENT 会话"
+                    : "当前查看的是 MAIN 主 Agent 会话"
+                }
+              >
+                {recordRole === "subagent" ? "SUB" : "MAIN"}
+              </span>
+            );
           const agentLine = (
             <span
               className="toolbar-summary__agent-line"
               title={`产生当前记录的 Agent · ${platformLabel} · ${activeEvents.length} events`}
             >
+              {recordRoleTag}
               <PlatformIcon platform={platformId} width={11} height={11} />
               <span className="toolbar-summary__agent-name">{platformLabel}</span>
               <span className="toolbar-summary__agent-sep" aria-hidden="true">
@@ -9291,15 +9321,13 @@ export default function App() {
             "canvas-column relative grid min-h-0 min-w-0",
             activeView === "trajectory"
               ? "grid-rows-[minmax(0,1fr)_62px]"
-              : payloadView
-                ? "grid-rows-[48px_minmax(0,1fr)_62px]"
-                : "grid-rows-[66px_minmax(0,1fr)_62px]",
+              : "grid-rows-[48px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
         >
           {activeView === "trajectory" ? null : (
-          <div className="canvas-toolbar flex min-w-0 flex-col justify-center gap-1 border-b border-[var(--line)] px-2.5 py-1">
+          <div className="canvas-toolbar flex min-w-0 flex-col justify-center gap-1 border-b border-[var(--line)] px-2.5 py-0">
             <div className="toolbar-row flex min-w-0 items-center gap-2">
               <div className="toolbar-summary flex min-w-0 flex-none flex-col">
                 <div className="toolbar-summary__title">
@@ -9543,7 +9571,6 @@ export default function App() {
               todos={latestTodoList(activeEvents)}
               agentFlowSummary={activeFlowSummary}
               activeAgentSummary={activeAgentSummary}
-              subagentGraph={subagentMessageGraph}
               onOpenAgentSession={(key) => selectSession(key)}
             />
           ) : null}

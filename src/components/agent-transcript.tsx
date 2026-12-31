@@ -1417,6 +1417,11 @@ function AgentTranscriptView({
   const stepCountRef = useRef(view.steps.length);
   const chainId = view.steps[0]?.id ?? "";
   const initializedChainRef = useRef<string | null>(null);
+  // The chain whose anchor has already been revealed. A message / run switch
+  // reveals its anchor instantly (the whole chain is new — animating across
+  // the old position is a long pointless tween); later picks in the same chain
+  // keep the smooth locate.
+  const locatedChainRef = useRef<string | null>(null);
   const lastLocateRef = useRef(locateRequest);
   const scrollFrameRef = useRef<number | null>(null);
   // The last *user-observed* follow posture: the scrollTop and the follow
@@ -1431,6 +1436,13 @@ function AgentTranscriptView({
   // never from a batch's re-check (which would pollute it with the very
   // geometry the guard is meant to discount).
   const followSnapshotRef = useRef({ scrollTop: 0, following: true });
+  // Steps use `content-visibility: auto` with an intrinsic-size estimate; the
+  // real heights only land over the frames after a message switch. One pin
+  // reads the estimate and the view drifts above the tail (or leaves the
+  // quick-scroll pill stuck), so a short settle loop keeps the tail pinned
+  // while the reader has not taken over, then re-reads the pill.
+  const settleFrameRef = useRef<number | null>(null);
+  const settlingRef = useRef(false);
   // Rising-edge detector for the *gesture* of returning to the tail. Unlike a
   // cached at-bottom flag this never drives a scroll decision — it only reports
   // "the reader just came back", so the parent can re-arm its Live toggle. Starts
@@ -1619,6 +1631,12 @@ function AgentTranscriptView({
     // down past the tail and a wheel up past it all arrive at the same state.
     // Measuring the step (not the scroll distance) keeps a tall live reply's
     // reader from being offered a jump away from the text they are reading.
+    if (settlingRef.current) {
+      // A chain-switch pin is still settling layout: keep the pill out of the
+      // way until the settle loop re-reads the final geometry.
+      setShowJump(false);
+      return;
+    }
     const scrollable = container.scrollHeight > container.clientHeight + 40;
     const hidden = stepRect ? latestStepHiddenOutside(viewport, stepRect) : 0;
     setShowJump(
@@ -1626,6 +1644,57 @@ function AgentTranscriptView({
         (liveRef.current || scrollable),
     );
   }, [armProgress, disarmProgress, onActiveEventChange]);
+
+  // Keep the tail pinned across the frames where content-visibility cards
+  // swap their estimated height for the real one. One pin reads the estimate;
+  // the browser would leave the newest step below the fold (or, with scroll
+  // anchoring, even drift to the top). The loop stops as soon as the reader
+  // scrolls (gesture), an explicit locate runs, or the height is stable for a
+  // few frames — then the pill is re-evaluated from the final geometry.
+  const settleTail = useCallback(() => {
+    if (settleFrameRef.current !== null) {
+      window.cancelAnimationFrame(settleFrameRef.current);
+    }
+    settlingRef.current = true;
+    let frame = 0;
+    let stable = 0;
+    let lastHeight = -1;
+    const tick = () => {
+      settleFrameRef.current = null;
+      const container = scrollRef.current;
+      if (!container) {
+        settlingRef.current = false;
+        return;
+      }
+      if (explicitLocateTargetRef.current !== null || !gestureQuiet()) {
+        settlingRef.current = false;
+        syncScrollState();
+        return;
+      }
+      const height = container.scrollHeight;
+      if (height === lastHeight) {
+        stable += 1;
+      } else {
+        stable = 0;
+        lastHeight = height;
+      }
+      if (
+        followSnapshotRef.current.following &&
+        height - container.scrollTop - container.clientHeight > 1
+      ) {
+        scrollToTop(container, height);
+        recordPinnedFollow(true);
+      }
+      frame += 1;
+      if (stable >= 6 || frame >= 90) {
+        settlingRef.current = false;
+        syncScrollState();
+        return;
+      }
+      settleFrameRef.current = window.requestAnimationFrame(tick);
+    };
+    settleFrameRef.current = window.requestAnimationFrame(tick);
+  }, [gestureQuiet, recordPinnedFollow, scrollToTop, syncScrollState]);
 
   // One stable registration callback for every card: an inline closure per
   // row would defeat the memo above on every render.
@@ -1662,6 +1731,11 @@ function AgentTranscriptView({
       if (scrollFrameRef.current !== null) {
         window.cancelAnimationFrame(scrollFrameRef.current);
       }
+      if (settleFrameRef.current !== null) {
+        window.cancelAnimationFrame(settleFrameRef.current);
+        settleFrameRef.current = null;
+      }
+      settlingRef.current = false;
     },
     [],
   );
@@ -1704,7 +1778,10 @@ function AgentTranscriptView({
     armProgress();
     setShowJump(false);
     setPendingCount(0);
-  }, [armProgress, chainId, scrollToTop, recordPinnedFollow]);
+    // The first pin reads estimated card heights; keep the tail pinned while
+    // the new chain lays out, then decide the quick-scroll pill from reality.
+    settleTail();
+  }, [armProgress, chainId, scrollToTop, recordPinnedFollow, settleTail]);
 
   // New steps while reading history are counted, never inserted under the
   // reader's scroll position. At the bottom the view stays pinned to the end.
@@ -1857,7 +1934,9 @@ function AgentTranscriptView({
         armProgress();
       }
       explicitLocateTargetRef.current = null;
-      scrollToTop(container, container.scrollHeight, explicit);
+      const instant = locatedChainRef.current !== chainId;
+      locatedChainRef.current = chainId;
+      scrollToTop(container, container.scrollHeight, explicit && !instant);
       recordPinnedFollow(true);
       if (!explicit) {
         syncScrollState();
@@ -1876,7 +1955,9 @@ function AgentTranscriptView({
     // Hold the detached posture until this animated target is reached: a
     // streamed batch during the tween must not be read as "still following".
     explicitLocateTargetRef.current = target;
-    scrollToTop(container, target, explicit);
+    const instant = locatedChainRef.current !== chainId;
+    locatedChainRef.current = chainId;
+    scrollToTop(container, target, explicit && !instant);
     recordPinnedFollow(false);
     if (!explicit) {
       syncScrollState();
@@ -1885,6 +1966,7 @@ function AgentTranscriptView({
     selectedEventId,
     targetStep?.id,
     view.steps,
+    chainId,
     locateRequest,
     scrollToTop,
     syncScrollState,
@@ -1976,11 +2058,14 @@ function AgentTranscriptView({
     }
     armProgress();
     explicitLocateTargetRef.current = null;
+    // An explicit jump owns the tail even if a wheel gesture just happened.
+    lastGestureAtRef.current = 0;
     scrollToTop(container, container.scrollHeight);
     recordPinnedFollow(true);
     setShowJump(false);
     setPendingCount(0);
-  }, [armProgress, scrollToTop, recordPinnedFollow]);
+    settleTail();
+  }, [armProgress, scrollToTop, recordPinnedFollow, settleTail]);
 
   // The transcript renders one card per run event — with a 20k-event run the
   // per-second root re-render used to re-diff the whole list while nothing

@@ -172,7 +172,7 @@ export function AgentScopeSelect({
           sideOffset={6}
         >
           <div className="agent-switch-menu__head">
-            <span>AGENT FLOW</span>
+            <span>Sub Agents</span>
             <span>
               {total} 个子 Agent · FAN-IN {returned}/{total}
             </span>

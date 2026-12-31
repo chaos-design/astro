@@ -628,36 +628,47 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   // bar only carries the pill, the navigator lives in the AGENT FLOW panel.
   assert.doesNotMatch(surface, /<AgentCommunicationPanel/);
   assert.doesNotMatch(communication, /agent-comm-panel is-child/);
-  assert.match(communication, /<ChildNavigator/);
   assert.match(communication, /agent-transcript__subagent-pill/);
   assert.match(communication, /agent-comm-menu/);
-  assert.match(communication, /AGENT FLOW/);
-  assert.match(communication, /SUB AGENT TASKS/);
+  // The panel is titled "Sub Agents"; the old "SUB AGENT TASKS" caption is
+  // gone (the list is obviously sub-agent tasks).
+  assert.match(communication, /<span>Sub Agents<\/span>/);
+  assert.doesNotMatch(communication, /AGENT FLOW/);
+  assert.doesNotMatch(communication, /SUB AGENT TASKS/);
   assert.match(communication, /<PopoverTrigger/);
-  assert.match(communication, /agent-comm-nav__status/);
   assert.match(transcript, /graph=\{subagentGraph\}/);
   assert.match(transcript, /summary=\{agentSummary\}/);
   assert.match(communication, /export function AgentCommunicationPanel/);
   assert.match(communication, /Sub Agent/);
   assert.match(communication, /查看子 Agent 消息/);
-  // The right-hand affordance is an icon with a tooltip, not the old
-  // "查看消息 →" copy.
+  // The card itself is the action: the old right-hand arrow button and the
+  // "查看消息 →" copy are both gone, as is the in-panel child navigator.
   assert.doesNotMatch(communication, /查看消息 →/);
-  assert.match(communication, /ArrowUpRight/);
-  assert.match(communication, /返回 MAIN/);
-  assert.match(communication, /上一个子 Agent/);
-  assert.match(communication, /下一个子 Agent/);
+  assert.doesNotMatch(communication, /agent-comm-card__open/);
+  assert.doesNotMatch(communication, /<ChildNavigator/);
+  assert.doesNotMatch(communication, /返回 MAIN ·/);
+  assert.doesNotMatch(communication, /上一个子 Agent/);
+  assert.doesNotMatch(communication, /下一个子 Agent/);
+  // The main card is the "back to MAIN" click target and the active child is
+  // highlighted in the list; tag chips carry the sub-agent type and its id.
+  assert.match(communication, /回到 MAIN/);
+  assert.match(communication, /agent-comm-card", active && "is-active"/);
+  assert.match(communication, /<PassHoverCard/);
+  assert.match(communication, /agent-pass-tip/);
+  assert.match(communication, /agent-flow-tag is-type/);
+  assert.match(communication, /agent-flow-tag is-id/);
+  assert.match(communication, /"is-direction"/);
+  assert.doesNotMatch(communication, /SUB AGENT · /);
   assert.match(communication, /下发 · 主 → 子/);
   assert.match(communication, /回传 · 子 → 主/);
   assert.match(communication, /describeSubagentFanout/);
   assert.match(communication, /describeSubagentFanin/);
   assert.match(communication, /没有子 Agent 任务/);
   assert.match(communication, /agent-flow__fixed/);
-  assert.match(communication, /agent-comm-tip/);
   assert.match(styles, /\.agent-header-block \{/);
-  assert.match(styles, /\.agent-comm-panel \{/);
   assert.match(styles, /\.agent-comm-card \{/);
-  assert.match(styles, /\.agent-comm-nav__back,/);
+  assert.match(styles, /\.agent-pass-tip \{/);
+  assert.match(styles, /\.agent-flow-tag \{/);
 });
 
 test("a failed child surfaces the host error instead of the task label", () => {

@@ -282,11 +282,19 @@ test("the Agent view keeps a reader's scroll and offers a jump to the newest ste
   assert.match(agentTranscript, /chainId = view\.steps\[0\]\?\.id/);
   assert.doesNotMatch(agentTranscript, /firstStepIdRef/);
   // Explicit atom picks animate; live follow / streamed appends stay instant.
+  // A chain switch (message / run change) reveals its anchor instantly: the
+  // whole chain is new, so the old position is not tweened across.
   assert.match(agentTranscript, /behavior: "smooth"/);
-  assert.match(agentTranscript, /scrollToTop\(container, container\.scrollHeight, explicit\)/);
+  assert.match(agentTranscript, /scrollToTop\(container, container\.scrollHeight, explicit && !instant\)/);
+  assert.match(agentTranscript, /const instant = locatedChainRef\.current !== chainId;/);
+  // content-visibility cards settle their real heights over the frames after
+  // a chain switch: the tail stays pinned while they do and the quick-scroll
+  // pill waits for the final geometry instead of reading the estimate.
+  assert.match(agentTranscript, /settleTail/);
+  assert.match(stylesForOverlay, /overflow-anchor: none;/);
   assert.match(stylesForOverlay, /\.agent-transcript__status-bar \{[\s\S]*?display: flex;/);
-  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):not\(\.run-history__parent-link\) \{/);
-  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):not\(\.run-history__parent-link\):focus-visible/);
+  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):not\(\.run-history__parent-link\):not\(\.agent-comm-main-card\):not\(\.timeline-footer__fn-btn\) \{/);
+  assert.match(stylesForOverlay, /:not\(\.agent-transcript__jump\):not\(\.agent-transcript__question-chip\):not\(\.agent-transcript__stat-button\):not\(\.agent-transcript__stat-card-row\):not\(\.preview-mac-frame__locate\):not\(\.json-line__toggle\):not\(\.run-history__parent-link\):not\(\.agent-comm-main-card\):not\(\.timeline-footer__fn-btn\):focus-visible/);
 });
 
 test("a live question stays visible in the Agent header while history is scrolled", () => {
