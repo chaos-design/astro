@@ -4944,13 +4944,76 @@ pre,
    pre-line so the label / value rows read as a table instead of one blob. */
 .agent-context-cell__tip,
 .agent-switch-item__tip {
-  width: 340px;
-  max-width: min(340px, calc(100vw - 32px));
-  padding: 10px 12px;
+  width: 360px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--violet) 32%, var(--line-bright));
   border-radius: 10px;
   background: color-mix(in srgb, var(--panel) 96%, var(--violet) 6%);
   box-shadow: 0 18px 40px rgb(0 0 0 / 52%);
+}
+
+.agent-switch-item__tip-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Title line: the task label is the focal point of the card. */
+.agent-switch-item__tip-title {
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.agent-switch-item__tip-sub {
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Label / value rows: the label is a fixed-width mono tag, the value wraps
+   freely below it so long data text never squashes the column. */
+.agent-switch-item__tip-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 64px 1fr;
+  gap: 2px 8px;
+  padding: 4px 0;
+  border-top: 1px solid color-mix(in srgb, var(--line-bright) 50%, transparent);
+}
+
+.agent-switch-item__tip-row em {
+  grid-row: span 2;
+  align-self: start;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agent-switch-item__tip-row > span:not(.agent-switch-item__state) {
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 500;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* The state chip inside the tooltip reuses the menu chip styling. */
+.agent-switch-item__tip-row .agent-switch-item__state {
+  align-self: start;
 }
 
 .agent-context-cell__tip-body {

@@ -195,20 +195,6 @@ export function AgentScopeSelect({
               const state = link
                 ? agentReturnState(link)
                 : null;
-              const itemTooltip = link
-                ? [
-                    title,
-                    subtitle,
-                    state ? `状态：${state.text}` : "",
-                    `FAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${fanin}`,
-                    `触发：${describeSubagentTrigger(link)}`,
-                    link.agent ? `Agent：${link.agent}` : "",
-                    `↓ 下发：${describeMessageDataPass(link.outbound)}`,
-                    `↑ 回传：${describeMessageDataPass(link.inbound)}`,
-                  ]
-                    .filter(Boolean)
-                    .join("\n")
-                : `${title}\n${subtitle}`;
               return (
                 <Tooltip key={target.sessionKey}>
                   <TooltipTrigger asChild>
@@ -289,9 +275,57 @@ export function AgentScopeSelect({
                     side="right"
                     sideOffset={8}
                   >
-                    <span className="agent-context-cell__tip-body">
-                      {itemTooltip}
-                    </span>
+                    <div className="agent-switch-item__tip-body">
+                      <div className="agent-switch-item__tip-title">
+                        {title}
+                      </div>
+                      <div className="agent-switch-item__tip-sub">
+                        {subtitle}
+                      </div>
+                      {state ? (
+                        <div className="agent-switch-item__tip-row">
+                          <em>状态</em>
+                          <span
+                            className="agent-switch-item__state"
+                            data-state={state.state}
+                          >
+                            {state.text}
+                          </span>
+                        </div>
+                      ) : null}
+                      <div className="agent-switch-item__tip-row">
+                        <em>FAN</em>
+                        <span>
+                          FAN-OUT{" "}
+                          {link ? describeSubagentFanout(link) : `${total}`}{" "}
+                          · FAN-IN {fanin}
+                        </span>
+                      </div>
+                      {link ? (
+                        <div className="agent-switch-item__tip-row">
+                          <em>触发</em>
+                          <span>{describeSubagentTrigger(link)}</span>
+                        </div>
+                      ) : null}
+                      {link?.agent ? (
+                        <div className="agent-switch-item__tip-row">
+                          <em>profileId</em>
+                          <span>{link.agent}</span>
+                        </div>
+                      ) : null}
+                      {link ? (
+                        <div className="agent-switch-item__tip-row">
+                          <em>↓ 下发</em>
+                          <span>{describeMessageDataPass(link.outbound)}</span>
+                        </div>
+                      ) : null}
+                      {link ? (
+                        <div className="agent-switch-item__tip-row">
+                          <em>↑ 回传</em>
+                          <span>{describeMessageDataPass(link.inbound)}</span>
+                        </div>
+                      ) : null}
+                    </div>
                   </TooltipContent>
                 </Tooltip>
               );

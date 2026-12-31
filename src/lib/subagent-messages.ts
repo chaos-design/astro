@@ -138,6 +138,8 @@ const IDENTITY_KEYS = new Set([
   "subagentSessionId",
   "runtime",
   "parentId",
+  /** ZCode's profileId maps to subagentAgent; listing it again as "data" is redundant. */
+  "profileId",
 ]);
 
 /**
