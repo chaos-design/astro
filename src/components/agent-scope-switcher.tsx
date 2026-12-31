@@ -27,14 +27,18 @@ import {
 import { formatLogSequence } from "@/lib/trace-model";
 import { cn } from "@/lib/utils";
 
-/** Return-state of a delegated child: what happened to the sub agent itself. */
+/** Return-state of a delegated child: what happened to the sub agent itself.
+ *  `short` is the compact label used inside the menu (paired with the
+ *  state's icon); `text` is the longer form used in tooltips / titles. */
 export function agentReturnState(link: SubagentMessageLink): {
+  short: string;
   text: string;
   state: "returned" | "running" | "waiting" | "failed" | "ended";
   title: string;
 } {
   if (link.returned) {
     return {
+      short: "已返回",
       text: "已返回",
       state: "returned",
       title: `已捕获 SubagentStop · FAN-IN ${describeSubagentFanin(link)}`,
@@ -43,36 +47,42 @@ export function agentReturnState(link: SubagentMessageLink): {
   switch (link.childSessionStatus) {
     case "active":
       return {
+        short: "运行中",
         text: "运行中 · 等待返回",
         state: "running",
         title: "子 Agent 会话仍在执行，尚未捕获 SubagentStop",
       };
     case "waiting":
       return {
-        text: "等待中",
+        short: "等待中",
+        text: "等待输入 / 权限",
         state: "waiting",
         title: "子 Agent 会话在等待输入 / 权限，尚未捕获 SubagentStop",
       };
     case "failed":
       return {
+        short: "失败",
         text: "失败 · 未捕获返回",
         state: "failed",
         title: "子 Agent 会话已失败，未捕获 SubagentStop 的回传数据",
       };
     case "terminated":
       return {
-        text: "已终止",
+        short: "已终止",
+        text: "已终止 · 未捕获返回",
         state: "ended",
         title: "子 Agent 会话已终止，未捕获 SubagentStop 的回传数据",
       };
     case "complete":
       return {
+        short: "已完成",
         text: "已完成 · 未捕获返回",
         state: "ended",
         title: "子 Agent 会话已完成，但未捕获 SubagentStop，回传数据缺失",
       };
     default:
       return {
+        short: "运行中",
         text: "运行中 · 等待返回",
         state: "running",
         title: "尚未捕获 SubagentStop",
@@ -243,21 +253,33 @@ export function AgentScopeSelect({
                             <span
                               className="agent-switch-item__state"
                               data-state={state.state}
+                              title={state.title}
                             >
                               {state.state === "running" ? (
                                 <Loader2 aria-hidden="true" />
-                              ) : null}
-                              {state.text}
+                              ) : state.state === "returned" ? (
+                                <Check aria-hidden="true" />
+                              ) : (
+                                <GitFork aria-hidden="true" />
+                              )}
+                              {state.short}
                             </span>
                           ) : null}
                           {link ? (
-                            <span className="agent-switch-item__stat is-data">
-                              ↓ {compactPass(link.outbound, false, 20)}
+                            <span className="agent-switch-item__data is-out">
+                              <i>↓</i>
+                              {compactPass(link.outbound, false, 20)}
                             </span>
                           ) : null}
                           {link ? (
-                            <span className="agent-switch-item__stat is-data">
-                              ↑ {compactPass(link.inbound, !link.returned, 20)}
+                            <span
+                              className={cn(
+                                "agent-switch-item__data is-in",
+                                !link.returned && "is-pending",
+                              )}
+                            >
+                              <i>↑</i>
+                              {compactPass(link.inbound, !link.returned, 20)}
                             </span>
                           ) : null}
                         </span>

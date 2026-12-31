@@ -9158,45 +9158,49 @@ export default function App() {
                     className="agent-header-block"
                     data-agent-role={activeAgentSummary.identity.role}
                   >
-                    <span
-                      className="toolbar-agent-badge"
-                      data-agent-role={activeAgentSummary.identity.role}
-                    >
-                      {activeAgentSummary.identity.role === "subagent" ? (
-                        <GitFork aria-hidden="true" />
-                      ) : (
-                        <Bot aria-hidden="true" />
-                      )}
-                      <span>
-                        {activeAgentSummary.identity.role === "subagent"
-                          ? "SUB AGENT"
-                          : "MAIN"}
-                      </span>
-                    </span>
-                    <span className="toolbar-summary__stream-text">
-                      {activeAgentSummary.identity.name}
-                      {activeAgentSummary.identity.handle
-                        ? ` · ${activeAgentSummary.identity.handle}`
-                        : ""}
-                    </span>
-                    <AgentContextBar
-                      onOpenSession={(key) => selectSession(key)}
-                      summary={activeAgentSummary}
-                    />
-                    {activeAgentState ? (
+                    <div className="agent-header-block__identity">
                       <span
-                        className="toolbar-agent-status"
-                        data-state={activeAgentState.state}
-                        title={activeAgentState.title}
+                        className="toolbar-agent-badge"
+                        data-agent-role={activeAgentSummary.identity.role}
                       >
-                        {activeAgentState.text}
+                        {activeAgentSummary.identity.role === "subagent" ? (
+                          <GitFork aria-hidden="true" />
+                        ) : (
+                          <Bot aria-hidden="true" />
+                        )}
+                        <span>
+                          {activeAgentSummary.identity.role === "subagent"
+                            ? "SUB AGENT"
+                            : "MAIN"}
+                        </span>
                       </span>
-                    ) : null}
-                    <AgentScopeSelect
-                      activeSessionKey={activeSession.key}
-                      onSelect={(key) => selectSession(key)}
-                      targets={agentScopeTargets}
-                    />
+                      <span className="toolbar-summary__stream-text">
+                        {activeAgentSummary.identity.name}
+                        {activeAgentSummary.identity.handle
+                          ? ` · ${activeAgentSummary.identity.handle}`
+                          : ""}
+                      </span>
+                      {activeAgentState ? (
+                        <span
+                          className="toolbar-agent-status"
+                          data-state={activeAgentState.state}
+                          title={activeAgentState.title}
+                        >
+                          {activeAgentState.short}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="agent-header-block__row">
+                      <AgentContextBar
+                        onOpenSession={(key) => selectSession(key)}
+                        summary={activeAgentSummary}
+                      />
+                      <AgentScopeSelect
+                        activeSessionKey={activeSession.key}
+                        onSelect={(key) => selectSession(key)}
+                        targets={agentScopeTargets}
+                      />
+                    </div>
                   </div>
                 ) : (
                   <div className="agent-header-block">

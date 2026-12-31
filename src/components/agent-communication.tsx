@@ -112,7 +112,7 @@ export function AgentCommunicationPanel({
             data-state={agentReturnState(link).state}
             title={agentReturnState(link).title}
           >
-            {agentReturnState(link).text}
+            {agentReturnState(link).short}
           </span>
           <button
             aria-label="上一个子 Agent"

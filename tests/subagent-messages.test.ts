@@ -440,7 +440,7 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /<AgentScopeSelect/);
   assert.match(app, /className="toolbar-context /);
   assert.match(app, /className="agent-header-block"/);
-  assert.match(app, /agent-header-block"[\s\S]{0,2600}<AgentContextBar/);
+  assert.match(app, /agent-header-block"[\s\S]{0,3200}<AgentContextBar/);
   assert.match(app, /className="run-history__subagent-tag"[\s\S]{0,900}SUB AGENT ·/);
   assert.match(app, /className="run-history__main-tag"[\s\S]{0,900}MAIN ·/);
   assert.match(app, /className="toolbar-agent-badge"/);

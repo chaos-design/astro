@@ -4790,22 +4790,41 @@ pre,
   margin-top: 0;
 }
 
-/* One complete session card in the header: role badge + name on the left,
-   the 4-cell correlation grid in the middle, the status chip, and the main /
-   sub agent switcher on the right — all on a single line so the whole agent
-   context reads as one unit. Content-driven height, no fixed clipping. */
+/* One complete session card in the header: row 1 = role badge + name +
+   status chip; row 2 = the 4-cell correlation grid on the left and the main
+   / sub agent switcher on the right. A vertical stack so a child session
+   (with its `← MAIN` button) never competes for the same width as the
+   switcher, and content-driven height keeps the block inside the 66px
+   toolbar row. */
 .agent-header-block {
   display: flex;
   min-width: 0;
   max-width: 100%;
   flex: 0 1 auto;
-  align-items: center;
-  gap: 10px;
-  padding: 3px 4px 3px 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line-bright) 70%, transparent);
   border-radius: 7px;
   background: color-mix(in srgb, var(--panel-raised) 58%, transparent);
+}
+
+/* Row 1: identity — role badge, session name / handle, status chip. */
+.agent-header-block__identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Row 2: correlation grid on the left, switcher pinned right. */
+.agent-header-block__row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
 }
 
 .agent-header-block .toolbar-agent-badge {
@@ -4814,20 +4833,21 @@ pre,
 
 .agent-header-block .toolbar-summary__stream-text {
   flex: 0 1 auto;
-  max-width: 180px;
+  min-width: 0;
+  max-width: 220px;
 }
 
-.agent-header-block .agent-context-bar {
+.agent-header-block__row .agent-context-bar {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.agent-header-block .toolbar-agent-status {
+.agent-header-block__identity .toolbar-agent-status {
   flex: none;
 }
 
-.agent-header-block .agent-scope-select {
-  flex: none;
+.agent-header-block__row .agent-scope-select {
+  flex: 0 0 auto;
   margin-left: auto;
 }
 
@@ -5269,12 +5289,11 @@ pre,
   margin-top: 8px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 4px;
 }
 
-/* The menu's scroll affordance is pushed to the card's right edge: a slim
-   sticky overlay, not the browser's native bar, so the list keeps its full
-   width while scrolling. */
+/* The menu's scroll affordance is pushed to the card's right edge: the
+   container carries no right padding, so the scrollbar overlays the card
+   border directly instead of floating with a gap. */
 .agent-switch-menu__list::-webkit-scrollbar {
   width: 4px;
 }
@@ -5286,6 +5305,12 @@ pre,
 .agent-switch-menu__list::-webkit-scrollbar-thumb {
   border-radius: 4px;
   background: color-mix(in srgb, var(--violet) 40%, var(--line));
+}
+
+/* Firefox: a slim scrollbar that hugs the content edge. */
+.agent-switch-menu__list {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--violet) 40%, var(--line)) transparent;
 }
 
 .agent-switch-item {
@@ -5472,11 +5497,62 @@ pre,
   }
 }
 
-.agent-switch-item__stat.is-data {
-  max-width: 100%;
+.agent-switch-item__stat.is-data,
+.agent-switch-item__data {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
   overflow: hidden;
-  color: var(--muted);
   text-overflow: ellipsis;
+}
+
+.agent-switch-item__stat.is-data i,
+.agent-switch-item__data i {
+  font-style: normal;
+  color: var(--muted-soft);
+}
+
+/* Down-direction (main → child): amber tag. */
+.agent-switch-item__stat.is-data.is-out,
+.agent-switch-item__data.is-out {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 28%, transparent);
+}
+
+.agent-switch-item__stat.is-data.is-out i,
+.agent-switch-item__data.is-out i {
+  color: var(--amber);
+}
+
+/* Up-direction (child → main): cyan tag. */
+.agent-switch-item__stat.is-data.is-in,
+.agent-switch-item__data.is-in {
+  color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 28%, transparent);
+}
+
+.agent-switch-item__stat.is-data.is-in i,
+.agent-switch-item__data.is-in i {
+  color: var(--cyan);
+}
+
+/* Pending up-direction: muted, the data has not landed yet. */
+.agent-switch-item__data.is-in.is-pending {
+  color: var(--muted-soft);
+  background: color-mix(in srgb, var(--panel) 60%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.agent-switch-item__data.is-in.is-pending i {
+  color: var(--muted-soft);
 }
 
 .agent-switch-item__check {

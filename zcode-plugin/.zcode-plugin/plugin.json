@@ -1,7 +1,7 @@
 {
   "name": "astro",
   "displayName": "ASTRO",
-  "version": "0.1.2-2026-12-31_13:57:31",
+  "version": "0.1.2-2026-12-31_14:11:59",
   "description": "ASTRO captures ZCode lifecycle events locally for search, inspection, and replay.",
   "author": {
     "name": "ASTRO Contributors"
