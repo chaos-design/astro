@@ -445,10 +445,7 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /className="run-history__main-tag"[\s\S]{0,900}MAIN ·/);
   assert.match(app, /className="toolbar-agent-badge"/);
   assert.match(app, /className="toolbar-summary__stream-text"/);
-  assert.match(app, /"atomic-log__role-icon"/);
-  assert.match(app, /data-agent-role=\{agentMark\.role\}/);
-  assert.match(app, /title=\{agentTitle\}/);
-  assert.match(app, /atomic-log__key[\s\S]{0,500}atomic-log__role-icon/);
+  assert.doesNotMatch(app, /atomic-log__role-icon/);
   assert.doesNotMatch(app, /atomic-log__subagent-tag/);
   assert.doesNotMatch(app, /atomic-log__main-tag/);
   assert.match(app, /TRIGGERED BY/);
@@ -516,7 +513,7 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(styles, /\.toolbar-agent-status,/);
   assert.match(styles, /\.agent-comm-trigger \{/);
   assert.match(styles, /\.agent-comm-menu \{/);
-  assert.match(styles, /\.atomic-log__role-icon \{/);
+  assert.doesNotMatch(styles, /\.atomic-log__role-icon \{/);
   assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 27px 6px/);
   assert.match(styles, /\.agent-scope-select \{/);
   assert.match(styles, /\.agent-switch-menu \{/);

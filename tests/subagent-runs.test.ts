@@ -190,16 +190,14 @@ test("RUN HISTORY and LOG markers read the single attribution source", () => {
   );
 
   assert.match(model, /export function getSubagentAttribution/);
-  assert.match(app, /eventAgentMark\(event, subagentGraph\)/);
   assert.match(app, /className="run-history__subagent-tag"/);
   assert.match(app, /className="run-history__main-tag"/);
   assert.match(app, /className="run-history__parent-link"/);
-  assert.match(app, /"atomic-log__role-icon"/);
+  assert.doesNotMatch(app, /atomic-log__role-icon/);
   assert.match(app, /className="toolbar-agent-badge"/);
   assert.match(styles, /\.run-history__tags \.run-history__subagent-tag/);
   assert.match(styles, /\.run-history__tags \.run-history__main-tag/);
-  assert.match(styles, /\.atomic-log__role-icon \{/);
-  assert.match(styles, /\.atomic-log__role-icon\.is-subagent \{/);
+  assert.doesNotMatch(styles, /\.atomic-log__role-icon \{/);
   assert.match(styles, /\.toolbar-agent-badge \{/);
   assert.match(styles, /\.run-history__tags \.run-history__parent-link/);
 });
@@ -276,9 +274,10 @@ test("main/subagent switching lives in the canvas toolbar, not the LOG header", 
   assert.match(switcher, /className="agent-switch-menu"/);
   assert.doesNotMatch(app, /atomic-log__agent-toggle/);
   assert.doesNotMatch(styles, /atomic-log__agent-toggle/);
-  // The switcher sits inside the shared canvas toolbar summary line.
+  // The switcher sits inside the shared canvas agent header block, reused by
+  // both the canvas toolbar and the trajectory header.
   const toolbar = app.slice(
-    app.indexOf('className="canvas-toolbar'),
+    app.indexOf('One "icon AgentName n events" caption'),
     app.indexOf('className="runtime-canvas-stack'),
   );
   assert.match(toolbar, /<AgentScopeSelect/);

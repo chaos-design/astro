@@ -58,26 +58,26 @@ export function AgentCommunicationPanel({
   summary,
   graph,
   onOpenSession,
+  openRequest = 0,
 }: {
   summary: SessionAgentSummary;
   graph: SubagentMessageGraph;
   onOpenSession?: (sessionKey: string) => void;
+  /** Bumped by the footer's Agent tray to open the sub-agent popover. */
+  openRequest?: number;
 }) {
   const [open, setOpen] = useState(false);
   const { identity, parent, link, fanout } = summary;
   const isChild = identity.role === "subagent";
 
-  // The footer's "Sub Agent" button dispatches this event to open the
-  // communication popover here. Only relevant in the main branch (child
-  // mode has no popover).
+  // The footer's Agent tray requests an open via a prop bump, delivered after
+  // AGENT RECORD mounts — only relevant in the main branch (child mode has no
+  // popover).
   useEffect(() => {
-    if (isChild || fanout.length === 0) {
-      return;
+    if (!isChild && fanout.length > 0 && openRequest > 0) {
+      setOpen(true);
     }
-    const handler = () => setOpen(true);
-    window.addEventListener("astro:expand-subagent", handler);
-    return () => window.removeEventListener("astro:expand-subagent", handler);
-  }, [isChild, fanout.length]);
+  }, [isChild, fanout.length, openRequest]);
 
   if (isChild) {
     if (!link) {

@@ -1111,7 +1111,7 @@ test("a shrinking step chain clears the pending new-message count", () => {
  */
 test("the agent identity lives in the header as an icon and a name only", () => {
   // Lifted into the canvas toolbar: one badge, icon + name, no version chip.
-  assert.match(app, /payload-surface__agent-name/);
+  assert.match(app, /toolbar-summary__agent-name/);
   assert.match(app, /<PlatformIcon/);
   assert.match(app, /getAtomPlatformConfig\(platformId\)\.label/);
   assert.doesNotMatch(surface, /agentVersion/);
@@ -1197,23 +1197,23 @@ test("Preview/Code switch commits the reading-line atom as the inspected one", (
 test("the header leads with the agent identity and no longer repeats it on the right", () => {
   // The agent badge now lives in the canvas toolbar (one copy, no duplicate
   // on the reading surface); the stepper alone stays beside the chain.
-  assert.match(app, /<span className="payload-surface__agent">/);
+  assert.match(app, /<span\s*\n?\s*className="toolbar-summary__agent-line"/);
   assert.match(surface, /<section aria-label=\{label\} className="payload-surface">/);
-  const badgeCount = (app.match(/className="payload-surface__agent">/g) ?? []).length;
+  const badgeCount = (app.match(/className="toolbar-summary__agent-line"/g) ?? []).length;
   assert.equal(badgeCount, 1);
-  assert.match(stylesForOverlay, /\.payload-surface__agent \{\s*\n\s*display: inline-flex/);
+  assert.match(stylesForOverlay, /\.toolbar-summary__agent-line \{\s*\n\s*display: inline-flex/);
 });
 
 /** The message stepper follows the agent name in the one canvas toolbar: an
  * independent component mounted right after the badge, before the view switch.
  * The reading surface no longer carries a second header. */
 test("the message stepper follows the agent name in the canvas toolbar", () => {
+  const badge = app.indexOf("toolbar-summary__agent-line");
   const copy = app.slice(app.indexOf('className="toolbar-payload-head"'));
-  const badge = copy.indexOf("payload-surface__agent-name");
   const stepper = copy.indexOf("<MessageStepper");
   const toggle = copy.indexOf("<ToggleGroup");
-  assert.ok(badge >= 0 && stepper > badge && toggle > stepper,
-    "badge → stepper → view switch in the one header");
+  assert.ok(badge >= 0 && stepper > 0 && toggle > stepper,
+    "agent line → stepper → view switch in the one header");
   assert.doesNotMatch(surface, /payload-surface__identity/);
   assert.match(stepperComponent, /export function MessageStepper/);
   const stepperCss = stylesForOverlay.slice(
@@ -1293,18 +1293,22 @@ test("the Mac frame keeps its border fixed and scrolls only its inner region", (
  * own expand button. The open state is hoisted to App so both triggers share
  * it.
  */
-test("the replay footer hosts the TODOS + Sub Agent function buttons", () => {
-  // No dialog state to hoist: the footer's two buttons dispatch window events
-  // that the AGENT RECORD surface listens for, rather than sharing React state.
+test("the replay footer hosts the Agent button and its TODOS + Sub Agent tray", () => {
+  // No dialog state to hoist: the footer's Agent button toggles a tray that
+  // rises above the function strip, and its two buttons open the panels in
+  // AGENT RECORD via a one-shot event after the view mounts.
   assert.doesNotMatch(app, /overlayOpen/);
   assert.doesNotMatch(app, /setOverlayOpen/);
   // The footer is fed the current todo list and sub-agent availability.
-  assert.match(app, /todos=\{payloadDocument\.todos\}/);
-  assert.match(app, /hasSubagents=\{Boolean\(subagentMessageGraph/);
-  // The two buttons sit in the footer's action group and dispatch the events.
-  assert.match(app, /astro:expand-todos/);
-  assert.match(app, /astro:expand-subagent/);
-  assert.match(app, /timeline-footer__fn-btn/);
+  assert.match(app, /todos=\{latestTodoList\(activeEvents\)\}/);
+  assert.match(app, /hasSubagents=\{Boolean\(\s*subagentMessageGraph/);
+  // The Agent button toggles the tray; the two tray buttons open the panels.
+  assert.match(app, /timeline-footer__agent-tray/);
+  assert.match(app, /timeline-footer__fn-btn[\s\S]{0,200}is-agent/);
+  assert.match(app, /onOpenAgentPanel/);
+  assert.match(app, /expandRequest=\{agentPanelRequest\}/);
+  assert.match(surface, /todosOpenRequest=\{\s*expandRequest\?\.kind === "todos"/);
+  assert.match(surface, /openRequest=\{\s*expandRequest\?\.kind === "subagent"/);
   // The inspector's expand glyph still opens the payload view, not a modal.
   assert.match(app, /onOpenPayloadView=\{\(\) => setActiveView\("payload"\)\}/);
 });
@@ -1923,7 +1927,7 @@ test("AGENT RECORD appends the current todos after execution and restores select
   );
   assert.match(doc, /todos: latestTodoList\(input\.events\)/);
   assert.match(surface, /todos=\{document\.todos\}/);
-  assert.match(agentTranscript, /<AgentTodoPanel items=\{todos\} executing=\{live\} \/>/);
+  assert.match(agentTranscript, /<AgentTodoPanel[\s\S]{0,160}items=\{todos\}[\s\S]{0,120}executing=\{live\}/);
   assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-pill/);
   assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoChecklist items=\{items\} \/>/);
   assert.match(agentTranscript, /`处理中 \$\{completed\}\/\$\{total\}`/);

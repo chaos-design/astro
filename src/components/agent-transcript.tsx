@@ -1360,6 +1360,7 @@ function AgentTranscriptView({
   agentSummary = null,
   subagentGraph = null,
   onOpenSession,
+  todosOpenRequest = 0,
 }: {
   view: AgentView;
   /** Latest captured checklist, appended after the execution steps. */
@@ -1406,6 +1407,8 @@ function AgentTranscriptView({
    */
   onReturnToBottom?: () => void;
   todos?: readonly TodoItem[] | null;
+  /** Bumped by the footer's Agent tray to open the todos popover. */
+  todosOpenRequest?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stepRefs = useRef(new Map<string, HTMLElement>());
@@ -2254,7 +2257,11 @@ function AgentTranscriptView({
             ) : null}
           </div>
           <div className="agent-transcript__status-bar-row">
-            <AgentTodoPanel items={todos} executing={live} />
+            <AgentTodoPanel
+              items={todos}
+              executing={live}
+              openRequest={todosOpenRequest}
+            />
           </div>
         </div>
       </div>
@@ -2307,9 +2314,12 @@ function StopSummaryBlock({
 function AgentTodoPanel({
   items,
   executing,
+  openRequest = 0,
 }: {
   items: readonly TodoItem[] | null;
   executing: boolean;
+  /** Bumped by the footer's Agent tray to open the todos popover. */
+  openRequest?: number;
 }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -2318,13 +2328,13 @@ function AgentTodoPanel({
   const inProgress = items?.filter((item) => item.status === "in_progress").length ?? 0;
   const allDone = total > 0 && completed === total;
 
-  // Listen for the footer's "expand todos" dispatch so the TODOS button in
-  // the timeline-footer__actions group can open the popover here directly.
+  // The footer's Agent tray requests an open via a prop bump, delivered after
+  // AGENT RECORD mounts — no timing-sensitive window event.
   useEffect(() => {
-    const handler = () => setOpen(true);
-    window.addEventListener("astro:expand-todos", handler);
-    return () => window.removeEventListener("astro:expand-todos", handler);
-  }, []);
+    if (openRequest > 0) {
+      setOpen(true);
+    }
+  }, [openRequest]);
 
   useEffect(() => {
     if (!open) {

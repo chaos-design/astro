@@ -393,6 +393,8 @@ export type PayloadSurfaceProps = {
   subagentGraph?: SubagentMessageGraph | null;
   /** Switch to another session from a child link in the transcript. */
   onOpenSession?: (sessionKey: string) => void;
+  /** Footer Agent tray request to open one of the Agent popovers. */
+  expandRequest?: { kind: "todos" | "subagent"; seq: number } | null;
 };
 
 export function PayloadSurface({
@@ -415,6 +417,7 @@ export function PayloadSurface({
   agentSummary = null,
   subagentGraph = null,
   onOpenSession,
+  expandRequest = null,
 }: PayloadSurfaceProps) {
   const {
     atoms,
@@ -1275,6 +1278,9 @@ export function PayloadSurface({
                   graph={subagentGraph}
                   onOpenSession={onOpenSession}
                   summary={agentSummary}
+                  openRequest={
+                    expandRequest?.kind === "subagent" ? expandRequest.seq : 0
+                  }
                 />
               ) : null}
               <AgentTranscript
@@ -1294,6 +1300,9 @@ export function PayloadSurface({
               agentSummary={agentSummary}
               subagentGraph={subagentGraph}
               onOpenSession={onOpenSession}
+              todosOpenRequest={
+                expandRequest?.kind === "todos" ? expandRequest.seq : 0
+              }
             />
             </>
           ) : viewMode === "preview" ? (
