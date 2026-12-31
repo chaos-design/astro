@@ -9173,10 +9173,17 @@ export default function App() {
                         </span>
                       ) : null}
                     </div>
-                    <AgentContextBar
-                      onOpenSession={(key) => selectSession(key)}
-                      summary={activeAgentSummary}
-                    />
+                    <div className="agent-header-block__row">
+                      <AgentContextBar
+                        onOpenSession={(key) => selectSession(key)}
+                        summary={activeAgentSummary}
+                      />
+                      <AgentScopeSelect
+                        activeSessionKey={activeSession.key}
+                        onSelect={(key) => selectSession(key)}
+                        targets={agentScopeTargets}
+                      />
+                    </div>
                   </div>
                 ) : (
                   <div className="agent-header-block">
@@ -9190,13 +9197,6 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                {activeSession ? (
-                  <AgentScopeSelect
-                    activeSessionKey={activeSession.key}
-                    onSelect={(key) => selectSession(key)}
-                    targets={agentScopeTargets}
-                  />
-                ) : null}
               </div>
             ) : null}
           </div>

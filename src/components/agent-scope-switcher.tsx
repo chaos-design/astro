@@ -3,6 +3,11 @@ import { Bot, Check, ChevronDown, GitFork } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   describeMessageDataPass,
   describeSubagentFanin,
   describeSubagentFanout,
@@ -119,137 +124,146 @@ export function AgentScopeSelect({
   const returned = children.filter((target) => target.link?.returned).length;
   const total = children.length;
   return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger asChild>
-        <button
-          aria-expanded={open}
-          aria-haspopup="listbox"
-          aria-label="切换主 / 子 Agent"
-          className="agent-scope-select"
-          data-agent-role={active.role}
-          title={`当前视图：${activeSubagent ? "子 Agent" : "主 Agent"} · ${activeTitle} · 点击切换流程`}
-          type="button"
-        >
-          <span className="agent-scope-select__badge">
-            <ActiveIcon aria-hidden="true" />
-            <span>{activeSubagent ? "SUB AGENT" : "MAIN"}</span>
-          </span>
-          <span className="agent-scope-select__current">
-            <span className="agent-scope-select__name">{activeTitle}</span>
-            <span className="agent-scope-select__meta">
-              {activeSubagent && active.link
-                ? `FAN-OUT ${describeSubagentFanout(active.link)} · FAN-IN ${describeSubagentFanin(active.link)}`
-                : `FAN-OUT ${total} · FAN-IN ${returned}/${total}`}
+    <div className="agent-scope-select" data-agent-role={active.role}>
+      <Popover onOpenChange={setOpen} open={open}>
+        <PopoverTrigger asChild>
+          <button
+            aria-expanded={open}
+            aria-haspopup="listbox"
+            aria-label="切换主 / 子 Agent"
+            className="agent-scope-select__trigger"
+            title={`当前视图：${activeSubagent ? "子 Agent" : "主 Agent"} · ${activeTitle} · 点击切换流程`}
+            type="button"
+          >
+            <span className="agent-scope-select__badge">
+              <ActiveIcon aria-hidden="true" />
+              <span>{activeSubagent ? "SUB AGENT" : "MAIN"}</span>
             </span>
-          </span>
-          <ChevronDown
-            aria-hidden="true"
-            className="agent-scope-select__chevron"
-          />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="agent-switch-menu" sideOffset={6}>
-        <div className="agent-switch-menu__head">
-          <span>AGENT FLOW</span>
-          <span>
-            {total} 个子 Agent · FAN-IN {returned}/{total}
-          </span>
-        </div>
-        <div
-          aria-label="主 / 子 Agent 列表"
-          className="agent-switch-menu__list"
-          role="listbox"
+            <span className="agent-scope-select__current">
+              <span className="agent-scope-select__name">{activeTitle}</span>
+              <span className="agent-scope-select__meta">
+                {activeSubagent && active.link
+                  ? `FAN-OUT ${describeSubagentFanout(active.link)} · FAN-IN ${describeSubagentFanin(active.link)}`
+                  : `FAN-OUT ${total} · FAN-IN ${returned}/${total}`}
+              </span>
+            </span>
+            <ChevronDown
+              aria-hidden="true"
+              className="agent-scope-select__chevron"
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="agent-switch-menu"
+          sideOffset={6}
         >
-          {targets.map((target) => {
-            const isSubagent = target.role === "subagent";
-            const isActive = target.sessionKey === activeSessionKey;
-            const Icon = isSubagent ? GitFork : Bot;
-            const link = target.link;
-            const title = isSubagent
-              ? link?.description || target.name
-              : `MAIN · ${target.name}`;
-            const subtitle = isSubagent
-              ? `SUB AGENT · ${target.name}${
-                  target.handle ? ` · ${target.handle}` : ""
-                }${
-                  target.sessionStatus
-                    ? ` · ${statusLabel(target.sessionStatus)}`
-                    : ""
-                }`
-              : "主 Agent · 当前流程";
-            const fanin = link
-              ? describeSubagentFanin(link)
-              : `${returned}/${total}`;
-            return (
-              <button
-                aria-selected={isActive}
-                className={cn(
-                  "agent-switch-item",
-                  isSubagent && "is-subagent",
-                  isActive && "is-active",
-                )}
-                key={target.sessionKey}
-                onClick={() => {
-                  setOpen(false);
-                  onSelect(target.sessionKey);
-                }}
-                role="option"
-                title={
-                  link
-                    ? `${title} · ${subtitle} · FAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${fanin}`
-                    : `${title} · ${subtitle}`
-                }
-                type="button"
-              >
-                <span
-                  className="agent-switch-item__avatar"
-                  data-role={target.role}
-                >
-                  <Icon aria-hidden="true" />
-                </span>
-                <span className="agent-switch-item__body">
-                  <span className="agent-switch-item__title">{title}</span>
-                  <span className="agent-switch-item__sub">{subtitle}</span>
-                  <span className="agent-switch-item__stats">
-                    <span className="agent-switch-item__stat">
-                      FAN-OUT{" "}
-                      <b>
-                        {link ? describeSubagentFanout(link) : `${total}`}
-                      </b>
-                    </span>
-                    <span className="agent-switch-item__stat">
-                      FAN-IN <b>{fanin}</b>
-                    </span>
-                    {link ? (
+          <div className="agent-switch-menu__head">
+            <span>AGENT FLOW</span>
+            <span>
+              {total} 个子 Agent · FAN-IN {returned}/{total}
+            </span>
+          </div>
+          <div
+            aria-label="主 / 子 Agent 列表"
+            className="agent-switch-menu__list"
+            role="listbox"
+          >
+            {targets.map((target) => {
+              const isSubagent = target.role === "subagent";
+              const isActive = target.sessionKey === activeSessionKey;
+              const Icon = isSubagent ? GitFork : Bot;
+              const link = target.link;
+              const title = isSubagent
+                ? link?.description || target.name
+                : `MAIN · ${target.name}`;
+              const subtitle = isSubagent
+                ? `SUB AGENT · ${target.name}${
+                    target.handle ? ` · ${target.handle}` : ""
+                  }${
+                    target.sessionStatus
+                      ? ` · ${statusLabel(target.sessionStatus)}`
+                      : ""
+                  }`
+                : "主 Agent · 当前流程";
+              const fanin = link
+                ? describeSubagentFanin(link)
+                : `${returned}/${total}`;
+              const itemTitle = link
+                ? `${title}\n${subtitle}\nFAN-OUT ${describeSubagentFanout(link)} · FAN-IN ${fanin}\n↓ 下发：${describeMessageDataPass(link.outbound)}\n↑ 回传：${describeMessageDataPass(link.inbound)}`
+                : `${title}\n${subtitle}`;
+              return (
+                <Tooltip key={target.sessionKey}>
+                  <TooltipTrigger asChild>
+                    <button
+                      aria-selected={isActive}
+                      className={cn(
+                        "agent-switch-item",
+                        isSubagent && "is-subagent",
+                        isActive && "is-active",
+                      )}
+                      onClick={() => {
+                        setOpen(false);
+                        onSelect(target.sessionKey);
+                      }}
+                      role="option"
+                      type="button"
+                    >
                       <span
-                        className="agent-switch-item__stat is-data"
-                        title={`DATA TO CHILD：${describeMessageDataPass(link.outbound)}`}
+                        className="agent-switch-item__avatar"
+                        data-role={target.role}
                       >
-                        ↓ {compactPass(link.outbound, false, 24)}
+                        <Icon aria-hidden="true" />
                       </span>
-                    ) : null}
-                    {link ? (
-                      <span
-                        className="agent-switch-item__stat is-data"
-                        title={`DATA FROM CHILD：${describeMessageDataPass(link.inbound)}`}
-                      >
-                        ↑ {compactPass(link.inbound, !link.returned, 24)}
+                      <span className="agent-switch-item__body">
+                        <span className="agent-switch-item__title">{title}</span>
+                        <span className="agent-switch-item__sub">{subtitle}</span>
+                        <span className="agent-switch-item__stats">
+                          <span className="agent-switch-item__stat">
+                            FAN-OUT{" "}
+                            <b>
+                              {link ? describeSubagentFanout(link) : `${total}`}
+                            </b>
+                          </span>
+                          <span className="agent-switch-item__stat">
+                            FAN-IN <b>{fanin}</b>
+                          </span>
+                          {link ? (
+                            <span className="agent-switch-item__stat is-data">
+                              ↓ {compactPass(link.outbound, false, 24)}
+                            </span>
+                          ) : null}
+                          {link ? (
+                            <span className="agent-switch-item__stat is-data">
+                              ↑ {compactPass(link.inbound, !link.returned, 24)}
+                            </span>
+                          ) : null}
+                        </span>
                       </span>
-                    ) : null}
-                  </span>
-                </span>
-                {isActive ? (
-                  <Check
-                    aria-hidden="true"
-                    className="agent-switch-item__check"
-                  />
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </PopoverContent>
-    </Popover>
+                      {isActive ? (
+                        <Check
+                          aria-hidden="true"
+                          className="agent-switch-item__check"
+                        />
+                      ) : null}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    className="agent-context-cell__tip"
+                    side="right"
+                    sideOffset={6}
+                  >
+                    <span className="agent-context-cell__tip-body">
+                      {itemTitle}
+                    </span>
+                  </TooltipContent>
+                </Tooltip>
+              );
+            })}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }
 
@@ -287,7 +301,7 @@ function childStateText(item: SubagentMessageLink): string {
 
 function mainFanoutTitle(fanout: readonly SubagentMessageLink[]): string {
   if (fanout.length === 0) {
-    return "FAN-OUT 0 · 当前会话没有派发子 Agent";
+    return "FAN-OUT 0 · 无子 Agent";
   }
   return `FAN-OUT ${fanout.length} 个子 Agent（FAN-OUT i/N = 同名派发组内位置）：\n${fanout
     .map(
@@ -306,22 +320,24 @@ function mainFaninTitle(
   }
   const returnedList = fanout.filter((item) => item.returned);
   const waitingList = fanout.filter((item) => !item.returned);
-  return (
-    `FAN-IN 已返回 ${fanin.length}/${fanout.length}` +
-    (returnedList.length
-      ? `：\n${returnedList
+  return [
+    `FAN-IN 已返回 ${fanin.length}/${fanout.length}`,
+    returnedList.length
+      ? `已返回：\n${returnedList
           .map(
             (item) =>
               `· ${childLabel(item)}（FAN-IN ${describeSubagentFanin(item)} = 已返回子 Agent 中的位置）`,
           )
           .join("\n")}`
-      : "") +
-    (waitingList.length
-      ? `\n未返回 ${waitingList.length} 个：\n${waitingList
+      : "",
+    waitingList.length
+      ? `未返回 ${waitingList.length} 个：\n${waitingList
           .map((item) => `· ${childLabel(item)} · ${childStateText(item)}`)
           .join("\n")}`
-      : "")
-  );
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function mainDataTitle(
@@ -331,13 +347,12 @@ function mainDataTitle(
   if (fanout.length === 0) {
     return "无子 Agent 通信数据";
   }
-  return fanout
-    .map((item) =>
-      direction === "out"
-        ? `${childLabel(item)} 下发（主 → 子，DATA TO CHILD）：${describeMessageDataPass(item.outbound)}`
-        : `${childLabel(item)} 回传（子 → 主，DATA FROM CHILD）：${describeMessageDataPass(item.inbound)}`,
-    )
-    .join("\n");
+  const lines = fanout.map((item) =>
+    direction === "out"
+      ? `${childLabel(item)} 下发（主 → 子）：${describeMessageDataPass(item.outbound)}`
+      : `${childLabel(item)} 回传（子 → 主）：${describeMessageDataPass(item.inbound)}`,
+  );
+  return `${direction === "out" ? "DATA TO CHILD" : "DATA FROM CHILD"}：\n${lines.join("\n")}`;
 }
 
 function ContextCell({
@@ -354,14 +369,24 @@ function ContextCell({
   pending?: boolean;
 }) {
   return (
-    <span
-      className={cn("agent-context-cell", `is-${kind}`)}
-      data-pending={pending ? "true" : undefined}
-      title={title}
-    >
-      <span className="agent-context-cell__label">{label}</span>
-      <span className="agent-context-cell__value">{value}</span>
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className={cn("agent-context-cell", `is-${kind}`)}
+          data-pending={pending ? "true" : undefined}
+        >
+          <span className="agent-context-cell__label">{label}</span>
+          <span className="agent-context-cell__value">{value}</span>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent
+        className="agent-context-cell__tip"
+        side="bottom"
+        sideOffset={4}
+      >
+        <span className="agent-context-cell__tip-body">{title}</span>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

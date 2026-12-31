@@ -4782,6 +4782,7 @@ pre,
    remaining space on the left. */
 .toolbar-context > .agent-scope-select {
   margin-left: auto;
+  max-width: 420px;
 }
 
 .toolbar-context .toolbar-summary__stream {
@@ -4790,10 +4791,9 @@ pre,
 }
 
 /* One session card in the header: row 1 = role badge + name/handle/events
-   + status chip; row 2 = the 2×2 fan-out / fan-in / data mini-grid. A
-   vertical stack so the grid never competes for width with the identity
-   line (or with the right-aligned scope switcher) — each row gets its own
-   horizontal space and the block height is content-driven. */
+   + status chip; row 2 = the correlation mini-grid plus the main / sub
+   agent switcher, left-merged into the same block so the header reads as
+   one unit. Vertical stack, content-driven height, each row owns its width. */
 .agent-header-block {
   display: flex;
   min-width: 0;
@@ -4816,9 +4816,21 @@ pre,
   min-width: 0;
 }
 
-.agent-header-block .agent-context-bar {
-  flex: 0 1 auto;
+/* Row 2 of the block: grid on the left, switcher right of it on one line. */
+.agent-header-block__row {
+  display: flex;
   min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-header-block .agent-context-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-header-block .agent-scope-select {
+  flex: 0 0 auto;
 }
 
 .agent-context-bar {
@@ -4873,29 +4885,28 @@ pre,
   white-space: nowrap;
 }
 
-/* The 2×2 correlation mini-grid inside the header block: FAN-OUT / FAN-IN on
-   the first row, ↓下发 / ↑回传 on the second (a child session swaps the row-1
+/* The 2×2 correlation mini-grid inside the header block: FAN-OUT / FAN-IN /
+   ↓下发 / ↑回传 as four compact cells (a child session swaps the row-1
    cells for its own FAN-OUT / FAN-IN positions beside the `← MAIN` button).
-   Every cell carries a hover title with the complete detail — the child list
-   with positions / states / triggers or the full data in that direction — so
-   the header stays short while nothing is lost.
-   Height is content-driven (no fixed 24px clipping) and the grid wraps to a
-   2×2 shape when the toolbar gets narrow, so it never overflows the header. */
+   Each cell carries a Tooltip with the complete detail — the child list
+   with positions / states / triggers or the full data in that direction —
+   so the header stays short while nothing is lost. Cells lay out in a single
+   row when width allows (image-1 look: label + value inline, muted value)
+   and wrap to 2×2 only below the narrow breakpoint. */
 .agent-context-grid {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(4, minmax(58px, 1fr));
+  grid-template-columns: repeat(4, minmax(64px, auto));
   grid-auto-rows: min-content;
   align-items: center;
-  gap: 1px 10px;
+  gap: 0 14px;
   padding: 0 4px 2px;
-  max-width: 480px;
 }
 
 @media (max-width: 1100px) {
   .agent-context-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 10px;
+    gap: 2px 14px;
   }
 }
 
@@ -4917,6 +4928,7 @@ pre,
   flex: none;
   color: var(--muted-soft);
   font-size: 7px;
+  font-weight: 600;
   letter-spacing: 0.04em;
 }
 
@@ -4924,7 +4936,32 @@ pre,
   min-width: 0;
   overflow: hidden;
   color: var(--text);
+  font-size: 9px;
+  font-weight: 700;
   text-overflow: ellipsis;
+}
+
+/* Rich hover card: replaces the native title on every grid cell so the
+   correlation detail (trigger, keys, both data directions) reads as a
+   structured block instead of one long line. */
+.agent-context-cell__tip {
+  width: 280px;
+  max-width: min(280px, calc(100vw - 32px));
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 32%, var(--line-bright));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 96%, var(--violet) 6%);
+  box-shadow: 0 14px 34px rgb(0 0 0 / 44%);
+}
+
+.agent-context-cell__tip-body {
+  display: block;
+  white-space: pre-line;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 500;
+  line-height: 1.65;
 }
 
 .agent-context-cell:hover .agent-context-cell__value {
@@ -4999,12 +5036,23 @@ pre,
 }
 
 /* Header agent switcher (all views): a trigger showing the active agent and
-   a rich dropdown list styled after the host's subagent picker. */
+   a rich dropdown list styled after the host's subagent picker. Renders as
+   a plain block so it nests inside the agent-header-block (left-merged);
+   the trigger button carries the visual chrome. */
 .agent-scope-select {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  align-items: center;
+  min-height: 24px;
+}
+
+.agent-scope-select__trigger {
   display: inline-flex;
   min-width: 0;
-  max-width: 340px;
-  flex: 0 0 auto;
+  max-width: 100%;
+  flex: 1;
   align-items: center;
   gap: 6px;
   height: 24px;
@@ -5018,29 +5066,29 @@ pre,
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
 }
 
-.agent-scope-select:hover,
-.agent-scope-select[aria-expanded="true"] {
+.agent-scope-select__trigger:hover,
+.agent-scope-select__trigger[aria-expanded="true"] {
   border-color: var(--teal);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 5%),
     0 0 12px color-mix(in srgb, var(--teal) 22%, transparent);
 }
 
-.agent-scope-select[data-agent-role="subagent"] {
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__trigger {
   border-color: color-mix(in srgb, var(--violet) 52%, var(--line));
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--violet) 20%, var(--panel-raised)), color-mix(in srgb, var(--violet) 5%, var(--panel-raised)));
 }
 
-.agent-scope-select[data-agent-role="subagent"]:hover,
-.agent-scope-select[data-agent-role="subagent"][aria-expanded="true"] {
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__trigger:hover,
+.agent-scope-select[data-agent-role="subagent"] .agent-scope-select__trigger[aria-expanded="true"] {
   border-color: var(--violet);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 5%),
     0 0 12px color-mix(in srgb, var(--violet) 24%, transparent);
 }
 
-.agent-scope-select:focus-visible {
+.agent-scope-select__trigger:focus-visible {
   outline: 2px solid var(--violet);
   outline-offset: 1px;
 }
@@ -5111,7 +5159,7 @@ pre,
   transition: transform 140ms ease;
 }
 
-.agent-scope-select[aria-expanded="true"] .agent-scope-select__chevron {
+.agent-scope-select__trigger[aria-expanded="true"] .agent-scope-select__chevron {
   transform: rotate(180deg);
   color: var(--text-strong);
 }
