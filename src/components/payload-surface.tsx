@@ -1273,37 +1273,38 @@ export function PayloadSurface({
         >
           {viewMode === "agent" ? (
             <>
-              {agentSummary && subagentGraph ? (
+              {agentSummary && subagentGraph &&
+              agentSummary.identity.role === "subagent" ? (
                 <AgentCommunicationPanel
                   graph={subagentGraph}
                   onOpenSession={onOpenSession}
                   summary={agentSummary}
-                  openRequest={
-                    expandRequest?.kind === "subagent" ? expandRequest.seq : 0
-                  }
                 />
               ) : null}
               <AgentTranscript
-              view={agentView}
-              selectedEventId={selectedEventId || null}
-              onSelectEvent={handleAgentSelectEvent}
-              questionBinding={questionBinding}
-              questionEventId={questionEventId}
-              live={agentRunExecuting}
-              apiBase={apiBase}
-              locateRequest={agentLocateRequest}
-              runDurationMs={agentRunDurationMs}
-              runState={agentRunState}
-              onActiveEventChange={setContentActiveEventId}
-              onReturnToBottom={onReturnToBottom}
-              todos={document.todos}
-              agentSummary={agentSummary}
-              subagentGraph={subagentGraph}
-              onOpenSession={onOpenSession}
-              todosOpenRequest={
-                expandRequest?.kind === "todos" ? expandRequest.seq : 0
-              }
-            />
+                view={agentView}
+                selectedEventId={selectedEventId || null}
+                onSelectEvent={handleAgentSelectEvent}
+                questionBinding={questionBinding}
+                questionEventId={questionEventId}
+                live={agentRunExecuting}
+                apiBase={apiBase}
+                locateRequest={agentLocateRequest}
+                runDurationMs={agentRunDurationMs}
+                runState={agentRunState}
+                onActiveEventChange={setContentActiveEventId}
+                onReturnToBottom={onReturnToBottom}
+                todos={document.todos}
+                agentSummary={agentSummary}
+                subagentGraph={subagentGraph}
+                onOpenSession={onOpenSession}
+                todosOpenRequest={
+                  expandRequest?.kind === "todos" ? expandRequest.seq : 0
+                }
+                subagentOpenRequest={
+                  expandRequest?.kind === "subagent" ? expandRequest.seq : 0
+                }
+              />
             </>
           ) : viewMode === "preview" ? (
             <div className="payload-surface__preview-grid">

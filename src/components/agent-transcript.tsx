@@ -29,6 +29,7 @@ import {
   type RefObject,
 } from "react";
 
+import { AgentCommunicationPanel } from "@/components/agent-communication";
 import { MarkdownView } from "@/components/markdown-view";
 import { ZoomableImage } from "@/components/image-zoom";
 import { AnswerRows } from "@/components/answer-rows";
@@ -1361,6 +1362,7 @@ function AgentTranscriptView({
   subagentGraph = null,
   onOpenSession,
   todosOpenRequest = 0,
+  subagentOpenRequest = 0,
 }: {
   view: AgentView;
   /** Latest captured checklist, appended after the execution steps. */
@@ -1409,6 +1411,8 @@ function AgentTranscriptView({
   todos?: readonly TodoItem[] | null;
   /** Bumped by the footer's Agent tray to open the todos popover. */
   todosOpenRequest?: number;
+  /** Bumped by the footer's Agent tray to open the Sub Agent details popover. */
+  subagentOpenRequest?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stepRefs = useRef(new Map<string, HTMLElement>());
@@ -2262,6 +2266,14 @@ function AgentTranscriptView({
               executing={live}
               openRequest={todosOpenRequest}
             />
+            {agentSummary && subagentGraph ? (
+              <AgentCommunicationPanel
+                graph={subagentGraph}
+                onOpenSession={onOpenSession}
+                openRequest={subagentOpenRequest}
+                summary={agentSummary}
+              />
+            ) : null}
           </div>
         </div>
       </div>

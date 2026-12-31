@@ -4919,6 +4919,24 @@ const ReplayFooter = memo(function ReplayFooter({
           <Radio data-icon="inline-start" />
           Live
         </Button>
+        {/* Compact teal Agent button beside Live: toggles the two pinned
+            function buttons rising above the strip. */}
+        {hasAgentData ? (
+          <button
+            aria-expanded={agentTrayOpen}
+            aria-label="展开 Agent 功能"
+            className={cn(
+              "timeline-footer__fn-btn",
+              "is-agent",
+              agentTrayOpen && "is-open",
+            )}
+            title="展开待办 / Sub Agent"
+            type="button"
+            onClick={() => setAgentTrayOpen((current) => !current)}
+          >
+            <Bot />
+          </button>
+        ) : null}
       </div>
       <div className="timeline-footer__middle flex min-w-0 flex-1 items-center gap-3">
         <div className="timeline-footer__timeline-group flex min-w-0 flex-1 items-center gap-3">
@@ -4938,26 +4956,6 @@ const ReplayFooter = memo(function ReplayFooter({
             <i style={{ width: `${progress}%` }} />
           </label>
         </div>
-        {/* One Agent button on the right of the function strip; it toggles
-            the TODOS + Sub Agent group rising above the strip. */}
-        {hasAgentData ? (
-          <div className="timeline-footer__actions flex flex-none items-center gap-1.5">
-            <button
-              aria-expanded={agentTrayOpen}
-              className={cn(
-                "timeline-footer__fn-btn",
-                "is-agent",
-                agentTrayOpen && "is-open",
-              )}
-              title="展开 Agent 功能"
-              type="button"
-              onClick={() => setAgentTrayOpen((current) => !current)}
-            >
-              <Bot />
-              <span>Agent</span>
-            </button>
-          </div>
-        ) : null}
       </div>
     </footer>
   );
@@ -9103,6 +9101,9 @@ export default function App() {
             >
               <PlatformIcon platform={platformId} width={11} height={11} />
               <span className="toolbar-summary__agent-name">{platformLabel}</span>
+              <span className="toolbar-summary__agent-sep" aria-hidden="true">
+                ·
+              </span>
               <span className="toolbar-summary__agent-events">
                 {activeEvents.length} events
               </span>
@@ -9177,7 +9178,9 @@ export default function App() {
             "canvas-column relative grid min-h-0 min-w-0",
             activeView === "trajectory"
               ? "grid-rows-[minmax(0,1fr)_62px]"
-              : "grid-rows-[66px_minmax(0,1fr)_62px]",
+              : payloadView
+                ? "grid-rows-[48px_minmax(0,1fr)_62px]"
+                : "grid-rows-[66px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
@@ -9204,6 +9207,21 @@ export default function App() {
                   The summary above takes only the width its content needs. */}
               {payloadView ? (
                 <div className="toolbar-payload-head">
+                  {/* Same producing-agent pill and Agent / Preview / Code
+                      reading as the main branch's AGENT RECORD header. */}
+                  <span
+                    className="payload-surface__agent"
+                    title={`产生当前记录的 Agent · ${getAtomPlatformConfig(platformId).label}`}
+                  >
+                    <PlatformIcon
+                      platform={platformId}
+                      width={20}
+                      height={20}
+                    />
+                    <span className="payload-surface__agent-name">
+                      {getAtomPlatformConfig(platformId).label}
+                    </span>
+                  </span>
                   <MessageStepper
                     activeKey={activePromptRun?.key || ""}
                     onStep={stepPromptRun}

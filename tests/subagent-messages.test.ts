@@ -511,7 +511,7 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(styles, /\.agent-context-grid \{/);
   assert.match(styles, /\.agent-context-cell \{/);
   assert.match(styles, /\.toolbar-agent-status,/);
-  assert.match(styles, /\.agent-comm-trigger \{/);
+  assert.match(styles, /\.agent-transcript__subagent-pill \{/);
   assert.match(styles, /\.agent-comm-menu \{/);
   assert.doesNotMatch(styles, /\.atomic-log__role-icon \{/);
   assert.match(styles, /\.atomic-log__row \{[\s\S]*?grid-template-columns: 27px 6px/);
@@ -607,6 +607,10 @@ test("AGENT RECORD renders the communication panel and one unified header block"
     new URL("../src/components/payload-surface.tsx", import.meta.url),
     "utf8",
   );
+  const transcript = readFileSync(
+    new URL("../src/components/agent-transcript.tsx", import.meta.url),
+    "utf8",
+  );
   const communication = readFileSync(
     new URL("../src/components/agent-communication.tsx", import.meta.url),
     "utf8",
@@ -617,15 +621,18 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.match(app, /className="toolbar-agent-status"/);
   assert.match(app, /agentReturnState/);
   assert.match(app, /className="agent-header-block"[\s\S]{0,2600}<AgentContextBar/);
+  assert.match(transcript, /<AgentCommunicationPanel/);
   assert.match(surface, /<AgentCommunicationPanel/);
-  assert.match(communication, /agent-comm-trigger/);
+  assert.match(communication, /agent-transcript__subagent-pill/);
   assert.match(communication, /agent-comm-menu/);
+  assert.match(communication, /AGENT FLOW/);
+  assert.match(communication, /SUB AGENT TASKS/);
   assert.match(communication, /<PopoverTrigger/);
   assert.match(communication, /agent-comm-nav__status/);
   assert.match(surface, /graph=\{subagentGraph\}/);
   assert.match(surface, /summary=\{agentSummary\}/);
   assert.match(communication, /export function AgentCommunicationPanel/);
-  assert.match(communication, /AGENT 通信/);
+  assert.match(communication, /Sub Agent/);
   assert.match(communication, /查看子 Agent 消息/);
   assert.match(communication, /查看消息 →/);
   assert.match(communication, /返回 MAIN/);

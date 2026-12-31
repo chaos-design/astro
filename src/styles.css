@@ -4803,6 +4803,40 @@ pre,
   overflow: visible;
 }
 
+/* AGENT RECORD's header follows the main branch: one 48px row with the
+   title + "icon AgentName n events" caption on the left and the producing
+   agent pill plus Agent / Preview / Code reading on the right. The second
+   row's agent-header-block lives on topology only; in AGENT RECORD the
+   Sub Agent pill in the status bar owns that interaction. */
+.canvas-column.is-payload-view .canvas-toolbar {
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.canvas-column.is-payload-view .toolbar-context {
+  display: none;
+}
+
+.canvas-column.is-payload-view .toolbar-summary__title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+/* AGENT RECORD's header is identified by the eyebrow + agent line alone;
+   the selected atom's label belongs in the LOG / inspector, not here. */
+.canvas-column.is-payload-view .toolbar-summary__title strong {
+  display: none;
+}
+
+.canvas-column.is-payload-view .toolbar-summary__agent-line {
+  margin-top: 1px;
+}
+
 /* Push the agent switcher to the right end of the toolbar row on all canvas
    views so it sits in a stable position; the header block + grid take the
    remaining space on the left. */
@@ -9716,20 +9750,19 @@ pre,
 }
 
 /* The Agent tray rises from the bottom just above the function strip when
-   the footer's Agent button is clicked. Kept mounted so the slide-up
-   transition plays in both directions; pointer events only while open. */
+   the footer's Agent button is clicked. Two floating pills, centred above
+   the strip; kept mounted so the slide-up transition plays in both
+   directions, with pointer events only while open. */
 .timeline-footer__agent-tray {
   position: absolute;
-  right: 12px;
   bottom: calc(100% + 6px);
+  left: 50%;
   z-index: 20;
-  padding: 6px;
-  border: 1px solid color-mix(in srgb, var(--line-bright) 85%, transparent);
-  border-radius: 8px;
-  background: var(--panel-raised);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--bg) 70%, transparent);
+  padding: 0;
+  border: 0;
+  background: transparent;
   opacity: 0;
-  transform: translateY(10px);
+  transform: translate(-50%, 10px);
   visibility: hidden;
   pointer-events: none;
   transition:
@@ -9740,7 +9773,7 @@ pre,
 
 .timeline-footer__agent-tray.is-open {
   opacity: 1;
-  transform: translateY(0);
+  transform: translate(-50%, 0);
   visibility: visible;
   pointer-events: auto;
 }
@@ -9748,7 +9781,7 @@ pre,
 .timeline-footer__fn-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 /* The footer's right-side group: the replay timeline stretches to fill the
@@ -9856,15 +9889,21 @@ pre,
   color: var(--violet);
 }
 
-/* The Agent toggle in the function strip — teal when its tray is open. */
+/* The Agent toggle beside Live in the function strip — a compact teal
+   icon-only button that raises the TODOS + Sub Agent pills. */
 .timeline-footer__fn-btn.is-agent {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
   border-color: color-mix(in srgb, var(--teal) 50%, transparent);
+  background: color-mix(in srgb, var(--teal) 12%, var(--panel-raised));
   color: var(--teal);
 }
 
 .timeline-footer__fn-btn.is-agent.is-open {
   border-color: var(--teal);
-  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  background: color-mix(in srgb, var(--teal) 22%, var(--panel-raised));
 }
 
 .replay-controls {
@@ -13891,54 +13930,52 @@ pre,
   list-style: none;
 }
 
-.agent-comm-trigger {
+/* The Sub Agent pill in the AGENT RECORD status bar, beside the todos pill.
+   Only present when the session has sub-agent tasks. */
+.agent-transcript__subagent-anchor {
+  position: relative;
   display: inline-flex;
-  height: 20px;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--violet) 40%, var(--line));
+}
+
+.agent-transcript__subagent-pill {
+  border-color: color-mix(in srgb, var(--violet) 55%, var(--line-bright));
+  background: color-mix(in srgb, var(--panel) 88%, var(--violet) 16%);
+}
+
+.agent-transcript__subagent-pill svg {
+  color: var(--violet);
+}
+
+.agent-transcript__subagent-pill:hover,
+.agent-transcript__subagent-pill.is-open {
+  background: color-mix(in srgb, var(--panel) 80%, var(--violet) 26%);
+}
+
+.agent-transcript__subagent-count {
+  padding: 1px 5px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--violet) 10%, var(--panel-raised));
-  color: var(--text-strong);
-  font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  background: color-mix(in srgb, var(--violet) 20%, var(--panel-raised));
+  color: var(--violet);
+  font-size: 9px;
   font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease;
-}
-
-.agent-comm-trigger:hover,
-.agent-comm-trigger[aria-expanded="true"] {
-  border-color: var(--violet);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--violet) 24%, transparent);
-}
-
-.agent-comm-trigger__data {
-  color: var(--muted-soft);
-  font-weight: 600;
 }
 
 .agent-comm-trigger__chevron {
   width: 10px;
   height: 10px;
+  flex: none;
   color: var(--muted-soft);
   transition: transform 140ms ease;
 }
 
-.agent-comm-trigger[aria-expanded="true"] .agent-comm-trigger__chevron {
+.agent-comm-trigger__chevron.is-open {
   transform: rotate(180deg);
   color: var(--text-strong);
 }
 
 .agent-comm-menu {
-  width: 520px;
-  max-width: min(520px, calc(100vw - 32px));
+  width: 560px;
+  max-width: min(560px, calc(100vw - 32px));
   padding: 10px;
   border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line-bright));
   border-radius: 12px;
@@ -13960,8 +13997,83 @@ pre,
   letter-spacing: 0.06em;
 }
 
-.agent-comm-menu .agent-comm-list {
+.agent-comm-menu__head > span:first-child {
+  color: var(--text-strong);
+  letter-spacing: 0.08em;
+}
+
+/* Main-agent summary card at the top of the combined AGENT FLOW panel. */
+.agent-comm-main-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--teal) 30%, var(--line-bright));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--teal) 7%, var(--panel-raised));
+}
+
+.agent-comm-main-card__avatar {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--teal) 20%, var(--panel-raised));
+  color: var(--teal);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 35%, transparent);
+}
+
+.agent-comm-main-card__avatar svg {
+  width: 14px;
+  height: 14px;
+}
+
+.agent-comm-main-card__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  color: var(--muted);
+}
+
+.agent-comm-main-card__body strong {
+  color: var(--text-strong);
+  font-size: 10px;
+}
+
+.agent-comm-main-card__check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--teal);
+}
+
+.agent-comm-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 4px 2px;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-comm-subhead > span:first-child {
+  color: var(--violet);
+}
+
+.agent-comm-menu .agent-comm-list {
+  margin-top: 4px;
 }
 
 .agent-comm-card {
@@ -13995,7 +14107,7 @@ pre,
 .agent-comm-card:focus-visible,
 .agent-comm-nav__back:focus-visible,
 .agent-comm-nav__step:focus-visible,
-.agent-comm-trigger:focus-visible {
+.agent-transcript__subagent-pill:focus-visible {
   outline: 2px solid var(--violet);
   outline-offset: 1px;
 }
@@ -14784,7 +14896,9 @@ pre,
 .agent-transcript__status-bar-row {
   display: flex;
   height: 30px;
+  align-items: center;
   justify-content: center;
+  gap: 8px;
   width: 100%;
   pointer-events: none;
 }

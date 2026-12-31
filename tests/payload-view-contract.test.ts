@@ -1308,7 +1308,10 @@ test("the replay footer hosts the Agent button and its TODOS + Sub Agent tray", 
   assert.match(app, /onOpenAgentPanel/);
   assert.match(app, /expandRequest=\{agentPanelRequest\}/);
   assert.match(surface, /todosOpenRequest=\{\s*expandRequest\?\.kind === "todos"/);
-  assert.match(surface, /openRequest=\{\s*expandRequest\?\.kind === "subagent"/);
+  assert.match(
+    surface,
+    /subagentOpenRequest=\{\s*expandRequest\?\.kind === "subagent"/,
+  );
   // The inspector's expand glyph still opens the payload view, not a modal.
   assert.match(app, /onOpenPayloadView=\{\(\) => setActiveView\("payload"\)\}/);
 });
