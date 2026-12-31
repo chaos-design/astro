@@ -95,10 +95,20 @@ type PassHoverAnchor = {
   rootHeight: number;
 };
 
+/** Where the captured data side came from, phrased for the hover card. */
+const PASS_SOURCE_LABEL: Record<MessageDataPass["source"], string> = {
+  spawn: "触发载荷",
+  "child-prompt": "子 Agent 指令",
+  stop: "SubagentStop 载荷",
+  "child-reply": "子 Agent 回复",
+};
+
 /** The hover card for one data direction (下发 / 回传). One unified structure
- *  for both directions: FAN-OUT position on the left, direction title in the
- *  middle, FAN-IN position on the right, then the primary text and the
- *  remaining fields as label/value tag chips. Rendered inside the Sub Agents
+ *  for both directions: direction + state + capture source on top, then the
+ *  position / identity tags (FAN-OUT, FAN-IN, TYPE, AGENT, CHILD, PARENT,
+ *  SEQ, EVENT), the triggering message, and the captured payload itself — the
+ *  primary text in its own block and the remaining fields as tag chips (short
+ *  values) or labelled rows (long values). Rendered inside the Sub Agents
  *  panel (not in a body portal), so it can never escape the popover. */
 function PassHoverCard({
   anchor,
@@ -113,10 +123,18 @@ function PassHoverCard({
   const pass = kind === "out" ? item.outbound : item.inbound;
   const pending = kind === "in" && !item.returned;
   const heading = kind === "out" ? "下发 · 主 → 子" : "回传 · 子 → 主";
+  const state = stateVisual(item);
   const text = pass?.text?.replace(/\s+/g, " ").trim() || "";
-  const fields = pass?.fields ?? [];
+  // A field that repeats the primary text (e.g. the `error` key mirroring the
+  // message) is the same dimension twice — keep the block, drop the duplicate.
+  const fields = (pass?.fields ?? []).filter(
+    (field) => field.value.replace(/\s+/g, " ").trim() !== text,
+  );
+  const shortFields = fields.filter((field) => field.value.length <= 40);
+  const longFields = fields.filter((field) => field.value.length > 40);
+  const seq = kind === "out" ? item.spawnSequence : item.stopSequence;
 
-  const width = Math.min(380, Math.max(240, anchor.rootWidth - 24));
+  const width = Math.min(400, Math.max(260, anchor.rootWidth - 24));
   const left = Math.min(
     Math.max(anchor.centerX - width / 2, 12),
     Math.max(12, anchor.rootWidth - width - 12),
@@ -127,8 +145,8 @@ function PassHoverCard({
   // to the room on the chosen side so it never spills outside the popup.
   const roomAbove = anchor.top - 10;
   const roomBelow = anchor.rootHeight - anchor.bottom - 10;
-  const below = roomAbove < 200 && roomBelow > roomAbove;
-  const room = Math.max(90, Math.min(240, below ? roomBelow : roomAbove));
+  const below = roomAbove < 280 && roomBelow > roomAbove;
+  const room = Math.max(110, Math.min(340, below ? roomBelow : roomAbove));
   const style: CSSProperties = below
     ? { left, top: anchor.bottom + 6, width, maxHeight: room }
     : { left, bottom: anchor.rootHeight - anchor.top + 6, width, maxHeight: room };
@@ -142,10 +160,6 @@ function PassHoverCard({
       style={style}
     >
       <div className="agent-pass-tip__head">
-        <span className="agent-flow-tag is-fanout">
-          <em>FAN-OUT</em>
-          <b>{describeSubagentFanout(item)}</b>
-        </span>
         <span
           className={cn(
             "agent-flow-tag",
@@ -155,12 +169,29 @@ function PassHoverCard({
         >
           <b>{heading}</b>
         </span>
+        <span
+          className="agent-pass-tip__state"
+          data-state={state.state}
+          title={state.title}
+        >
+          {state.short}
+        </span>
+        {pass ? (
+          <span className="agent-flow-tag is-source">
+            <em>来源</em>
+            <b>{PASS_SOURCE_LABEL[pass.source] ?? pass.source}</b>
+          </span>
+        ) : null}
+      </div>
+      <div className="agent-pass-tip__meta">
+        <span className="agent-flow-tag is-fanout">
+          <em>FAN-OUT</em>
+          <b>{describeSubagentFanout(item)}</b>
+        </span>
         <span className="agent-flow-tag is-fanin">
           <em>FAN-IN</em>
           <b>{faninPosition(item)}</b>
         </span>
-      </div>
-      <div className="agent-pass-tip__ids">
         <span className="agent-flow-tag is-type">
           <em>TYPE</em>
           <b>{item.name}</b>
@@ -171,30 +202,72 @@ function PassHoverCard({
             <b>{item.handle}</b>
           </span>
         ) : null}
+        {item.childSessionId ? (
+          <span className="agent-flow-tag is-id" title={item.childSessionId}>
+            <em>CHILD</em>
+            <b>{shortSessionId(item.childSessionId)}</b>
+          </span>
+        ) : null}
+        {item.parentSessionId ? (
+          <span className="agent-flow-tag is-id" title={item.parentSessionId}>
+            <em>PARENT</em>
+            <b>{shortSessionId(item.parentSessionId)}</b>
+          </span>
+        ) : null}
+        {seq != null ? (
+          <span className="agent-flow-tag">
+            <em>SEQ</em>
+            <b>#{seq}</b>
+          </span>
+        ) : null}
+        {pass?.eventId ? (
+          <span className="agent-flow-tag" title={pass.eventId}>
+            <em>EVENT</em>
+            <b>{shortSessionId(pass.eventId)}</b>
+          </span>
+        ) : null}
+      </div>
+      <div className="agent-pass-tip__trigger">
+        <em>触发消息</em>
+        <span title={item.parentMessageTitle ?? undefined}>
+          {item.parentMessageTitle ?? "未捕获触发消息"}
+          {item.spawnSequence
+            ? ` · ${formatLogSequence(item.spawnSequence)}`
+            : ""}
+        </span>
       </div>
       {pass ? (
-        <>
-          {text ? <p className="agent-pass-tip__text">{text}</p> : null}
-          {fields.length > 0 ? (
-            <div className="agent-pass-tip__fields">
-              {fields.slice(0, 8).map((field) => (
-                <span
-                  className="agent-flow-tag is-field"
-                  key={field.label}
-                  title={`${field.label}: ${field.value}`}
-                >
-                  <em>{field.label}</em>
-                  <b className={looksLikeId(field.value) ? "is-id" : undefined}>
-                    {field.value}
-                  </b>
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {!text && fields.length === 0 ? (
-            <p className="agent-pass-tip__text is-empty">仅捕获到归因键</p>
-          ) : null}
-        </>
+        text || fields.length > 0 ? (
+          <>
+            {text ? <p className="agent-pass-tip__text">{text}</p> : null}
+            {shortFields.length > 0 ? (
+              <div className="agent-pass-tip__fields">
+                {shortFields.slice(0, 6).map((field) => (
+                  <span
+                    className="agent-flow-tag is-field"
+                    key={field.label}
+                    title={`${field.label}: ${field.value}`}
+                  >
+                    <em>{field.label}</em>
+                    <b className={looksLikeId(field.value) ? "is-id" : undefined}>
+                      {field.value}
+                    </b>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {longFields.slice(0, 3).map((field) => (
+              <div className="agent-pass-tip__row" key={field.label}>
+                <em>{field.label}</em>
+                <b className={looksLikeId(field.value) ? "is-id" : undefined}>
+                  {field.value}
+                </b>
+              </div>
+            ))}
+          </>
+        ) : (
+          <p className="agent-pass-tip__text is-empty">仅捕获到归因键</p>
+        )
       ) : (
         <p className="agent-pass-tip__text is-empty">
           {pending ? "等待返回（尚未捕获 SubagentStop）" : "未捕获数据"}

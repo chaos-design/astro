@@ -658,6 +658,17 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.match(communication, /agent-flow-tag is-type/);
   assert.match(communication, /agent-flow-tag is-id/);
   assert.match(communication, /"is-direction"/);
+  // The hover card carries more dimensions than the text: state + capture
+  // source, positions / identities / session ids / seq / event, the trigger
+  // message, and the fields (short as chips, long as rows, text deduplicated).
+  assert.match(communication, /agent-pass-tip__state/);
+  assert.match(communication, /agent-pass-tip__meta/);
+  assert.match(communication, /agent-pass-tip__trigger/);
+  assert.match(communication, /agent-pass-tip__row/);
+  assert.match(communication, /PASS_SOURCE_LABEL/);
+  assert.match(communication, /childSessionId/);
+  assert.match(communication, /parentSessionId/);
+  assert.match(communication, /触发消息/);
   assert.doesNotMatch(communication, /SUB AGENT · /);
   assert.match(communication, /下发 · 主 → 子/);
   assert.match(communication, /回传 · 子 → 主/);

@@ -14722,7 +14722,7 @@ pre,
   max-height: 240px;
   flex-direction: column;
   gap: 6px;
-  padding: 9px 10px;
+  padding: 10px 11px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -14752,30 +14752,152 @@ pre,
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: 6px;
 }
 
-.agent-pass-tip__ids,
+.agent-pass-tip__state {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 16%, var(--panel-raised));
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-pass-tip__state[data-state="returned"] {
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  color: var(--teal);
+}
+
+.agent-pass-tip__state[data-state="running"] {
+  background: color-mix(in srgb, var(--blue) 18%, var(--panel-raised));
+  color: color-mix(in srgb, var(--blue) 84%, var(--text));
+}
+
+.agent-pass-tip__state[data-state="waiting"] {
+  background: color-mix(in srgb, var(--amber) 16%, var(--panel-raised));
+  color: var(--amber);
+}
+
+.agent-pass-tip__state[data-state="failed"] {
+  background: color-mix(in srgb, var(--red) 16%, var(--panel-raised));
+  color: var(--red);
+}
+
+.agent-pass-tip__head .agent-flow-tag.is-source {
+  margin-left: auto;
+}
+
+.agent-flow-tag.is-source b {
+  color: color-mix(in srgb, var(--text) 82%, var(--violet));
+}
+
+.agent-pass-tip__meta,
 .agent-pass-tip__fields {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
+}
+
+/* The full agent handle and the session ids are the point of the identity
+   row: let them take the row's whole width instead of truncating at 230px. */
+.agent-pass-tip__meta .agent-flow-tag.is-id {
+  max-width: 100%;
+}
+
+.agent-pass-tip__trigger {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel-raised) 44%, transparent);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-pass-tip__trigger em {
+  flex: none;
+  color: var(--muted-soft);
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.agent-pass-tip__trigger span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-pass-tip__text {
   margin: 0;
+  max-height: 132px;
+  padding: 6px 8px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel-raised) 48%, transparent);
   color: var(--text);
   font-family: var(--font-mono, monospace);
   font-size: 9px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  scrollbar-width: thin;
 }
 
 .agent-pass-tip__text.is-empty {
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--muted-soft);
+}
+
+.agent-pass-tip__row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.agent-pass-tip__row em {
+  padding-top: 1px;
+  color: var(--muted-soft);
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.agent-pass-tip__row b {
+  min-width: 0;
+  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-pass-tip__row b.is-id {
+  color: color-mix(in srgb, var(--teal) 88%, var(--text));
 }
 
 .agent-transcript {
