@@ -75,6 +75,29 @@ test("TodoChecklist uses status and priority as separate channels", () => {
   assert.match(styles, /\.agent-step__todo-checklist \{/);
 });
 
+test("keeps the todo badge columns fixed-width so they align vertically", () => {
+  const styles = readFileSync(
+    new URL("../src/styles.css", import.meta.url),
+    "utf8",
+  );
+  // The priority and state pills are the two right-hand columns of a row:
+  // variable-width pills flush against the edge drift row to row, so both
+  // must be constant cells the pills centre inside.
+  const priority = styles.match(
+    /\.todo-checklist__priority \{[^}]*\}/,
+  );
+  assert.ok(priority);
+  assert.match(priority[0], /width:\s*68px/);
+  assert.doesNotMatch(priority[0], /min-width/);
+  // The selector also heads the shared pill block; anchor on the width so
+  // the match lands on the column's own rule.
+  const state = styles.match(
+    /\.todo-checklist__state \{[^}]*?width:\s*44px[^}]*\}/,
+  );
+  assert.ok(state);
+  assert.doesNotMatch(state[0], /min-width/);
+});
+
 test("bottom controls stack vertically with identical pill sizing", () => {
   const transcript = readFileSync(
     new URL("../src/components/agent-transcript.tsx", import.meta.url),

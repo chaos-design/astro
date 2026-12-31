@@ -4279,6 +4279,14 @@ pre,
   -webkit-line-clamp: 6;
 }
 
+/* An executing message is the one that is being written *now*; its prompt is
+ * the freshest content on screen, so the live accent earns the sparse
+ * six-line ceiling even in a dense list — the two-line cut is reserved for
+ * finished rows whose full text sits one hover away. */
+.run-history__list:not(.is-sparse) .run-history__row.is-live .run-history__copy > strong {
+  -webkit-line-clamp: 6;
+}
+
 .run-history__copy > small,
 .run-history__copy > code {
   overflow: hidden;
@@ -15952,8 +15960,14 @@ pre,
   white-space: nowrap;
 }
 
+/* Both badge columns are fixed-width, centred cells: the state label varies
+ * between 待办 (two glyphs) and 进行中 / 已完成 (three) and the priority
+ * label between its 4-glyph names and the empty placeholder. Variable-width
+ * pills flush against the row's right edge would let every column's flank
+ * drift row to row — a straight vertical alignment needs a constant column
+ * width, so the pills centre inside it instead of stretching with the text. */
 .todo-checklist__priority {
-  min-width: 62px;
+  width: 68px;
   justify-content: center;
 }
 
@@ -15980,6 +15994,8 @@ pre,
 }
 
 .todo-checklist__state {
+  width: 44px;
+  justify-content: center;
   color: var(--muted-soft);
   background: color-mix(in srgb, var(--panel) 88%, transparent);
 }

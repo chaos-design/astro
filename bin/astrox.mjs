@@ -551,8 +551,8 @@ async function statusCommand() {
     deps.expandHome(
       getOption("codex-home") ||
         getOption("chatgpt-home") ||
-        environment.CHATGPT_HOME ||
         environment.CODEX_HOME ||
+        environment.CHATGPT_HOME ||
         join(homedir(), ".codex"),
     ),
   );

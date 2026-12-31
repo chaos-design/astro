@@ -790,6 +790,11 @@
   pulls an old one back in and the count hovers around the threshold; without
   the buffer every crossing re-clamped every row's height at once, which read
   as the list jumping while a run executed.
+  The dense clamp keeps its two-line cut for finished rows (the full title is
+  one hover away), but the executing row is the exception
+  (`.run-history__row.is-live`): its prompt is the content being written *now*,
+  so it earns the six-line ceiling in a dense list too — a live message is
+  never trimmed to two lines.
 - The expanded Prompt thread is **measured**, not estimated: a
   `ResizeObserver` sizes it to its content up to a 300 px ceiling, with a small
   overshoot tolerance (≤ 1.25×) so a two- or three-message thread expands in
