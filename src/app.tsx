@@ -4767,6 +4767,8 @@ const ReplayFooter = memo(function ReplayFooter({
   onExit,
   todos,
   agentFlowSummary,
+  activeAgentSummary,
+  subagentGraph,
   onOpenAgentSession,
 }: {
   events: TraceEvent[];
@@ -4785,6 +4787,10 @@ const ReplayFooter = memo(function ReplayFooter({
   todos: readonly TodoItem[] | null;
   /** Main-agent flow summary (fan-out / fan-in) — drives the Sub Agent tray popover. */
   agentFlowSummary: SessionAgentSummary | null;
+  /** The currently open session summary — renders its child navigator inside the popover. */
+  activeAgentSummary: SessionAgentSummary | null;
+  /** The one subagent message graph shared by the navigator / cards. */
+  subagentGraph: SubagentMessageGraph | null;
   /** Switch to the session behind a child card in the flow popover. */
   onOpenAgentSession: (sessionKey: string) => void;
 }) {
@@ -4942,48 +4948,50 @@ const ReplayFooter = memo(function ReplayFooter({
                 className="timeline-footer__fn-group"
                 role="group"
               >
-                <button
-                  aria-expanded={trayPanel === "todos"}
-                  className={cn(
-                    "timeline-footer__fn-btn",
-                    "is-todos",
-                    hasTodos && "has-items",
-                  )}
-                  disabled={!hasTodos}
-                  onClick={() =>
-                    setTrayPanel((current) =>
-                      current === "todos" ? null : "todos",
-                    )
-                  }
-                  type="button"
-                >
-                  <ListTodo />
-                  <span>待办</span>
-                  {hasTodos && todos ? (
-                    <span className="timeline-footer__fn-badge">
-                      {todos.filter((item) => item.status === "completed").length}/
-                      {todos.length}
-                    </span>
-                  ) : null}
-                </button>
-                <button
-                  aria-expanded={trayPanel === "subagent"}
-                  className={cn(
-                    "timeline-footer__fn-btn",
-                    "is-subagent",
-                    hasSubagents && "has-items",
-                  )}
-                  disabled={!hasSubagents}
-                  onClick={() =>
-                    setTrayPanel((current) =>
-                      current === "subagent" ? null : "subagent",
-                    )
-                  }
-                  type="button"
-                >
-                  <GitFork />
-                  <span>Sub Agent</span>
-                </button>
+                {hasTodos ? (
+                  <button
+                    aria-expanded={trayPanel === "todos"}
+                    className={cn(
+                      "timeline-footer__fn-btn",
+                      "is-todos",
+                      "has-items",
+                    )}
+                    onClick={() =>
+                      setTrayPanel((current) =>
+                        current === "todos" ? null : "todos",
+                      )
+                    }
+                    type="button"
+                  >
+                    <ListTodo />
+                    <span>待办</span>
+                    {todos ? (
+                      <span className="timeline-footer__fn-badge">
+                        {todos.filter((item) => item.status === "completed").length}/
+                        {todos.length}
+                      </span>
+                    ) : null}
+                  </button>
+                ) : null}
+                {hasSubagents ? (
+                  <button
+                    aria-expanded={trayPanel === "subagent"}
+                    className={cn(
+                      "timeline-footer__fn-btn",
+                      "is-subagent",
+                      "has-items",
+                    )}
+                    onClick={() =>
+                      setTrayPanel((current) =>
+                        current === "subagent" ? null : "subagent",
+                      )
+                    }
+                    type="button"
+                  >
+                    <GitFork />
+                    <span>Sub Agent</span>
+                  </button>
+                ) : null}
               </div>
               {/* Upward pull-up panels anchored above the pills. */}
               {trayPanel === "todos" && hasTodos && todos ? (
@@ -5003,6 +5011,8 @@ const ReplayFooter = memo(function ReplayFooter({
                   role="dialog"
                 >
                   <AgentFlowPopoverBody
+                    active={activeAgentSummary}
+                    graph={subagentGraph}
                     onClose={closeAgentMenu}
                     onOpenSession={onOpenAgentSession}
                     summary={agentFlowSummary}
@@ -9532,6 +9542,8 @@ export default function App() {
             onExit={handleReplayExit}
               todos={latestTodoList(activeEvents)}
               agentFlowSummary={activeFlowSummary}
+              activeAgentSummary={activeAgentSummary}
+              subagentGraph={subagentMessageGraph}
               onOpenAgentSession={(key) => selectSession(key)}
             />
           ) : null}

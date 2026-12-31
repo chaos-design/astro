@@ -4818,16 +4818,24 @@ pre,
 /* The title block + agent caption sit at the canvas left edge — aligned with
    the RUN HISTORY header row beside it (both 48px, one shared baseline). */
 .canvas-column.is-payload-view .toolbar-row {
+  position: static;
   width: 100%;
   flex: 1 1 auto;
 }
 
 .canvas-column.is-payload-view .toolbar-summary {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
+/* The agent pill + message stepper + Agent / Preview / Code reading are
+   centred in the header row (anchor of the 48px bar), the title block keeps
+   the left edge. */
 .canvas-column.is-payload-view .toolbar-payload-head {
-  margin-left: auto;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
 }
 
 .canvas-column.is-payload-view .toolbar-summary__title {
@@ -9922,8 +9930,9 @@ pre,
   background: color-mix(in srgb, var(--teal) 12%, var(--bg));
 }
 
+/* No positioning context here: the tray and its popovers anchor to the
+   footer itself so they centre in the function strip, not over the button. */
 .timeline-footer__agent-menu {
-  position: relative;
   display: inline-flex;
   align-items: center;
 }
@@ -14013,13 +14022,78 @@ pre,
 }
 
 .agent-comm-menu {
-  width: 560px;
-  max-width: min(560px, calc(100vw - 32px));
-  padding: 10px;
+  display: flex;
+  width: 600px;
+  max-width: min(600px, calc(100vw - 32px));
+  max-height: min(70vh, 600px);
+  padding: 0;
+  overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line-bright));
   border-radius: 12px;
   background: color-mix(in srgb, var(--panel) 94%, var(--violet) 6%);
   box-shadow: 0 18px 46px rgb(0 0 0 / 48%);
+}
+
+/* AGENT FLOW panel: one fixed header block (summary / main agent / child
+   navigator / list caption) above a scrolling card list whose scrollbar hugs
+   the panel's right edge. */
+.agent-flow {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  max-height: inherit;
+  flex-direction: column;
+}
+
+.agent-flow__fixed {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0;
+  padding: 10px 12px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line-bright) 55%, transparent);
+  background: color-mix(in srgb, var(--panel) 96%, var(--violet) 4%);
+}
+
+.agent-comm-menu .agent-comm-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 6px 0 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--violet) 50%, transparent) transparent;
+}
+
+/* Scrollbar flush against the panel's right border — no gutter. */
+.agent-comm-menu .agent-comm-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.agent-comm-menu .agent-comm-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.agent-comm-menu .agent-comm-list::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--violet) 46%, transparent);
+}
+
+.agent-comm-item {
+  padding: 2px 10px 2px 12px;
+}
+
+.agent-comm-empty {
+  padding: 16px 12px;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  text-align: center;
+  list-style: none;
 }
 
 .agent-comm-menu__head {
@@ -14027,7 +14101,7 @@ pre,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 4px 8px;
+  padding: 0 0 7px;
   border-bottom: 1px solid var(--line);
   color: var(--muted-soft);
   font-family: var(--font-mono, monospace);
@@ -14045,38 +14119,39 @@ pre,
 .agent-comm-main-card {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin-top: 8px;
-  padding: 7px 9px;
+  gap: 7px;
+  margin-top: 7px;
+  padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--teal) 30%, var(--line-bright));
-  border-radius: 8px;
+  border-radius: 7px;
   background: color-mix(in srgb, var(--teal) 7%, var(--panel-raised));
 }
 
 .agent-comm-main-card__avatar {
   display: inline-flex;
-  width: 26px;
-  height: 26px;
+  width: 20px;
+  height: 20px;
   flex: none;
   align-items: center;
   justify-content: center;
-  border-radius: 7px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--teal) 20%, var(--panel-raised));
   color: var(--teal);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 35%, transparent);
 }
 
 .agent-comm-main-card__avatar svg {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
 }
 
 .agent-comm-main-card__body {
   display: flex;
   min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 1px;
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
   font-family: var(--font-mono, monospace);
   font-size: 8px;
   color: var(--muted);
@@ -14085,6 +14160,31 @@ pre,
 .agent-comm-main-card__body strong {
   color: var(--text-strong);
   font-size: 10px;
+  white-space: nowrap;
+}
+
+.agent-comm-main-card__body > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-main-card__stats {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.agent-comm-main-card__stats b {
+  color: color-mix(in srgb, var(--teal) 82%, var(--text));
+  font-weight: 700;
 }
 
 .agent-comm-main-card__check {
@@ -14099,7 +14199,7 @@ pre,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 4px 2px;
+  padding: 7px 0 5px;
   color: var(--muted-soft);
   font-family: var(--font-mono, monospace);
   font-size: 8px;
@@ -14153,12 +14253,12 @@ pre,
 
 .agent-comm-card__avatar {
   display: inline-flex;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   flex: none;
   align-items: center;
   justify-content: center;
-  border-radius: 7px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--violet) 24%, var(--panel-raised));
   color: color-mix(in srgb, var(--violet) 82%, var(--text));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--violet) 40%, transparent);
@@ -14167,6 +14267,34 @@ pre,
 .agent-comm-card__avatar svg {
   width: 13px;
   height: 13px;
+}
+
+/* The leading glyph already carries the child's state: teal check for a
+   returned child, amber spinner while it runs, red cross when it failed,
+   muted dash when it ended without a captured return. */
+.agent-comm-card__avatar.is-returned {
+  background: color-mix(in srgb, var(--teal) 20%, var(--panel-raised));
+  color: var(--teal);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 42%, transparent);
+}
+
+.agent-comm-card__avatar.is-running,
+.agent-comm-card__avatar.is-waiting {
+  background: color-mix(in srgb, var(--amber) 18%, var(--panel-raised));
+  color: var(--amber);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 42%, transparent);
+}
+
+.agent-comm-card__avatar.is-failed {
+  background: color-mix(in srgb, var(--red) 18%, var(--panel-raised));
+  color: var(--red);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 42%, transparent);
+}
+
+.agent-comm-card__avatar.is-ended {
+  background: color-mix(in srgb, var(--muted) 16%, var(--panel-raised));
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 36%, transparent);
 }
 
 .agent-comm-card__body {
@@ -14224,12 +14352,27 @@ pre,
 }
 
 .agent-comm-card__meta {
-  overflow: hidden;
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 10px;
   color: var(--muted);
   font-family: var(--font-mono, monospace);
   font-size: 8px;
+}
+
+.agent-comm-card__meta-item {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.agent-comm-card__meta-item b {
+  color: color-mix(in srgb, var(--violet) 76%, var(--text));
+  font-weight: 700;
 }
 
 .agent-comm-card__data {
@@ -14261,17 +14404,121 @@ pre,
   color: var(--muted-soft);
 }
 
+/* Right-hand affordance is a single state icon (arrow = open child messages,
+   ban = no independent session); hover text is a Tooltip, not inline copy. */
 .agent-comm-card__open {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
   flex: none;
   align-self: center;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
   color: var(--muted-soft);
-  font-family: var(--font-mono, monospace);
-  font-size: 8px;
-  white-space: nowrap;
+  cursor: help;
+  transition:
+    color 140ms ease,
+    background 140ms ease;
+}
+
+.agent-comm-card__open svg {
+  width: 13px;
+  height: 13px;
+}
+
+.agent-comm-card__open[data-clickable="false"] {
+  opacity: 0.55;
 }
 
 .agent-comm-card:hover:not(:disabled) .agent-comm-card__open {
   color: var(--text-strong);
+  background: color-mix(in srgb, var(--violet) 16%, transparent);
+}
+
+/* Child navigator block inside the fixed AGENT FLOW header (moved out of the
+   transcript): back to MAIN, siblings, and the active child's facts. */
+.agent-flow__nav {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 7px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line-bright));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--violet) 7%, var(--panel-raised));
+}
+
+.agent-flow__nav .agent-comm-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 12px;
+}
+
+/* Structured hover card for 下发 / 回传 data (replaces the native title dump). */
+.agent-comm-tip {
+  width: 380px;
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line-bright));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--panel) 96%, var(--violet) 6%);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 48%);
+}
+
+.agent-comm-tip__title {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.agent-comm-tip__text {
+  display: block;
+  max-height: 150px;
+  overflow-y: auto;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-comm-tip__fields {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.agent-comm-tip__field {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-comm-tip__field em {
+  overflow: hidden;
+  color: var(--muted-soft);
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-comm-tip__field b {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-comm-panel.is-child {

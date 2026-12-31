@@ -624,19 +624,26 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.match(app, /agentReturnState/);
   assert.match(app, /className="agent-header-block"[\s\S]{0,2600}<AgentContextBar/);
   assert.match(transcript, /<AgentCommunicationPanel/);
-  assert.match(surface, /<AgentCommunicationPanel/);
+  // The child navigator no longer renders inside the transcript: the status
+  // bar only carries the pill, the navigator lives in the AGENT FLOW panel.
+  assert.doesNotMatch(surface, /<AgentCommunicationPanel/);
+  assert.doesNotMatch(communication, /agent-comm-panel is-child/);
+  assert.match(communication, /<ChildNavigator/);
   assert.match(communication, /agent-transcript__subagent-pill/);
   assert.match(communication, /agent-comm-menu/);
   assert.match(communication, /AGENT FLOW/);
   assert.match(communication, /SUB AGENT TASKS/);
   assert.match(communication, /<PopoverTrigger/);
   assert.match(communication, /agent-comm-nav__status/);
-  assert.match(surface, /graph=\{subagentGraph\}/);
-  assert.match(surface, /summary=\{agentSummary\}/);
+  assert.match(transcript, /graph=\{subagentGraph\}/);
+  assert.match(transcript, /summary=\{agentSummary\}/);
   assert.match(communication, /export function AgentCommunicationPanel/);
   assert.match(communication, /Sub Agent/);
   assert.match(communication, /查看子 Agent 消息/);
-  assert.match(communication, /查看消息 →/);
+  // The right-hand affordance is an icon with a tooltip, not the old
+  // "查看消息 →" copy.
+  assert.doesNotMatch(communication, /查看消息 →/);
+  assert.match(communication, /ArrowUpRight/);
   assert.match(communication, /返回 MAIN/);
   assert.match(communication, /上一个子 Agent/);
   assert.match(communication, /下一个子 Agent/);
@@ -644,7 +651,9 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.match(communication, /回传 · 子 → 主/);
   assert.match(communication, /describeSubagentFanout/);
   assert.match(communication, /describeSubagentFanin/);
-  assert.match(communication, /if \(fanout\.length === 0\) \{\s*\n\s*return null;/);
+  assert.match(communication, /没有子 Agent 任务/);
+  assert.match(communication, /agent-flow__fixed/);
+  assert.match(communication, /agent-comm-tip/);
   assert.match(styles, /\.agent-header-block \{/);
   assert.match(styles, /\.agent-comm-panel \{/);
   assert.match(styles, /\.agent-comm-card \{/);

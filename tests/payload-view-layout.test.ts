@@ -93,8 +93,7 @@ test("the payload view hides the EVENTS column and the playback bar", () => {
 test("the payload head keeps one balanced row", () => {
   // The agent badge, message stepper and view switch live in the one canvas
   // toolbar above: the title block hugs the left edge (same 48px row as the
-  // RUN HISTORY header) and this group takes only the width its content
-  // needs, pinned right. The reading surface has no second header of its own;
+  // RUN HISTORY header) and this group is centred in the header row. The reading surface has no second header of its own;
   // the chain's search stays in the rail head.
   assert.match(styles, /\.canvas-toolbar:has\(\.toolbar-payload-head\) \{/);
   assert.match(
@@ -103,7 +102,7 @@ test("the payload head keeps one balanced row", () => {
   );
   assert.match(
     styles,
-    /\.canvas-column\.is-payload-view \.toolbar-payload-head \{\s*\n\s*margin-left: auto;/,
+    /\.canvas-column\.is-payload-view \.toolbar-payload-head \{\s*\n\s*position: absolute;\s*\n\s*left: 50%;/,
   );
   assert.match(app, /className="toolbar-payload-head"/);
   assert.match(app, /<MessageStepper/);

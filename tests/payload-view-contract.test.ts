@@ -1309,7 +1309,9 @@ test("the replay footer hosts the Agent button and its TODOS + Sub Agent tray", 
   assert.match(app, /timeline-footer__fn-btn[\s\S]{0,200}is-agent/);
   assert.match(app, /timeline-footer__agent-popover/);
   assert.match(app, /<TodoPopoverBody items=\{todos\} \/>/);
-  assert.match(app, /<AgentFlowPopoverBody[\s\S]{0,200}summary=\{agentFlowSummary\}/);
+  assert.match(app, /<AgentFlowPopoverBody[\s\S]{0,400}summary=\{agentFlowSummary\}/);
+  assert.match(app, /activeAgentSummary=\{activeAgentSummary\}/);
+  assert.match(app, /subagentGraph=\{subagentMessageGraph\}/);
   // The old view-jump plumbing is gone from both the shell and the surface.
   assert.doesNotMatch(app, /onOpenAgentPanel/);
   assert.doesNotMatch(app, /expandRequest=\{agentPanelRequest\}/);

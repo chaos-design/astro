@@ -22,7 +22,6 @@ import {
   type RefObject,
   type UIEvent,
 } from "react";
-import { AgentCommunicationPanel } from "@/components/agent-communication";
 import { AgentTranscript, stepRelatedFieldsOf } from "@/components/agent-transcript";
 import { JsonViewer } from "@/components/json-viewer";
 import { useMermaidHtml } from "@/components/mermaid-html";
@@ -1270,14 +1269,6 @@ export function PayloadSurface({
         >
           {viewMode === "agent" ? (
             <>
-              {agentSummary && subagentGraph &&
-              agentSummary.identity.role === "subagent" ? (
-                <AgentCommunicationPanel
-                  graph={subagentGraph}
-                  onOpenSession={onOpenSession}
-                  summary={agentSummary}
-                />
-              ) : null}
               <AgentTranscript
                 view={agentView}
                 selectedEventId={selectedEventId || null}

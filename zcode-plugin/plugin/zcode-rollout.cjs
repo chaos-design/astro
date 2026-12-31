@@ -304,6 +304,253 @@ function readOutputText(metadata) {
 }
 
 /**
+ * ZCode persists every message/part of each (child) session in its local
+ * SQLite database (~/.zcode/cli/db/db.sqlite) — the durable record the
+ * rollout file only mirrors for main turns. Child sessions never fire hooks,
+ * so their model replies / tool calls are read from here when the parent
+ * hook runs. Read-only, fail-open: a missing DB, an unavailable sqlite module
+ * or a schema change yields no events, never a failed hook.
+ */
+function zcodeDbPath(environment = {}) {
+  const configured = stringValue(environment.ASTRO_ZCODE_DB_PATH).trim();
+  if (configured) {
+    return configured;
+  }
+  return path.join(path.dirname(zcodeAgentsDirectory(environment)), "db", "db.sqlite");
+}
+
+let sqliteModule;
+function loadSqlite() {
+  if (sqliteModule !== undefined) {
+    return sqliteModule;
+  }
+  try {
+    const originalEmit = process.emitWarning;
+    process.emitWarning = () => {};
+    try {
+      sqliteModule = require("node:sqlite");
+    } finally {
+      process.emitWarning = originalEmit;
+    }
+  } catch {
+    sqliteModule = null;
+  }
+  return sqliteModule;
+}
+
+const DB_PART_LIMIT = 600;
+
+function dbRowsForSession(dbPath, sessionId) {
+  const sqlite = loadSqlite();
+  if (!sqlite || typeof sqlite.DatabaseSync !== "function") {
+    return [];
+  }
+  if (!dbPath || !fs.existsSync(dbPath)) {
+    return [];
+  }
+  let db;
+  try {
+    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+  } catch {
+    return [];
+  }
+  try {
+    const statement = db.prepare(
+      `select p.id as partId, p.message_id as messageId, p.time_created as created,
+              p.data as partData, m.data as msgData
+         from part p join message m on m.id = p.message_id
+        where p.session_id = ?
+        order by p.time_created, p.sequence, p.id`,
+    );
+    const rows = statement.all(sessionId) || [];
+    return rows.length > DB_PART_LIMIT
+      ? rows.slice(rows.length - DB_PART_LIMIT)
+      : rows;
+  } catch {
+    return [];
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // Closing a short-lived read handle must never fail the hook.
+    }
+  }
+}
+
+function isoFromMs(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0
+    ? new Date(parsed).toISOString()
+    : fallback;
+}
+
+/**
+ * Canonical events for one child session recovered from ZCode's message store:
+ * assistant replies -> AgentMessage, reasoning -> Reasoning, tool parts ->
+ * PreToolUse + PostToolUse / PostToolUseFailure. Ids are stable per part, so
+ * repeated hook drains dedupe in the repository.
+ */
+function recoverZcodeChildMessages(options) {
+  const {
+    childSessionId,
+    parent,
+    environment = {},
+    source = "zcode",
+    attribution = {},
+    cwd = null,
+    now = new Date().toISOString(),
+  } = options;
+  const base = `zcode-subagent-db:${childSessionId}`;
+  const rows = dbRowsForSession(zcodeDbPath(environment), childSessionId);
+  const events = [];
+  for (const row of rows) {
+    let part;
+    let message;
+    try {
+      part = JSON.parse(row.partData);
+      message = JSON.parse(row.msgData);
+    } catch {
+      continue;
+    }
+    if (!part || typeof part !== "object") {
+      continue;
+    }
+    const role = stringValue(message && message.role);
+    const created = isoFromMs(row.created, now);
+    const common = {
+      sessionId: childSessionId,
+      parentId: parent,
+      cwd,
+      source,
+      nativeEventName: "zcode-subagent",
+      payload: {
+        ...attribution,
+        client: source,
+        recoveredFrom: "zcode-db",
+      },
+    };
+    if (part.type === "reasoning") {
+      const text = stringValue(part.text).trim();
+      if (text) {
+        events.push({
+          ...common,
+          eventName: REASONING_EVENT,
+          id: `${base}:${row.partId}:reasoning`,
+          capturedAt: isoFromMs(part.time && part.time.end, created),
+          payload: {
+            ...common.payload,
+            transcriptKey: `${row.partId}:reasoning`,
+            messageId: `zcode-db-${row.messageId}`,
+            text,
+          },
+        });
+      }
+      continue;
+    }
+    if (part.type === "text") {
+      if (role !== "assistant") {
+        continue;
+      }
+      const text = stringValue(part.text).trim();
+      if (!text) {
+        continue;
+      }
+      events.push({
+        ...common,
+        eventName: MESSAGE_EVENT,
+        id: `${base}:${row.partId}:message`,
+        capturedAt: isoFromMs(part.time && part.time.end, created),
+        payload: {
+          ...common.payload,
+          transcriptKey: `${row.partId}:message`,
+          messageId: `zcode-db-${row.messageId}`,
+          message: text,
+          streamed: false,
+        },
+      });
+      continue;
+    }
+    if (part.type === "tool") {
+      const state = part.state && typeof part.state === "object" ? part.state : {};
+      const status = stringValue(state.status);
+      const tool = stringValue(part.tool) || stringValue(state.title);
+      const callId =
+        stringValue(part.callID).trim() ||
+        stringValue(state.callID).trim() ||
+        stringValue(part.id).trim() ||
+        String(row.partId || "");
+      if (!tool || !callId) {
+        continue;
+      }
+      const input = state.input === undefined ? {} : state.input;
+      const startedAt = isoFromMs(state.time && state.time.start, created);
+      const finishedAt = isoFromMs(state.time && state.time.end, created);
+      const toolCommon = {
+        sessionId: childSessionId,
+        parentId: parent,
+        cwd,
+        source,
+        toolName: tool,
+        toolUseId: callId,
+        nativeEventName: "zcode-subagent",
+      };
+      if (status === "completed" || status === "error") {
+        events.push({
+          ...toolCommon,
+          eventName: "PreToolUse",
+          id: `${base}:${row.partId}:pre`,
+          capturedAt: startedAt,
+          payload: {
+            ...common.payload,
+            hook_event_name: "PreToolUse",
+            tool_name: tool,
+            tool_input: input,
+            toolUseId: callId,
+            tool_use_id: callId,
+          },
+        });
+      }
+      if (status === "completed") {
+        events.push({
+          ...toolCommon,
+          eventName: "PostToolUse",
+          id: `${base}:${row.partId}:post`,
+          capturedAt: finishedAt,
+          payload: {
+            ...common.payload,
+            hook_event_name: "PostToolUse",
+            tool_name: tool,
+            tool_input: input,
+            tool_response: state.output === undefined ? "" : state.output,
+            toolUseId: callId,
+            tool_use_id: callId,
+          },
+        });
+      } else if (status === "error") {
+        events.push({
+          ...toolCommon,
+          status: "failed",
+          eventName: "PostToolUseFailure",
+          id: `${base}:${row.partId}:post`,
+          capturedAt: finishedAt,
+          payload: {
+            ...common.payload,
+            hook_event_name: "PostToolUseFailure",
+            tool_name: tool,
+            tool_input: input,
+            error: stringValue(state.error) || stringValue(state.output),
+            tool_response: state.output === undefined ? "" : state.output,
+            toolUseId: callId,
+            tool_use_id: callId,
+          },
+        });
+      }
+    }
+  }
+  return events;
+}
+
+/**
  * Recover ZCode subagents from the host's durable per-child metadata plus each
  * child's own rollout file.
  *
@@ -462,6 +709,19 @@ function recoverZcodeSubagents(options) {
         now,
       }),
     );
+    // Child sessions never fire hooks themselves: their replies, reasoning
+    // and tool calls live in ZCode's message store and are drained here.
+    payloads.push(
+      ...recoverZcodeChildMessages({
+        childSessionId,
+        parent,
+        environment,
+        source,
+        attribution: childAttribution,
+        cwd: metaCwd,
+        now,
+      }),
+    );
 
     if (terminal && !state.terminal) {
       const result = readOutputText(metadata);
@@ -532,6 +792,7 @@ module.exports = {
   STATE_FILE,
   SUBAGENT_STATE_FILE,
   payloadsFromEntry,
+  recoverZcodeChildMessages,
   recoverZcodeRollout,
   recoverZcodeSubagents,
   rolloutPathFor,
