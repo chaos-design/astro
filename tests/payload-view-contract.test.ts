@@ -1939,6 +1939,17 @@ test("LOAD EARLIER is hidden until the first run-history snapshot lands", () => 
   );
   assert.match(
     app,
-    /canLoadMore && !liveFiltering && !initialLoading && sessions\.length > 0/,
+    /canLoadMore && !liveFiltering && !initialLoading/,
+  );
+});
+
+test("LOAD EARLIER stays available on an empty window so the range can widen", () => {
+  const app = readFileSync(
+    new URL("../src/app.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    app,
+    /filteredSessions\.length === 0/,
   );
 });

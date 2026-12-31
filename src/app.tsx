@@ -3059,10 +3059,13 @@ const RunHistory = memo(function RunHistory({
             )}
           </output>
         ) : null}
-        {/* Loading earlier messages only makes sense against the windowed
-            list: the armed Live filter already reads the agent's whole history,
-            so a wider window could not add a row. */}
-        {canLoadMore && !liveFiltering && !initialLoading && sessions.length > 0 ? (
+        {/* Loading earlier messages is meaningful against the windowed list
+            even when the window is empty: with no rows the session-derived
+            check has nothing to compare, but the service still has room to
+            widen. The armed Live filter already reads the whole history, so
+            a wider window could not add a row there. `initialLoading` keeps
+            the button out while the skeleton is still on screen. */}
+        {canLoadMore && !liveFiltering && !initialLoading ? (
           <>
             <div
               aria-hidden="true"
@@ -6861,11 +6864,19 @@ export default function App() {
   // The Live filter reads the whole history, so there is no window to widen.
   // `historyTruncated` comes from the service: the snapshot only contains the
   // requested window, so an older session cannot prove that more exists.
+  //
+  // Empty-window rule: when the list has no rows at all the session-derived
+  // check has nothing to compare against, so the button would never surface —
+  // the reader is stuck at "0 runs" with no way to reach an older window.
+  // Treat an empty window as loadable whenever the service still has room to
+  // widen (below the cap): the click doubles the range and the next snapshot
+  // answers with either more runs or the same empty state at the wider range.
   const canLoadMoreHistory =
     !(liveFilter && !isDemo) &&
     runHistoryHours < maxStreamWindowHours &&
     (historyTruncated ||
-      canLoadMoreRunHistory(filteredSessions, now, runHistoryHours));
+      canLoadMoreRunHistory(filteredSessions, now, runHistoryHours) ||
+      filteredSessions.length === 0);
   // Recomputed only when the inputs change instead of on every parent render.
   const hasAdvancingRun = useMemo(
     () =>
