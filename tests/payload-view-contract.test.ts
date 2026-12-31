@@ -1328,6 +1328,70 @@ test("the replay footer hosts the Agent button and its TODOS + Sub Agent tray", 
   assert.match(app, /onOpenPayloadView=\{\(\) => setActiveView\("payload"\)\}/);
 });
 
+/**
+ * The footer's Agent button is the only owner of the tray: it raises and
+ * lowers the pills, and lowering it drops the open panel with them. Inside
+ * the tray, picking a panel or opening a row only swaps / dismisses the
+ * panel — it must never clear the Agent button's highlight, so the reader
+ * keeps the same tray across a todo / sub-agent / session interaction.
+ */
+test("the Agent button alone owns the footer's tray visibility", () => {
+  const footer = app.slice(
+    app.indexOf("const ReplayFooter"),
+    app.indexOf("<ReplayFooter"),
+  );
+  // The tray is raised / lowered in exactly one place: the Agent button's
+  // own click handler. Nothing else writes `setAgentTrayOpen(false)`.
+  assert.equal(
+    footer.match(/setAgentTrayOpen\(false\)/g)?.length ?? 0,
+    1,
+  );
+  const agentButton = footer.slice(
+    footer.indexOf('className={cn(\n                    "timeline-footer__fn-btn",'),
+  );
+  assert.match(agentButton, /setAgentTrayOpen\(false\)/);
+  assert.match(agentButton, /setTrayPanel\(null\)/);
+  // The click-away / Escape handler dismisses the PANEL only — the tray and
+  // the Agent button's highlight survive it.
+  const dismiss = footer.slice(
+    footer.indexOf("const closeTrayPanel"),
+    footer.indexOf("return (", footer.indexOf("const closeTrayPanel")),
+  );
+  assert.match(dismiss, /closeTrayPanel\(\)/);
+  assert.doesNotMatch(dismiss, /setAgentTrayOpen/);
+  // The Sub Agents panel's own "close" (picking a row / MAIN) dismisses the
+  // panel through the same path, so it cannot collapse the tray either.
+  assert.match(app, /onClose=\{closeTrayPanel\}/);
+});
+
+/**
+ * The footer's Agent button reads as one of the playback controls: a hairline
+ * frame at rest and a flat teal frame when open. The old glow (a box-shadow
+ * halo around the icon) and the ghost (borderless) chrome are gone.
+ */
+test("the footer's Agent button has a frame and no glow", () => {
+  const agentBtn = stylesForOverlay.slice(
+    stylesForOverlay.indexOf(".timeline-footer__fn-btn.is-agent {"),
+  );
+  assert.match(agentBtn, /border: 1px solid var\(--line-bright\)/);
+  assert.match(agentBtn, /background: var\(--panel-raised\)/);
+  const agentOpen = stylesForOverlay.slice(
+    stylesForOverlay.indexOf(".timeline-footer__fn-btn.is-agent.is-open {"),
+  );
+  assert.match(agentOpen, /box-shadow: none/);
+  // The two pills in the raised tray read as ONE block: the group carries the
+  // frame, the pills inside stay borderless.
+  const group = stylesForOverlay.slice(
+    stylesForOverlay.indexOf(".timeline-footer__fn-group {"),
+  );
+  assert.match(group, /border: 1px solid var\(--line-bright\)/);
+  const trayPills = stylesForOverlay.slice(
+    stylesForOverlay.indexOf(".timeline-footer__agent-tray .timeline-footer__fn-btn {"),
+  );
+  assert.match(trayPills, /border-color: transparent/);
+  assert.match(trayPills, /box-shadow: none/);
+});
+
 const itemBlocks = readFileSync(
   new URL("../src/components/payload-item-blocks.tsx", import.meta.url),
   "utf8",

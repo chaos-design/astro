@@ -4811,14 +4811,17 @@ const ReplayFooter = memo(function ReplayFooter({
   const hasTodos = (todos?.length ?? 0) > 0;
   const hasSubagents = (agentFlowSummary?.fanout.length ?? 0) > 0;
   const hasAgentData = hasTodos || hasSubagents;
-  const closeAgentMenu = () => {
-    setAgentTrayOpen(false);
-    setTrayPanel(null);
-  };
-  // Click-away / Escape closes the tray together with its popover — the same
-  // dismissal rules as the AGENT RECORD status-bar popovers.
+  // The Agent button is the ONLY owner of the tray: it is the one control
+  // that raises / lowers the tray, and lowering it drops the open panel with
+  // it. Everything INSIDE the tray — picking the todos panel, picking the
+  // sub-agent panel, opening a row, clicking away — only swaps or dismisses
+  // the panel; the raised tray and the Agent button's highlight stay exactly
+  // as the reader left them.
+  const closeTrayPanel = () => setTrayPanel(null);
+  // Click-away / Escape dismisses the open panel but keeps the tray raised:
+  // the tray belongs to the Agent button, not to the panel.
   useEffect(() => {
-    if (!agentTrayOpen && !trayPanel) {
+    if (!trayPanel) {
       return;
     }
     const onPointerDown = (event: PointerEvent) => {
@@ -4830,14 +4833,12 @@ const ReplayFooter = memo(function ReplayFooter({
         return;
       }
       if (!agentMenuRef.current?.contains(event.target as Node)) {
-        setAgentTrayOpen(false);
-        setTrayPanel(null);
+        closeTrayPanel();
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setAgentTrayOpen(false);
-        setTrayPanel(null);
+        closeTrayPanel();
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -4846,7 +4847,7 @@ const ReplayFooter = memo(function ReplayFooter({
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [agentTrayOpen, trayPanel]);
+  }, [trayPanel]);
 
   return (
     <footer className="timeline-footer grid min-w-0 grid-cols-[max-content_minmax(100px,1fr)] items-center gap-5 border-t border-[var(--line)] px-3 py-2">
@@ -5017,7 +5018,7 @@ const ReplayFooter = memo(function ReplayFooter({
                 >
                   <AgentFlowPopoverBody
                     active={activeAgentSummary}
-                    onClose={closeAgentMenu}
+                    onClose={closeTrayPanel}
                     onOpenSession={onOpenAgentSession}
                     summary={agentFlowSummary}
                   />
@@ -5035,14 +5036,16 @@ const ReplayFooter = memo(function ReplayFooter({
                     agentTrayOpen && "is-open",
                   )}
                   type="button"
-                  onClick={() =>
-                    setAgentTrayOpen((current) => {
-                      if (current) {
-                        setTrayPanel(null);
-                      }
-                      return !current;
-                    })
-                  }
+                  onClick={() => {
+                    // The one and only close control for the tray: it lowers
+                    // the raised pills and drops the open panel with them.
+                    if (agentTrayOpen) {
+                      setTrayPanel(null);
+                      setAgentTrayOpen(false);
+                      return;
+                    }
+                    setAgentTrayOpen(true);
+                  }}
                 >
                   <Bot />
                   {!agentTrayOpen ? (

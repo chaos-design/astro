@@ -9817,10 +9817,18 @@ pre,
   pointer-events: auto;
 }
 
+/* The two pills in the raised tray read as ONE control: the group carries a
+   single frame (border + raised fill) and the pills inside stay borderless,
+   so the tray is a single block instead of two floating fragments. */
 .timeline-footer__fn-group {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 3px 6px;
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 /* The footer's right-side group: the replay timeline stretches to fill the
@@ -9928,26 +9936,26 @@ pre,
   color: var(--violet);
 }
 
-/* The Agent toggle beside Live in the function strip. Ghost chrome at rest
-   (no border, no fill — same 32px footprint as the playback buttons), a quiet
-   fill + icon lift on hover, teal when its tray is open. Hover reads "Agent"
-   (Tooltip), never the old native title. */
+/* The Agent toggle beside Live in the function strip. It keeps the same
+   32px footprint and the same hairline frame as the playback buttons, a
+   quiet fill + icon lift on hover, teal when its tray is open. Hover reads
+   "Agent" (Tooltip), never the old native title. The open state is a border
+   + tint only — no glow, so the open tray reads as one flat control. */
 .timeline-footer__fn-btn.is-agent {
   position: relative;
   width: 32px;
   height: 32px;
   padding: 0;
   justify-content: center;
-  border: 1px solid transparent;
+  border: 1px solid var(--line-bright);
   border-radius: 6px;
-  background: transparent;
+  background: var(--panel-raised);
   color: var(--muted-soft);
   transition:
     border-color 140ms ease,
     color 140ms ease,
     background 140ms ease,
-    transform 140ms ease,
-    box-shadow 140ms ease;
+    transform 140ms ease;
 }
 
 .timeline-footer__fn-btn.is-agent svg {
@@ -9957,9 +9965,9 @@ pre,
 }
 
 .timeline-footer__fn-btn.is-agent:hover:not(:disabled) {
-  border-color: var(--line-bright);
+  border-color: var(--muted);
   color: var(--text);
-  background: color-mix(in srgb, var(--panel-raised) 74%, transparent);
+  background: var(--panel-hover);
 }
 
 .timeline-footer__fn-btn.is-agent:hover:not(:disabled) svg {
@@ -9970,13 +9978,13 @@ pre,
   transform: scale(0.94);
 }
 
+/* Open: the teal border + tint is the whole signal. No glow — the tray that
+   rises above the button is the focus, not a halo around the icon. */
 .timeline-footer__fn-btn.is-agent.is-open {
   border-color: color-mix(in srgb, var(--teal) 58%, transparent);
   color: var(--teal);
   background: color-mix(in srgb, var(--teal) 14%, transparent);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--teal) 20%, transparent),
-    0 0 14px color-mix(in srgb, var(--teal) 26%, transparent);
+  box-shadow: none;
 }
 
 .timeline-footer__fn-btn.is-agent.is-open svg {
@@ -10019,9 +10027,10 @@ pre,
   align-items: center;
 }
 
-/* The two pills in the raised tray are ghost controls too: transparent at
-   rest, a tinted hairline + lift on hover, the matching accent once their
-   panel is open. They slide up with the tray so the action is noticeable. */
+/* The two pills in the raised tray are ghost controls inside one framed
+   group: transparent at rest, a tinted fill on hover, the matching accent
+   once their panel is open. No per-pill border and no shadow — the GROUP
+   carries the single frame, so the pair reads as one block. */
 .timeline-footer__agent-tray .timeline-footer__fn-btn {
   border-color: transparent;
   background: transparent;
@@ -10029,14 +10038,12 @@ pre,
   opacity: 0;
   transform: translateY(6px);
   box-shadow: none;
-  backdrop-filter: blur(8px);
   transition:
     opacity 150ms ease,
     transform 170ms ease,
     border-color 140ms ease,
     background 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease;
+    color 140ms ease;
 }
 
 .timeline-footer__agent-tray.is-open .timeline-footer__fn-btn {
@@ -10049,11 +10056,11 @@ pre,
 }
 
 .timeline-footer__agent-tray .timeline-footer__fn-btn:hover:not(:disabled) {
-  border-color: var(--line-bright);
+  border-color: transparent;
   color: var(--text);
   background: color-mix(in srgb, var(--panel-raised) 82%, transparent);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 32%);
+  box-shadow: none;
 }
 
 .timeline-footer__agent-tray .timeline-footer__fn-btn.is-todos,
@@ -10071,13 +10078,13 @@ pre,
 
 .timeline-footer__agent-tray .timeline-footer__fn-btn.is-todos:hover:not(:disabled),
 .timeline-footer__agent-tray .timeline-footer__fn-btn.is-todos[aria-expanded="true"] {
-  border-color: color-mix(in srgb, var(--amber) 58%, transparent);
+  border-color: transparent;
   background: color-mix(in srgb, var(--amber) 10%, color-mix(in srgb, var(--panel-raised) 70%, transparent));
 }
 
 .timeline-footer__agent-tray .timeline-footer__fn-btn.is-subagent:hover:not(:disabled),
 .timeline-footer__agent-tray .timeline-footer__fn-btn.is-subagent[aria-expanded="true"] {
-  border-color: color-mix(in srgb, var(--violet) 58%, transparent);
+  border-color: transparent;
   background: color-mix(in srgb, var(--violet) 12%, color-mix(in srgb, var(--panel-raised) 70%, transparent));
 }
 
