@@ -482,6 +482,10 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(switcher, /className="agent-scope-select__meta"/);
   assert.match(switcher, /agent-context-cell__tip/);
   assert.match(switcher, /agent-switch-item__tip/);
+  assert.match(switcher, /className="agent-switch-item__state"/);
+  assert.match(switcher, /agent-switch-item__spinner/);
+  assert.match(styles, /\.agent-switch-item__state\[data-state="running"\]/);
+  assert.match(styles, /@keyframes agent-switch-spin/);
   assert.doesNotMatch(switcher, /if \(!isChild && fanout\.length === 0\)/);
   assert.match(app, /GitFork/);
   assert.match(app, /hostDiffers/);

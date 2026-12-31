@@ -5205,6 +5205,24 @@ pre,
   gap: 4px;
   margin-top: 8px;
   overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+}
+
+/* The menu's scroll affordance is pushed to the card's right edge: a slim
+   sticky overlay, not the browser's native bar, so the list keeps its full
+   width while scrolling. */
+.agent-switch-menu__list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.agent-switch-menu__list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.agent-switch-menu__list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--violet) 40%, var(--line));
 }
 
 .agent-switch-item {
@@ -5311,6 +5329,84 @@ pre,
 
 .agent-switch-item__stat b {
   color: color-mix(in srgb, var(--violet) 78%, var(--text));
+}
+
+/* Execution-state chip inside a menu item: a highlighted label, not a
+   muted line. Running / waiting spin or pulse so a live task reads as
+   "in progress" before the reader reads the text. */
+.agent-switch-item__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-switch-item__state svg {
+  width: 9px;
+  height: 9px;
+  animation: agent-switch-spin 1.1s linear infinite;
+}
+
+.agent-switch-item__state[data-state="running"] {
+  color: color-mix(in srgb, var(--blue) 82%, var(--text));
+  background: color-mix(in srgb, var(--blue) 18%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 36%, transparent);
+}
+
+.agent-switch-item__state[data-state="returned"] {
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 34%, transparent);
+}
+
+.agent-switch-item__state[data-state="waiting"] {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 16%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 34%, transparent);
+}
+
+.agent-switch-item__state[data-state="failed"],
+.agent-switch-item__state[data-state="ended"] {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 32%, transparent);
+}
+
+/* A pending child (no SubagentStop yet) is the "PENDING" state: amber, the
+   same hue as waiting but read as data-not-captured. */
+.agent-switch-item__state.is-pending {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 30%, transparent);
+}
+
+.agent-switch-item__spinner {
+  width: 10px;
+  height: 10px;
+  margin-left: 5px;
+  color: color-mix(in srgb, var(--blue) 82%, var(--text));
+  animation: agent-switch-spin 1.1s linear infinite;
+}
+
+@keyframes agent-switch-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-switch-item__state svg,
+  .agent-switch-item__spinner {
+    animation: none;
+  }
 }
 
 .agent-switch-item__stat.is-data {

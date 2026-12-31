@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { Bot, Check, ChevronDown, GitFork } from "lucide-react";
+import {
+  Bot,
+  Check,
+  ChevronDown,
+  GitFork,
+  Loader2,
+} from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -227,7 +233,15 @@ export function AgentScopeSelect({
                         <Icon aria-hidden="true" />
                       </span>
                       <span className="agent-switch-item__body">
-                        <span className="agent-switch-item__title">{title}</span>
+                        <span className="agent-switch-item__title">
+                          {title}
+                          {link && state && state.state === "running" ? (
+                            <Loader2
+                              aria-hidden="true"
+                              className="agent-switch-item__spinner"
+                            />
+                          ) : null}
+                        </span>
                         <span className="agent-switch-item__sub">{subtitle}</span>
                         <span className="agent-switch-item__stats">
                           <span className="agent-switch-item__stat">
@@ -239,6 +253,17 @@ export function AgentScopeSelect({
                           <span className="agent-switch-item__stat">
                             FAN-IN <b>{fanin}</b>
                           </span>
+                          {state ? (
+                            <span
+                              className="agent-switch-item__state"
+                              data-state={state.state}
+                            >
+                              {state.state === "running" ? (
+                                <Loader2 aria-hidden="true" />
+                              ) : null}
+                              {state.text}
+                            </span>
+                          ) : null}
                           {link ? (
                             <span className="agent-switch-item__stat is-data">
                               ↓ {compactPass(link.outbound, false, 20)}
