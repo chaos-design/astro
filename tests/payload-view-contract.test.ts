@@ -1295,23 +1295,25 @@ test("the Mac frame keeps its border fixed and scrolls only its inner region", (
  */
 test("the replay footer hosts the Agent button and its TODOS + Sub Agent tray", () => {
   // No dialog state to hoist: the footer's Agent button toggles a tray that
-  // rises above the function strip, and its two buttons open the panels in
-  // AGENT RECORD via a one-shot event after the view mounts.
+  // rises above the function strip, and its two pills open their own upward
+  // popovers in place — the same panels as AGENT RECORD's status bar, no
+  // view jump.
   assert.doesNotMatch(app, /overlayOpen/);
   assert.doesNotMatch(app, /setOverlayOpen/);
-  // The footer is fed the current todo list and sub-agent availability.
+  // The footer is fed the current todo list and the main-agent flow summary.
   assert.match(app, /todos=\{latestTodoList\(activeEvents\)\}/);
-  assert.match(app, /hasSubagents=\{Boolean\(\s*subagentMessageGraph/);
-  // The Agent button toggles the tray; the two tray buttons open the panels.
+  assert.match(app, /agentFlowSummary=\{activeFlowSummary\}/);
+  assert.match(app, /onOpenAgentSession=\{\(key\) => selectSession\(key\)\}/);
+  // The Agent button toggles the tray; the tray pills open shared panels.
   assert.match(app, /timeline-footer__agent-tray/);
   assert.match(app, /timeline-footer__fn-btn[\s\S]{0,200}is-agent/);
-  assert.match(app, /onOpenAgentPanel/);
-  assert.match(app, /expandRequest=\{agentPanelRequest\}/);
-  assert.match(surface, /todosOpenRequest=\{\s*expandRequest\?\.kind === "todos"/);
-  assert.match(
-    surface,
-    /subagentOpenRequest=\{\s*expandRequest\?\.kind === "subagent"/,
-  );
+  assert.match(app, /timeline-footer__agent-popover/);
+  assert.match(app, /<TodoPopoverBody items=\{todos\} \/>/);
+  assert.match(app, /<AgentFlowPopoverBody[\s\S]{0,200}summary=\{agentFlowSummary\}/);
+  // The old view-jump plumbing is gone from both the shell and the surface.
+  assert.doesNotMatch(app, /onOpenAgentPanel/);
+  assert.doesNotMatch(app, /expandRequest=\{agentPanelRequest\}/);
+  assert.doesNotMatch(surface, /expandRequest/);
   // The inspector's expand glyph still opens the payload view, not a modal.
   assert.match(app, /onOpenPayloadView=\{\(\) => setActiveView\("payload"\)\}/);
 });
@@ -1932,7 +1934,8 @@ test("AGENT RECORD appends the current todos after execution and restores select
   assert.match(surface, /todos=\{document\.todos\}/);
   assert.match(agentTranscript, /<AgentTodoPanel[\s\S]{0,160}items=\{todos\}[\s\S]{0,120}executing=\{live\}/);
   assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?agent-transcript__todos-pill/);
-  assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoChecklist items=\{items\} \/>/);
+  assert.match(agentTranscript, /export function TodoPopoverBody[\s\S]*?<TodoChecklist items=\{items\} \/>/);
+  assert.match(agentTranscript, /function AgentTodoPanel[\s\S]*?<TodoPopoverBody items=\{items\} \/>/);
   assert.match(agentTranscript, /`处理中 \$\{completed\}\/\$\{total\}`/);
   assert.match(agentTranscript, /`已完成 \$\{completed\}\/\$\{total\}`/);
   // A reload follows the newest event when Live was armed, and the exact URL

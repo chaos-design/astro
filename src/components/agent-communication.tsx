@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ArrowLeft,
   Bot,
@@ -59,26 +59,14 @@ export function AgentCommunicationPanel({
   summary,
   graph,
   onOpenSession,
-  openRequest = 0,
 }: {
   summary: SessionAgentSummary;
   graph: SubagentMessageGraph;
   onOpenSession?: (sessionKey: string) => void;
-  /** Bumped by the footer's Agent tray to open the sub-agent popover. */
-  openRequest?: number;
 }) {
   const [open, setOpen] = useState(false);
   const { identity, parent, link, fanout } = summary;
   const isChild = identity.role === "subagent";
-
-  // The footer's Agent tray requests an open via a prop bump, delivered after
-  // AGENT RECORD mounts — only relevant in the main branch (child mode has no
-  // popover).
-  useEffect(() => {
-    if (!isChild && fanout.length > 0 && openRequest > 0) {
-      setOpen(true);
-    }
-  }, [isChild, fanout.length, openRequest]);
 
   if (isChild) {
     if (!link) {
@@ -229,127 +217,160 @@ export function AgentCommunicationPanel({
           side="top"
           sideOffset={10}
         >
-          <div className="agent-comm-menu__head">
-            <span>AGENT FLOW</span>
-            <span>
-              {fanout.length} 个子任务 · FAN-IN {returned}/{fanout.length} · ↑
-              {inbound}/{outbound}
-            </span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn("agent-comm-trigger__chevron", open && "is-open")}
-            />
-          </div>
-          <div className="agent-comm-main-card">
-            <span className="agent-comm-main-card__avatar">
-              <Bot aria-hidden="true" />
-            </span>
-            <span className="agent-comm-main-card__body">
-              <strong>{identity.name}</strong>
-              <span>主 Agent · 当前流程</span>
-              <span>
-                FAN-OUT {fanout.length} · FAN-IN {returned}/{fanout.length}
-              </span>
-            </span>
-            <Check aria-hidden="true" className="agent-comm-main-card__check" />
-          </div>
-          <div className="agent-comm-subhead">
-            <span>SUB AGENT TASKS</span>
-            <span>
-              {fanout.length} 个子任务 · 已返回 {returned}/{fanout.length} ·
-              下发 {outbound} · 回传 {inbound}
-            </span>
-          </div>
-          <ul className="agent-comm-list">
-            {fanout.map((item) => {
-              const childKey = item.childSessionKey;
-              const clickable = Boolean(childKey && onOpenSession);
-              const state = item.returned
-                ? "已返回"
-                : item.childSessionStatus &&
-                    item.childSessionStatus !== "active"
-                  ? `${statusLabel(item.childSessionStatus)} · 未捕获返回`
-                  : "运行中 · 等待返回";
-              const stateTitle = item.returned
-                ? `FAN-IN ${describeSubagentFanin(item)}（已返回子 Agent 中的位置）`
-                : "尚未捕获到 SubagentStop";
-              return (
-                <li key={item.key}>
-                  <button
-                    className="agent-comm-card"
-                    disabled={!clickable}
-                    onClick={() => {
-                      setOpen(false);
-                      if (childKey) {
-                        onOpenSession?.(childKey);
-                      }
-                    }}
-                    title={
-                      clickable
-                        ? `查看子 Agent 消息：${item.description || item.name}`
-                        : "该子 Agent 没有独立会话"
-                    }
-                    type="button"
-                  >
-                    <span className="agent-comm-card__avatar">
-                      <GitFork aria-hidden="true" />
-                    </span>
-                    <span className="agent-comm-card__body">
-                      <span className="agent-comm-card__line">
-                        <strong className="agent-comm-card__title">
-                          {item.description || item.name}
-                        </strong>
-                        <span className="agent-comm-card__pos">
-                          FAN-OUT {describeSubagentFanout(item)}
-                        </span>
-                        <span
-                          className={cn(
-                            "agent-comm-card__state",
-                            item.returned ? "is-returned" : "is-pending",
-                          )}
-                          title={stateTitle}
-                        >
-                          {state}
-                        </span>
-                      </span>
-                      <span className="agent-comm-card__meta">
-                        SUB AGENT · {item.name}
-                        {item.handle ? ` · ${item.handle}` : ""} · 触发：
-                        {item.parentMessageTitle ?? "未捕获"}
-                        {item.spawnSequence
-                          ? ` · ${formatLogSequence(item.spawnSequence)}`
-                          : ""}
-                        {!item.returned ? " · PENDING (未捕获 SubagentStop)" : ""}
-                      </span>
-                      <span className="agent-comm-card__data">
-                        <span
-                          className="agent-comm-card__pass is-out"
-                          title={`DATA TO CHILD：${describeMessageDataPass(item.outbound)}`}
-                        >
-                          ↓ 下发：{passSnippet(item.outbound, false, 90)}
-                        </span>
-                        <span
-                          className={cn(
-                            "agent-comm-card__pass is-in",
-                            !item.inbound && "is-pending",
-                          )}
-                          title={`DATA FROM CHILD：${describeMessageDataPass(item.inbound)}`}
-                        >
-                          ↑ 回传：
-                          {passSnippet(item.inbound, !item.returned, 90)}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="agent-comm-card__open">
-                      {clickable ? "查看消息 →" : "无独立会话"}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <AgentFlowPopoverBody
+            onClose={() => setOpen(false)}
+            onOpenSession={onOpenSession}
+            summary={summary}
+          />
         </PopoverContent>
       </Popover>
     </div>
+  );
+}
+
+/**
+ * The AGENT FLOW / SUB AGENT TASKS panel body: main-agent summary card plus one
+ * card per child with fan-out / fan-in position, status, trigger and both data
+ * directions. Shared by the AGENT RECORD status-bar pill and the bottom Agent
+ * tray popover, so both surfaces read and behave identically.
+ */
+export function AgentFlowPopoverBody({
+  summary,
+  onOpenSession,
+  onClose,
+}: {
+  summary: SessionAgentSummary;
+  onOpenSession?: (sessionKey: string) => void;
+  onClose?: () => void;
+}) {
+  const { identity, fanout } = summary;
+  if (fanout.length === 0) {
+    return null;
+  }
+  const returned = fanout.filter((item) => item.returned).length;
+  const outbound = fanout.filter((item) => item.outbound).length;
+  const inbound = fanout.filter((item) => item.inbound).length;
+  return (
+    <>
+      <div className="agent-comm-menu__head">
+        <span>AGENT FLOW</span>
+        <span>
+          {fanout.length} 个子任务 · FAN-IN {returned}/{fanout.length} · ↑
+          {inbound}/{outbound}
+        </span>
+        <ChevronDown
+          aria-hidden="true"
+          className="agent-comm-trigger__chevron is-open"
+        />
+      </div>
+      <div className="agent-comm-main-card">
+        <span className="agent-comm-main-card__avatar">
+          <Bot aria-hidden="true" />
+        </span>
+        <span className="agent-comm-main-card__body">
+          <strong>{identity.name}</strong>
+          <span>主 Agent · 当前流程</span>
+          <span>
+            FAN-OUT {fanout.length} · FAN-IN {returned}/{fanout.length}
+          </span>
+        </span>
+        <Check aria-hidden="true" className="agent-comm-main-card__check" />
+      </div>
+      <div className="agent-comm-subhead">
+        <span>SUB AGENT TASKS</span>
+        <span>
+          {fanout.length} 个子任务 · 已返回 {returned}/{fanout.length} ·
+          下发 {outbound} · 回传 {inbound}
+        </span>
+      </div>
+      <ul className="agent-comm-list">
+        {fanout.map((item) => {
+          const childKey = item.childSessionKey;
+          const clickable = Boolean(childKey && onOpenSession);
+          const state = item.returned
+            ? "已返回"
+            : item.childSessionStatus &&
+                item.childSessionStatus !== "active"
+              ? `${statusLabel(item.childSessionStatus)} · 未捕获返回`
+              : "运行中 · 等待返回";
+          const stateTitle = item.returned
+            ? `FAN-IN ${describeSubagentFanin(item)}（已返回子 Agent 中的位置）`
+            : "尚未捕获到 SubagentStop";
+          return (
+            <li key={item.key}>
+              <button
+                className="agent-comm-card"
+                disabled={!clickable}
+                onClick={() => {
+                  onClose?.();
+                  if (childKey) {
+                    onOpenSession?.(childKey);
+                  }
+                }}
+                title={
+                  clickable
+                    ? `查看子 Agent 消息：${item.description || item.name}`
+                    : "该子 Agent 没有独立会话"
+                }
+                type="button"
+              >
+                <span className="agent-comm-card__avatar">
+                  <GitFork aria-hidden="true" />
+                </span>
+                <span className="agent-comm-card__body">
+                  <span className="agent-comm-card__line">
+                    <strong className="agent-comm-card__title">
+                      {item.description || item.name}
+                    </strong>
+                    <span className="agent-comm-card__pos">
+                      FAN-OUT {describeSubagentFanout(item)}
+                    </span>
+                    <span
+                      className={cn(
+                        "agent-comm-card__state",
+                        item.returned ? "is-returned" : "is-pending",
+                      )}
+                      title={stateTitle}
+                    >
+                      {state}
+                    </span>
+                  </span>
+                  <span className="agent-comm-card__meta">
+                    SUB AGENT · {item.name}
+                    {item.handle ? ` · ${item.handle}` : ""} · 触发：
+                    {item.parentMessageTitle ?? "未捕获"}
+                    {item.spawnSequence
+                      ? ` · ${formatLogSequence(item.spawnSequence)}`
+                      : ""}
+                    {!item.returned ? " · PENDING (未捕获 SubagentStop)" : ""}
+                  </span>
+                  <span className="agent-comm-card__data">
+                    <span
+                      className="agent-comm-card__pass is-out"
+                      title={`DATA TO CHILD：${describeMessageDataPass(item.outbound)}`}
+                    >
+                      ↓ 下发：{passSnippet(item.outbound, false, 90)}
+                    </span>
+                    <span
+                      className={cn(
+                        "agent-comm-card__pass is-in",
+                        !item.inbound && "is-pending",
+                      )}
+                      title={`DATA FROM CHILD：${describeMessageDataPass(item.inbound)}`}
+                    >
+                      ↑ 回传：
+                      {passSnippet(item.inbound, !item.returned, 90)}
+                    </span>
+                  </span>
+                </span>
+                <span className="agent-comm-card__open">
+                  {clickable ? "查看消息 →" : "无独立会话"}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

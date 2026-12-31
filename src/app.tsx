@@ -70,6 +70,8 @@ import type {
 } from "react";
 import { JsonViewer } from "./components/json-viewer";
 import { AgentSelect } from "./components/agent-select";
+import { AgentFlowPopoverBody } from "./components/agent-communication";
+import { TodoPopoverBody } from "./components/agent-transcript";
 import {
   AgentContextBar,
   AgentScopeSelect,
@@ -274,6 +276,7 @@ import {
   sessionAgentSummary,
   type MessageCorrelation,
   type MessageDataPass,
+  type SessionAgentSummary,
   type SubagentMessageGraph,
   type SubagentMessageLink,
 } from "./lib/subagent-messages";
@@ -4754,8 +4757,8 @@ const ReplayFooter = memo(function ReplayFooter({
   onSpeedChange,
   onExit,
   todos,
-  hasSubagents,
-  onOpenAgentPanel,
+  agentFlowSummary,
+  onOpenAgentSession,
 }: {
   events: TraceEvent[];
   cursor: number;
@@ -4771,69 +4774,54 @@ const ReplayFooter = memo(function ReplayFooter({
   onExit: () => void;
   /** The current todo list (null when the run has none) — drives the TODOS button. */
   todos: readonly TodoItem[] | null;
-  /** True when the active session has a sub-agent to switch to — drives the Sub Agent button. */
-  hasSubagents: boolean;
-  /** Open the TODOS / Sub Agent panel in AGENT RECORD. */
-  onOpenAgentPanel: (kind: "todos" | "subagent") => void;
+  /** Main-agent flow summary (fan-out / fan-in) — drives the Sub Agent tray popover. */
+  agentFlowSummary: SessionAgentSummary | null;
+  /** Switch to the session behind a child card in the flow popover. */
+  onOpenAgentSession: (sessionKey: string) => void;
 }) {
   const [agentTrayOpen, setAgentTrayOpen] = useState(false);
+  const [trayPanel, setTrayPanel] = useState<"todos" | "subagent" | null>(null);
+  const agentMenuRef = useRef<HTMLDivElement>(null);
   const move = (nextCursor: number) => {
     onSeek(Math.max(0, Math.min(events.length - 1, nextCursor)));
   };
   const progress =
     events.length > 1 ? (cursor / (events.length - 1)) * 100 : events.length ? 100 : 0;
   const hasTodos = (todos?.length ?? 0) > 0;
+  const hasSubagents = (agentFlowSummary?.fanout.length ?? 0) > 0;
   const hasAgentData = hasTodos || hasSubagents;
+  const closeAgentMenu = () => {
+    setAgentTrayOpen(false);
+    setTrayPanel(null);
+  };
+  // Click-away / Escape closes the tray together with its popover — the same
+  // dismissal rules as the AGENT RECORD status-bar popovers.
+  useEffect(() => {
+    if (!agentTrayOpen && !trayPanel) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!agentMenuRef.current?.contains(event.target as Node)) {
+        setAgentTrayOpen(false);
+        setTrayPanel(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAgentTrayOpen(false);
+        setTrayPanel(null);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [agentTrayOpen, trayPanel]);
 
   return (
     <footer className="timeline-footer grid min-w-0 grid-cols-[max-content_minmax(100px,1fr)] items-center gap-5 border-t border-[var(--line)] px-3 py-2">
-      {/* The Agent button reveals the TODOS + Sub Agent action group, rising
-          from the bottom just above the function strip. The button only exists
-          when at least one of the two has data to show. */}
-      {hasAgentData ? (
-        <div
-          aria-hidden={!agentTrayOpen}
-          className={cn(
-            "timeline-footer__agent-tray",
-            agentTrayOpen && "is-open",
-          )}
-        >
-          <div className="timeline-footer__fn-group" role="group" aria-label="Agent 功能">
-            <button
-              className={cn(
-                "timeline-footer__fn-btn",
-                "is-todos",
-                hasTodos && "has-items",
-              )}
-              disabled={!hasTodos}
-              onClick={() => onOpenAgentPanel("todos")}
-              type="button"
-            >
-              <ListTodo />
-              <span>待办</span>
-              {hasTodos && todos ? (
-                <span className="timeline-footer__fn-badge">
-                  {todos.filter((item) => item.status === "completed").length}/
-                  {todos.length}
-                </span>
-              ) : null}
-            </button>
-            <button
-              className={cn(
-                "timeline-footer__fn-btn",
-                "is-subagent",
-                hasSubagents && "has-items",
-              )}
-              disabled={!hasSubagents}
-              onClick={() => onOpenAgentPanel("subagent")}
-              type="button"
-            >
-              <GitFork />
-              <span>Sub Agent</span>
-            </button>
-          </div>
-        </div>
-      ) : null}
       <div className="replay-controls flex min-w-0 items-center gap-1.5">
         <IconAction label="从头开始回放" variant="playback" size="playback-icon" side="top" onClick={onRestart} disabled={!events.length}>
           <RotateCcw />
@@ -4919,23 +4907,114 @@ const ReplayFooter = memo(function ReplayFooter({
           <Radio data-icon="inline-start" />
           Live
         </Button>
-        {/* Compact teal Agent button beside Live: toggles the two pinned
-            function buttons rising above the strip. */}
+        {/* Compact Agent button beside Live: raises the TODOS + Sub Agent
+            pills above the strip; each pill opens its own upward popover in
+            place — the same interaction as AGENT RECORD's status-bar pills,
+            never a view jump. */}
         {hasAgentData ? (
-          <button
-            aria-expanded={agentTrayOpen}
-            aria-label="展开 Agent 功能"
-            className={cn(
-              "timeline-footer__fn-btn",
-              "is-agent",
-              agentTrayOpen && "is-open",
-            )}
-            title="展开待办 / Sub Agent"
-            type="button"
-            onClick={() => setAgentTrayOpen((current) => !current)}
-          >
-            <Bot />
-          </button>
+          <div className="timeline-footer__agent-menu" ref={agentMenuRef}>
+            <div
+              aria-hidden={!agentTrayOpen}
+              className={cn(
+                "timeline-footer__agent-tray",
+                agentTrayOpen && "is-open",
+              )}
+            >
+              <div
+                aria-label="Agent 功能"
+                className="timeline-footer__fn-group"
+                role="group"
+              >
+                <button
+                  aria-expanded={trayPanel === "todos"}
+                  className={cn(
+                    "timeline-footer__fn-btn",
+                    "is-todos",
+                    hasTodos && "has-items",
+                  )}
+                  disabled={!hasTodos}
+                  onClick={() =>
+                    setTrayPanel((current) =>
+                      current === "todos" ? null : "todos",
+                    )
+                  }
+                  type="button"
+                >
+                  <ListTodo />
+                  <span>待办</span>
+                  {hasTodos && todos ? (
+                    <span className="timeline-footer__fn-badge">
+                      {todos.filter((item) => item.status === "completed").length}/
+                      {todos.length}
+                    </span>
+                  ) : null}
+                </button>
+                <button
+                  aria-expanded={trayPanel === "subagent"}
+                  className={cn(
+                    "timeline-footer__fn-btn",
+                    "is-subagent",
+                    hasSubagents && "has-items",
+                  )}
+                  disabled={!hasSubagents}
+                  onClick={() =>
+                    setTrayPanel((current) =>
+                      current === "subagent" ? null : "subagent",
+                    )
+                  }
+                  type="button"
+                >
+                  <GitFork />
+                  <span>Sub Agent</span>
+                </button>
+              </div>
+              {/* Upward pull-up panels anchored above the pills. */}
+              {trayPanel === "todos" && hasTodos && todos ? (
+                <section
+                  aria-label="当前任务清单"
+                  className="agent-transcript__todos-popover"
+                >
+                  <TodoPopoverBody items={todos} />
+                </section>
+              ) : null}
+              {trayPanel === "subagent" &&
+              hasSubagents &&
+              agentFlowSummary ? (
+                <div
+                  aria-label="AGENT FLOW"
+                  className="agent-comm-menu timeline-footer__agent-popover"
+                  role="dialog"
+                >
+                  <AgentFlowPopoverBody
+                    onClose={closeAgentMenu}
+                    onOpenSession={onOpenAgentSession}
+                    summary={agentFlowSummary}
+                  />
+                </div>
+              ) : null}
+            </div>
+            <button
+              aria-expanded={agentTrayOpen}
+              aria-label="展开 Agent 功能"
+              className={cn(
+                "timeline-footer__fn-btn",
+                "is-agent",
+                agentTrayOpen && "is-open",
+              )}
+              title="展开待办 / Sub Agent"
+              type="button"
+              onClick={() =>
+                setAgentTrayOpen((current) => {
+                  if (current) {
+                    setTrayPanel(null);
+                  }
+                  return !current;
+                })
+              }
+            >
+              <Bot />
+            </button>
+          </div>
         ) : null}
       </div>
       <div className="timeline-footer__middle flex min-w-0 flex-1 items-center gap-3">
@@ -5588,13 +5667,6 @@ export default function App() {
   // Atomic mapping rules are a global page: they take over the workspace like
   // the payload view, but do not depend on an open session.
   const mappingView = activeView === "mapping";
-  // The footer's Agent tray opens the TODOS / Sub Agent panel inside AGENT
-  // RECORD. Both popovers live in that surface, so the request travels down
-  // as a prop when the payload view mounts — no timing-sensitive event bus.
-  const [agentPanelRequest, setAgentPanelRequest] = useState<{
-    kind: "todos" | "subagent";
-    seq: number;
-  } | null>(null);
   const mappingNotice = useCallback(
     (message: string, tone: "info" | "error" = "info") => {
       pushNotice(tone, "原子化规则", message);
@@ -7118,6 +7190,16 @@ export default function App() {
   const activeAgentSummary = activeSession
     ? sessionAgentSummary(activeSession.key, subagentMessageGraph)
     : null;
+  // The Sub Agent flow popover (footer tray) always lists the main agent's
+  // delegated children, even while a child session is the active focus.
+  const activeFlowSummary =
+    activeAgentSummary?.identity.role === "subagent" &&
+    activeAgentSummary.identity.parentSessionKey
+      ? sessionAgentSummary(
+          activeAgentSummary.identity.parentSessionKey,
+          subagentMessageGraph,
+        )
+      : activeAgentSummary;
   // Return-state of the active child agent (surface when reading subagent
   // messages: the header and the communication panel share one definition).
   const activeAgentState =
@@ -9180,7 +9262,7 @@ export default function App() {
               ? "grid-rows-[minmax(0,1fr)_62px]"
               : payloadView
                 ? "grid-rows-[48px_minmax(0,1fr)_62px]"
-                : "grid-rows-[66px_minmax(0,1fr)_62px]",
+                : "grid-rows-[minmax(66px,auto)_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
@@ -9393,7 +9475,6 @@ export default function App() {
                   subagentGraph={subagentMessageGraph}
                   viewMode={payloadViewMode}
                   onViewModeChange={setPayloadViewMode}
-                  expandRequest={agentPanelRequest}
                 />
               ) : null}
             </div>
@@ -9434,13 +9515,8 @@ export default function App() {
             onSpeedChange={setReplaySpeed}
             onExit={handleReplayExit}
               todos={latestTodoList(activeEvents)}
-              hasSubagents={Boolean(
-                subagentMessageGraph && subagentMessageGraph.links.length > 0,
-              )}
-              onOpenAgentPanel={(kind) => {
-                setActiveView("payload");
-                setAgentPanelRequest({ kind, seq: Date.now() });
-              }}
+              agentFlowSummary={activeFlowSummary}
+              onOpenAgentSession={(key) => selectSession(key)}
             />
           ) : null}
         </section>

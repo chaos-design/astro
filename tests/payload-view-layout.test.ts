@@ -76,10 +76,11 @@ test("the payload view hides the EVENTS column and the playback bar", () => {
     styles,
     /\.studio-workspace\.is-payload-view \.log-column \{\s*\n\s*display: none;/,
   );
-  // The canvas keeps the toolbar row and gives the footer's row to the payload.
+  // The canvas keeps the toolbar row and gives the footer's row to the
+  // payload. The 48px header lines up with the RUN HISTORY header beside it.
   assert.match(
     styles,
-    /\.canvas-column\.is-payload-view \{\s*\n\s*grid-template-rows: 66px minmax\(0, 1fr\);/,
+    /\.canvas-column\.is-payload-view \{\s*\n\s*grid-template-rows: 48px minmax\(0, 1fr\);/,
   );
   // The app applies it, and stops rendering the footer at all.
   assert.match(app, /payloadView && "is-payload-view"/);
@@ -90,12 +91,20 @@ test("the payload view hides the EVENTS column and the playback bar", () => {
 });
 
 test("the payload head keeps one balanced row", () => {
-  // The agent badge, message stepper and view switch moved into the one canvas
-  // toolbar above, absolutely centred so neither the left summary nor the
-  // right actions shift. The reading surface has no second header of its own;
+  // The agent badge, message stepper and view switch live in the one canvas
+  // toolbar above: the title block hugs the left edge (same 48px row as the
+  // RUN HISTORY header) and this group takes only the width its content
+  // needs, pinned right. The reading surface has no second header of its own;
   // the chain's search stays in the rail head.
   assert.match(styles, /\.canvas-toolbar:has\(\.toolbar-payload-head\) \{/);
-  assert.match(styles, /\.toolbar-payload-head \{\s*\n\s*position: absolute;\s*\n\s*left: 50%;/);
+  assert.match(
+    styles,
+    /\.canvas-column\.is-payload-view \.canvas-toolbar \{[\s\S]*?justify-content: flex-start;/,
+  );
+  assert.match(
+    styles,
+    /\.canvas-column\.is-payload-view \.toolbar-payload-head \{\s*\n\s*margin-left: auto;/,
+  );
   assert.match(app, /className="toolbar-payload-head"/);
   assert.match(app, /<MessageStepper/);
   assert.match(app, /<ToggleGroup/);

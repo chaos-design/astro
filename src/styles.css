@@ -2903,7 +2903,7 @@ pre,
 }
 
 .canvas-column.is-payload-view {
-  grid-template-rows: 66px minmax(0, 1fr);
+  grid-template-rows: 48px minmax(0, 1fr);
 }
 
 /* Atomic mapping rules (#40): a global three-column page that owns the whole
@@ -4811,9 +4811,25 @@ pre,
 .canvas-column.is-payload-view .canvas-toolbar {
   flex-direction: row;
   align-items: center;
+  justify-content: flex-start;
   gap: 0;
   padding-top: 0;
   padding-bottom: 0;
+}
+
+/* The title block + agent caption sit at the canvas left edge — aligned with
+   the RUN HISTORY header row beside it (both 48px, one shared baseline). */
+.canvas-column.is-payload-view .toolbar-row {
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+.canvas-column.is-payload-view .toolbar-summary {
+  flex: 1 1 auto;
+}
+
+.canvas-column.is-payload-view .toolbar-payload-head {
+  margin-left: auto;
 }
 
 .canvas-column.is-payload-view .toolbar-context {
@@ -4982,10 +4998,13 @@ pre,
   padding: 0;
 }
 
+/* Below the narrow breakpoint the correlation cells stack vertically — one
+   metric per row — so a compact header block reads top-to-bottom instead of
+   folding into a cramped 2×2 that used to clip inside the header row. */
 @media (max-width: 1200px) {
   .agent-context-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
   }
 }
 
@@ -6740,8 +6759,10 @@ pre,
   min-height: 0;
   /* Header, lane overview, atom list. The overview keeps a deliberately wide,
    * short lane strip: its marks are the primary way to scan a long run, but
-   * they should stay compact so the atom list below gets the vertical room. */
-  grid-template-rows: 66px 86px minmax(0, 1fr);
+   * they should stay compact so the atom list below gets the vertical room.
+   * The header row may grow past 66px so the stacked agent block never
+   * clips on narrow canvases. */
+  grid-template-rows: minmax(66px, auto) 86px minmax(0, 1fr);
   overflow: hidden;
   background: var(--bg);
 }
@@ -9890,10 +9911,11 @@ pre,
 }
 
 /* The Agent toggle beside Live in the function strip — a compact teal
-   icon-only button that raises the TODOS + Sub Agent pills. */
+   icon-only button that raises the TODOS + Sub Agent pills. Sized and
+   radiused like its playback neighbours so every footer icon reads the same. */
 .timeline-footer__fn-btn.is-agent {
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   justify-content: center;
   border-color: color-mix(in srgb, var(--teal) 50%, transparent);
@@ -9901,9 +9923,37 @@ pre,
   color: var(--teal);
 }
 
+.timeline-footer__fn-btn.is-agent svg {
+  width: 16px;
+  height: 16px;
+}
+
 .timeline-footer__fn-btn.is-agent.is-open {
   border-color: var(--teal);
   background: color-mix(in srgb, var(--teal) 22%, var(--panel-raised));
+}
+
+.timeline-footer__agent-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Upward pull-up panels (todo checklist / agent flow) anchored above the tray
+   pills — the same content and interaction as AGENT RECORD's status-bar
+   popovers, but opened in place instead of jumping to another view. */
+.timeline-footer__agent-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 5;
+  max-height: min(460px, 62vh);
+  overflow-y: auto;
+  transform: translateX(-50%);
+}
+
+.timeline-footer__fn-btn[aria-expanded="true"] {
+  background: var(--panel-hover);
 }
 
 .replay-controls {
@@ -12651,7 +12701,7 @@ pre,
   }
 
   .trajectory-view {
-    grid-template-rows: 82px 104px minmax(0, 1fr);
+    grid-template-rows: minmax(82px, auto) 104px minmax(0, 1fr);
   }
 
   .trajectory-header hgroup {

@@ -1361,8 +1361,6 @@ function AgentTranscriptView({
   agentSummary = null,
   subagentGraph = null,
   onOpenSession,
-  todosOpenRequest = 0,
-  subagentOpenRequest = 0,
 }: {
   view: AgentView;
   /** Latest captured checklist, appended after the execution steps. */
@@ -1409,10 +1407,6 @@ function AgentTranscriptView({
    */
   onReturnToBottom?: () => void;
   todos?: readonly TodoItem[] | null;
-  /** Bumped by the footer's Agent tray to open the todos popover. */
-  todosOpenRequest?: number;
-  /** Bumped by the footer's Agent tray to open the Sub Agent details popover. */
-  subagentOpenRequest?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stepRefs = useRef(new Map<string, HTMLElement>());
@@ -2261,16 +2255,11 @@ function AgentTranscriptView({
             ) : null}
           </div>
           <div className="agent-transcript__status-bar-row">
-            <AgentTodoPanel
-              items={todos}
-              executing={live}
-              openRequest={todosOpenRequest}
-            />
+            <AgentTodoPanel items={todos} executing={live} />
             {agentSummary && subagentGraph ? (
               <AgentCommunicationPanel
                 graph={subagentGraph}
                 onOpenSession={onOpenSession}
-                openRequest={subagentOpenRequest}
                 summary={agentSummary}
               />
             ) : null}
@@ -2323,15 +2312,37 @@ function StopSummaryBlock({
  * closes it; scrolling the page never does. The button text follows the todo
  * execution state (待办 / 处理中 / 已完成) and stays on historical messages too.
  */
+/**
+ * The TODOS popover body: sticky header with the completion count plus the
+ * checklist. Shared by the AGENT RECORD status-bar pill and the bottom Agent
+ * tray popover so both surfaces read and behave identically.
+ */
+export function TodoPopoverBody({
+  items,
+}: {
+  items: readonly TodoItem[];
+}) {
+  const total = items.length;
+  const completed = items.filter((item) => item.status === "completed").length;
+  return (
+    <>
+      <div className="agent-transcript__todos-head">
+        <span className="agent-transcript__todos-title">TODOS</span>
+        <span className="agent-transcript__todos-count">
+          {completed}/{total} 已完成
+        </span>
+      </div>
+      <TodoChecklist items={items} />
+    </>
+  );
+}
+
 function AgentTodoPanel({
   items,
   executing,
-  openRequest = 0,
 }: {
   items: readonly TodoItem[] | null;
   executing: boolean;
-  /** Bumped by the footer's Agent tray to open the todos popover. */
-  openRequest?: number;
 }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -2339,14 +2350,6 @@ function AgentTodoPanel({
   const completed = items?.filter((item) => item.status === "completed").length ?? 0;
   const inProgress = items?.filter((item) => item.status === "in_progress").length ?? 0;
   const allDone = total > 0 && completed === total;
-
-  // The footer's Agent tray requests an open via a prop bump, delivered after
-  // AGENT RECORD mounts — no timing-sensitive window event.
-  useEffect(() => {
-    if (openRequest > 0) {
-      setOpen(true);
-    }
-  }, [openRequest]);
 
   useEffect(() => {
     if (!open) {
@@ -2398,13 +2401,7 @@ function AgentTodoPanel({
       </button>
       {open ? (
         <section className="agent-transcript__todos-popover" aria-label="当前任务清单">
-          <div className="agent-transcript__todos-head">
-            <span className="agent-transcript__todos-title">TODOS</span>
-            <span className="agent-transcript__todos-count">
-              {completed}/{total} 已完成
-            </span>
-          </div>
-          <TodoChecklist items={items} />
+          <TodoPopoverBody items={items} />
         </section>
       ) : null}
     </div>
