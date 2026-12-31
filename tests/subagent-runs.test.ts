@@ -274,8 +274,8 @@ test("main/subagent switching lives in the canvas toolbar, not the LOG header", 
   assert.match(switcher, /className="agent-switch-menu"/);
   assert.doesNotMatch(app, /atomic-log__agent-toggle/);
   assert.doesNotMatch(styles, /atomic-log__agent-toggle/);
-  // The switcher sits inside the shared canvas agent header block, reused by
-  // both the canvas toolbar and the trajectory header.
+  // The switcher lives inside the agent header block, mounted by the
+  // trajectory header (topology keeps its single title row).
   const toolbar = app.slice(
     app.indexOf('One "icon AgentName n events" caption'),
     app.indexOf('className="runtime-canvas-stack'),
@@ -283,7 +283,7 @@ test("main/subagent switching lives in the canvas toolbar, not the LOG header", 
   assert.match(toolbar, /<AgentScopeSelect/);
   assert.match(styles, /\.agent-switch-menu \{/);
   assert.match(styles, /\.agent-switch-item \{/);
-  assert.match(styles, /\.toolbar-context \{/);
+  assert.match(styles, /\.trajectory-header__agent \{/);
   assert.match(settings, /onSubagentViewChange/);
   assert.match(settings, /画布顶栏的 MAIN \/ SUB AGENT 切换控件/);
 });

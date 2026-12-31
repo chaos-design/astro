@@ -1647,13 +1647,22 @@ function RunHistoryRowContent({
             <button
               type="button"
               className="run-history__parent-link"
-              title={`跳转到主 Agent 会话${link.parentName ? ` · ${link.parentName}` : ""}`}
+              title={`跳转到主 Agent 会话${link.parentName ? ` · ${link.parentName}` : ""}${
+                link.parentSessionId
+                  ? ` · parent session_id ${link.parentSessionId}`
+                  : ""
+              }`}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectParent(parentKey);
               }}
             >
               PARENT{link.parentName ? ` · ${link.parentName}` : ""}
+              {link.parentSessionId ? (
+                <b className="run-history__parent-session">
+                  {getShortId(link.parentSessionId)}
+                </b>
+              ) : null}
             </button>
           ) : null}
           {role === "subagent" && link ? (
@@ -4779,7 +4788,15 @@ const ReplayFooter = memo(function ReplayFooter({
   /** Switch to the session behind a child card in the flow popover. */
   onOpenAgentSession: (sessionKey: string) => void;
 }) {
-  const [agentTrayOpen, setAgentTrayOpen] = useState(false);
+  // The tray's expanded / collapsed state survives reloads and view switches —
+  // the same way other console preferences persist, so the Agent button keeps
+  // the state the reader left it in.
+  const [agentTrayOpen, setAgentTrayOpen] = useState<boolean>(() =>
+    readStorageBoolean(window.localStorage, storageKeys.agentTrayOpen, false),
+  );
+  useEffect(() => {
+    writeStorageValue(window.localStorage, storageKeys.agentTrayOpen, agentTrayOpen);
+  }, [agentTrayOpen]);
   const [trayPanel, setTrayPanel] = useState<"todos" | "subagent" | null>(null);
   const agentMenuRef = useRef<HTMLDivElement>(null);
   const move = (nextCursor: number) => {
@@ -4993,27 +5010,31 @@ const ReplayFooter = memo(function ReplayFooter({
                 </div>
               ) : null}
             </div>
-            <button
-              aria-expanded={agentTrayOpen}
-              aria-label="展开 Agent 功能"
-              className={cn(
-                "timeline-footer__fn-btn",
-                "is-agent",
-                agentTrayOpen && "is-open",
-              )}
-              title="展开待办 / Sub Agent"
-              type="button"
-              onClick={() =>
-                setAgentTrayOpen((current) => {
-                  if (current) {
-                    setTrayPanel(null);
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  aria-expanded={agentTrayOpen}
+                  aria-label="Agent"
+                  className={cn(
+                    "timeline-footer__fn-btn",
+                    "is-agent",
+                    agentTrayOpen && "is-open",
+                  )}
+                  type="button"
+                  onClick={() =>
+                    setAgentTrayOpen((current) => {
+                      if (current) {
+                        setTrayPanel(null);
+                      }
+                      return !current;
+                    })
                   }
-                  return !current;
-                })
-              }
-            >
-              <Bot />
-            </button>
+                >
+                  <Bot />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Agent</TooltipContent>
+            </Tooltip>
           </div>
         ) : null}
       </div>
@@ -9262,7 +9283,7 @@ export default function App() {
               ? "grid-rows-[minmax(0,1fr)_62px]"
               : payloadView
                 ? "grid-rows-[48px_minmax(0,1fr)_62px]"
-                : "grid-rows-[minmax(66px,auto)_minmax(0,1fr)_62px]",
+                : "grid-rows-[66px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
@@ -9350,11 +9371,6 @@ export default function App() {
                 ) : null}
               </div>
             </div>
-            {!mappingView ? (
-              <div className="toolbar-context flex min-w-0 items-center gap-2">
-                {agentHeaderBlock}
-              </div>
-            ) : null}
           </div>
           )}
 

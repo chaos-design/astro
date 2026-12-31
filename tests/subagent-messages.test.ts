@@ -438,7 +438,9 @@ test("toolbar, message rows and AGENT RECORD consume the one message graph", () 
   assert.match(app, /buildSubagentMessageGraph\(/);
   assert.match(app, /const subagentMessageGraph = useMemo/);
   assert.match(app, /<AgentScopeSelect/);
-  assert.match(app, /className="toolbar-context /);
+  // The agent header block (with the MAIN / SUB AGENT switcher) is mounted in
+  // the trajectory header only: topology keeps its single title row.
+  assert.match(app, /className="trajectory-header__agent"/);
   assert.match(app, /className="agent-header-block"/);
   assert.match(app, /agent-header-block"[\s\S]{0,3200}<AgentContextBar/);
   assert.match(app, /className="run-history__subagent-tag"[\s\S]{0,900}SUB AGENT ·/);

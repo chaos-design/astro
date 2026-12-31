@@ -387,7 +387,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.1.2-2026-12-31_19:54:49";
+export const appVersion = "0.1.2-2026-12-31_20:23:11";
 
 /**
  * Timing values shared by live UI effects.
@@ -436,6 +436,8 @@ export const appLayout = {
  */
 export const storageKeys = {
   activeView: "ASTROX_ACTIVE_VIEW",
+  /** Footer Agent button's expanded / collapsed state (todos + sub-agent tray). */
+  agentTrayOpen: "ASTROX_AGENT_TRAY_OPEN",
   /**
    * API base for a deployed console (`?api=` persists here). Empty means
    * same-origin; see `src/lib/api-base.ts` for the resolution order.

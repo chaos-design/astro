@@ -322,14 +322,15 @@ button[aria-disabled="true"],
 
 /* Strip the UA button border, except for controls that draw their own:
  * console/playback buttons, Radix triggers, the custom pills below, and the
- * pair-link marker shared by LOG / trajectory rows. Without the exclusions
- * the LIVE chip, the service card's restart action and the pair marker lost
+ * pair-link marker shared by LOG / trajectory rows, and the RUN HISTORY
+ * PARENT link (a tag-styled button). Without the exclusions the LIVE chip,
+ * the service card's restart action, the pair marker and the PARENT tag lost
  * their borders and read as plain text. */
 button:not([data-variant="console"]):not([data-variant="playback"]):not([data-slot="select-trigger"]):not(
     [data-slot="tabs-trigger"]
   ):not(.run-history__live-jump):not(.service-card__restart):not(.settings-footer__button):not(.pair-link-marker):not(
     .question-options__option
-  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle) {
+  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):not(.run-history__parent-link) {
   border: 0;
 }
 
@@ -337,7 +338,7 @@ button:not([data-variant="console"]):not([data-variant="playback"]):not([data-sl
     [data-slot="tabs-trigger"]
   ):not(.run-history__live-jump):not(.service-card__restart):not(.settings-footer__button):not(.pair-link-marker):not(
     .question-options__option
-  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):focus-visible,
+  ):not(.agent-step__head):not(.agent-step__toggle):not(.agent-transcript__progress-edge):not(.agent-transcript__jump):not(.agent-transcript__question-chip):not(.agent-transcript__stat-button):not(.agent-transcript__stat-card-row):not(.preview-mac-frame__locate):not(.json-line__toggle):not(.run-history__parent-link):focus-visible,
 input:not([data-slot="input-group-control"]):focus-visible {
   outline: 1px solid var(--selection-border);
   outline-offset: 2px;
@@ -4309,7 +4310,11 @@ pre,
   gap: 3px;
 }
 
-.run-history__tags > span {
+/* Every child of the tag cluster — including the PARENT button — shares one
+   compact tag box so a clickable tag never falls back to the browser's
+   default button typography and collides with its neighbours. */
+.run-history__tags > span,
+.run-history__tags > button {
   display: inline-flex;
   max-width: 100%;
   min-width: 0;
@@ -4320,7 +4325,9 @@ pre,
   border-radius: 3px;
   color: var(--muted);
   background: color-mix(in srgb, var(--panel-raised) 78%, transparent);
+  font-family: inherit;
   font-size: 7px;
+  line-height: 1.45;
 }
 
 .run-history__tags b {
@@ -4794,15 +4801,6 @@ pre,
   gap: 8px;
 }
 
-.toolbar-context {
-  display: flex;
-  min-width: 0;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 8px;
-  overflow: visible;
-}
-
 /* AGENT RECORD's header follows the main branch: one 48px row with the
    title + "icon AgentName n events" caption on the left and the producing
    agent pill plus Agent / Preview / Code reading on the right. The second
@@ -4832,10 +4830,6 @@ pre,
   margin-left: auto;
 }
 
-.canvas-column.is-payload-view .toolbar-context {
-  display: none;
-}
-
 .canvas-column.is-payload-view .toolbar-summary__title {
   display: flex;
   flex-direction: column;
@@ -4851,19 +4845,6 @@ pre,
 
 .canvas-column.is-payload-view .toolbar-summary__agent-line {
   margin-top: 1px;
-}
-
-/* Push the agent switcher to the right end of the toolbar row on all canvas
-   views so it sits in a stable position; the header block + grid take the
-   remaining space on the left. */
-.toolbar-context > .agent-scope-select {
-  margin-left: auto;
-  max-width: 420px;
-}
-
-.toolbar-context .toolbar-summary__stream {
-  flex: 0 1 auto;
-  margin-top: 0;
 }
 
 /* One complete session card in the header: row 1 = role badge + name +
@@ -9910,17 +9891,18 @@ pre,
   color: var(--violet);
 }
 
-/* The Agent toggle beside Live in the function strip — a compact teal
-   icon-only button that raises the TODOS + Sub Agent pills. Sized and
-   radiused like its playback neighbours so every footer icon reads the same. */
+/* The Agent toggle beside Live in the function strip. Same 32px footprint,
+   radius and neutral chrome as the playback buttons; teal only marks the open
+   state. Hover reads "Agent" (Tooltip), never the old native title. */
 .timeline-footer__fn-btn.is-agent {
   width: 32px;
   height: 32px;
   padding: 0;
   justify-content: center;
-  border-color: color-mix(in srgb, var(--teal) 50%, transparent);
-  background: color-mix(in srgb, var(--teal) 12%, var(--panel-raised));
-  color: var(--teal);
+  border: 1px solid var(--line-bright);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--muted-soft);
 }
 
 .timeline-footer__fn-btn.is-agent svg {
@@ -9928,9 +9910,16 @@ pre,
   height: 16px;
 }
 
+.timeline-footer__fn-btn.is-agent:hover:not(:disabled) {
+  border-color: var(--muted);
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
 .timeline-footer__fn-btn.is-agent.is-open {
   border-color: var(--teal);
-  background: color-mix(in srgb, var(--teal) 22%, var(--panel-raised));
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, var(--bg));
 }
 
 .timeline-footer__agent-menu {
