@@ -4789,16 +4789,20 @@ pre,
   margin-top: 0;
 }
 
-/* One session card in the header: role badge + name/handle/events and the
-   fan-out / fan-in / data facts used to be two separate strips; they now
-   read as a single segmented block so the header looks like one unit. */
+/* One session card in the header: row 1 = role badge + name/handle/events
+   + status chip; row 2 = the 2×2 fan-out / fan-in / data mini-grid. A
+   vertical stack so the grid never competes for width with the identity
+   line (or with the right-aligned scope switcher) — each row gets its own
+   horizontal space and the block height is content-driven. */
 .agent-header-block {
-  display: inline-flex;
+  display: flex;
   min-width: 0;
   max-width: 100%;
   flex: 0 1 auto;
-  align-items: center;
-  gap: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line-bright) 70%, transparent);
   border-radius: 6px;
@@ -4808,24 +4812,23 @@ pre,
 .agent-header-block .toolbar-summary__stream {
   flex: 0 1 auto;
   margin-top: 0;
-  padding: 0 7px 0 4px;
+  padding: 0 2px;
   min-width: 0;
 }
 
 .agent-header-block .agent-context-bar {
   flex: 0 1 auto;
-  border-left: 1px solid color-mix(in srgb, var(--line-bright) 64%, transparent);
-  padding-left: 2px;
   min-width: 0;
 }
 
 .agent-context-bar {
-  display: inline-flex;
+  display: flex;
   min-width: 0;
   max-width: 100%;
   flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px 4px;
   overflow: hidden;
   padding: 0;
 }
@@ -4885,7 +4888,7 @@ pre,
   grid-auto-rows: min-content;
   align-items: center;
   gap: 1px 10px;
-  padding: 0 8px;
+  padding: 0 4px 2px;
   max-width: 480px;
 }
 

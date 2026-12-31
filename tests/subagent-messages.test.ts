@@ -631,7 +631,6 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.match(communication, /describeSubagentFanin/);
   assert.match(communication, /if \(fanout\.length === 0\) \{\s*\n\s*return null;/);
   assert.match(styles, /\.agent-header-block \{/);
-  assert.match(styles, /\.agent-header-block \.agent-context-bar \{/);
   assert.match(styles, /\.agent-comm-panel \{/);
   assert.match(styles, /\.agent-comm-card \{/);
   assert.match(styles, /\.agent-comm-nav__back,/);

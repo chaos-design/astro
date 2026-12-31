@@ -9049,7 +9049,7 @@ export default function App() {
 
         <section
           className={cn(
-            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[66px_minmax(0,1fr)_62px]",
+            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[78px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
@@ -9137,7 +9137,7 @@ export default function App() {
                     className="agent-header-block"
                     data-agent-role={activeAgentSummary.identity.role}
                   >
-                    <span
+                    <div
                       className="toolbar-summary__stream"
                       title={`${activeAgentSummary.identity.role === "subagent" ? "子 Agent" : "主 Agent"} · ${activeAgentSummary.identity.name} · session ${activeSession.id}`}
                     >
@@ -9172,21 +9172,23 @@ export default function App() {
                           {activeAgentState.text}
                         </span>
                       ) : null}
-                    </span>
+                    </div>
                     <AgentContextBar
                       onOpenSession={(key) => selectSession(key)}
                       summary={activeAgentSummary}
                     />
                   </div>
                 ) : (
-                  <span className="toolbar-summary__stream">
-                    <Radio size={11} aria-hidden="true" />
-                    <span className="toolbar-summary__stream-text">
-                      {!eventsLoaded && !isDemo
-                        ? "正在载入捕获事件…"
-                        : "No captured events"}
-                    </span>
-                  </span>
+                  <div className="agent-header-block">
+                    <div className="toolbar-summary__stream">
+                      <Radio size={11} aria-hidden="true" />
+                      <span className="toolbar-summary__stream-text">
+                        {!eventsLoaded && !isDemo
+                          ? "正在载入捕获事件…"
+                          : "No captured events"}
+                      </span>
+                    </div>
+                  </div>
                 )}
                 {activeSession ? (
                   <AgentScopeSelect
