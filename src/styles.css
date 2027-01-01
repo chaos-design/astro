@@ -10064,7 +10064,6 @@ pre,
   border-color: transparent;
   color: var(--text);
   background: color-mix(in srgb, var(--panel-raised) 82%, transparent);
-  transform: translateY(-1px);
   box-shadow: none;
 }
 
@@ -14507,12 +14506,17 @@ pre,
 .agent-comm-card__meta {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 3px 6px;
+  gap: 4px;
+  overflow: hidden;
   color: var(--muted);
   font-family: var(--font-mono, monospace);
   font-size: 9px;
+}
+
+.agent-comm-card__parent-tag {
+  max-width: 180px;
 }
 
 .agent-comm-card__meta-item {
@@ -14528,31 +14532,37 @@ pre,
   font-weight: 700;
 }
 
-/* Parent session id sits right after the AGENT chip, inline in the meta row. */
-.agent-comm-card__parent {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-comm-card__parent b {
-  color: color-mix(in srgb, var(--teal) 82%, var(--text));
-  font-weight: 700;
-}
-
+/* Trigger / 下发 / 回传 each own a single full-width line. */
+.agent-comm-card__trigger,
 .agent-comm-card__data {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
-  gap: 1px 10px;
+  flex-direction: column;
+  gap: 1px;
   font-family: var(--font-mono, monospace);
   font-size: 9px;
 }
 
+.agent-comm-card__trigger {
+  display: block;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  overflow: hidden;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background 120ms ease;
+}
+
+.agent-comm-card__trigger.is-expanded {
+  background: color-mix(in srgb, var(--violet) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--violet) 34%, transparent);
+}
+
 .agent-comm-card__pass {
+  display: block;
   min-width: 0;
   max-width: 100%;
   padding: 1px 4px;
@@ -14658,6 +14668,14 @@ pre,
 
 .agent-flow-tag.is-fanin b {
   color: color-mix(in srgb, var(--teal) 86%, var(--text));
+}
+
+.agent-flow-tag.is-running b {
+  color: var(--amber);
+}
+
+.agent-flow-tag.is-failed b {
+  color: var(--red);
 }
 
 .agent-flow-tag.is-out b {
@@ -14956,6 +14974,134 @@ pre,
   color: color-mix(in srgb, var(--teal) 88%, var(--text));
 }
 
+/* Communication records (FAN-OUT = main → child, FAN-IN = child → main).
+   One card per round; multiple rounds stack as separate conversation records. */
+.agent-flow__records {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agent-flow__record {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--violet) 42%, var(--line-bright));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel-raised) 76%, transparent);
+}
+
+.agent-flow__record-head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-flow__record-event {
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-flow__record-locate {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 50%, var(--line-bright));
+  border-radius: 4px;
+  background: transparent;
+  color: color-mix(in srgb, var(--teal) 86%, var(--text));
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+}
+
+.agent-flow__record-locate:hover {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, transparent);
+}
+
+.agent-flow__record-locate svg {
+  width: 10px;
+  height: 10px;
+}
+
+.agent-flow__record-fields {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 4px 14px;
+}
+
+.agent-flow__record-row {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.agent-flow__record-row em {
+  flex: none;
+  color: color-mix(in srgb, var(--cyan) 68%, var(--muted-soft));
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.agent-flow__record-row b {
+  min-width: 0;
+  color: var(--text);
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow__record-row b.is-id {
+  color: color-mix(in srgb, var(--teal) 88%, var(--text));
+}
+
+.agent-flow__record-text {
+  margin: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--violet) 50%, transparent) transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow__record-text.is-empty {
+  color: var(--muted-soft);
+}
+
+.agent-flow__record-empty {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 5px;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+}
+
 .agent-flow__detail-group {
   display: flex;
   min-width: 0;
@@ -14998,7 +15144,24 @@ pre,
   width: 12px;
   height: 12px;
   flex: none;
+  color: var(--muted);
+}
+
+.agent-flow__detail-sibling.is-returned svg {
   color: var(--teal);
+}
+
+.agent-flow__detail-sibling.is-running svg,
+.agent-flow__detail-sibling.is-waiting svg {
+  color: var(--amber);
+}
+
+.agent-flow__detail-sibling.is-failed svg {
+  color: var(--red);
+}
+
+.agent-flow__detail-sibling.is-ended svg {
+  color: var(--muted);
 }
 
 .agent-flow__detail-sibling-state {
@@ -18508,4 +18671,70 @@ pre,
   .agent-transcript__todos-popover .todo-checklist {
     min-width: 0;
   }
+}
+
+
+/* Back-to-MAIN action in the AGENT RECORD / canvas header line. */
+.toolbar-back-main {
+  display: inline-flex;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--teal) 46%, var(--line-bright));
+  border-radius: 3px;
+  background: transparent;
+  color: color-mix(in srgb, var(--teal) 86%, var(--text));
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.toolbar-back-main:hover {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, transparent);
+}
+
+/* Structured payload view of one communication round in the Agent view. */
+.agent-flow-structure-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.agent-flow-structure {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.agent-flow-structure__index {
+  flex: none;
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-style: normal;
+  line-height: 1.6;
+}
+
+.agent-flow-structure__json {
+  min-width: 0;
+  max-height: 160px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--violet) 30%, var(--line));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel-raised) 50%, transparent);
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
 }

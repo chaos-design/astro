@@ -1394,7 +1394,7 @@ function AgentTranscriptView({
   /** The one message graph used for step badges and fan-out/fan-in blocks. */
   subagentGraph?: SubagentMessageGraph | null;
   /** Switch to another session (child card / sibling links). */
-  onOpenSession?: (sessionKey: string) => void;
+  onOpenSession?: (sessionKey: string, eventId?: string) => void;
   /** Display status of each session, shared with the Sub Agents panel. */
   statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   /** The event whose card is currently at the reading line. The caller marks
@@ -2538,6 +2538,68 @@ function MessagePassView({
   );
 }
 
+/** The communication data as a structured JSON payload — what was actually
+ *  handed between main and child, keys and values, not a prose summary. */
+function MessageStructureView({
+  link,
+  pass,
+  rounds,
+  pending = false,
+}: {
+  link: SubagentMessageLink;
+  pass: MessageDataPass | null;
+  rounds: readonly MessageDataPass[];
+  pending?: boolean;
+}) {
+  const list = rounds.length > 0 ? rounds : pass ? [pass] : [];
+  if (list.length === 0) {
+    return (
+      <span className="agent-flow-pass is-empty">
+        {pending ? "等待返回（未捕获 SubagentStop）" : "未捕获"}
+      </span>
+    );
+  }
+  return (
+    <span className="agent-flow-structure-list">
+      {list.map((item, index) => {
+        const structure: Record<string, string> = {};
+        if (link.parentSessionId) {
+          structure.parentSessionId = link.parentSessionId;
+        }
+        if (link.childSessionId) {
+          structure.subagentSessionId = link.childSessionId;
+        }
+        if (link.name) {
+          structure.subagentAgent = link.name;
+        }
+        if (link.handle) {
+          structure.subagentHandle = link.handle;
+        }
+        if (item.text) {
+          const key =
+            item.source === "spawn" || item.source === "child-prompt"
+              ? "prompt"
+              : "result";
+          structure[key] = item.text;
+        }
+        for (const field of item.fields) {
+          structure[field.label] = field.value;
+        }
+        return (
+          <span className="agent-flow-structure" key={item.eventId ?? index}>
+            {list.length > 1 ? (
+              <em className="agent-flow-structure__index">#{index + 1}</em>
+            ) : null}
+            <pre className="agent-flow-structure__json">
+              {JSON.stringify(structure, null, 2)}
+            </pre>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 function SubagentFlowBlock({
   graph,
   kind,
@@ -2547,7 +2609,7 @@ function SubagentFlowBlock({
   graph: SubagentMessageGraph;
   kind: "fanout" | "fanin";
   link: SubagentMessageLink;
-  onOpenSession: ((sessionKey: string) => void) | undefined;
+  onOpenSession: ((sessionKey: string, eventId?: string) => void) | undefined;
 }) {
   const siblings = (
     link.parentMessageKey
@@ -2625,13 +2687,22 @@ function SubagentFlowBlock({
         <div>
           <dt>DATA TO CHILD</dt>
           <dd>
-            <MessagePassView pass={link.outbound} />
+            <MessageStructureView
+              link={link}
+              pass={link.outbound}
+              rounds={link.outboundRounds}
+            />
           </dd>
         </div>
         <div>
           <dt>DATA FROM CHILD</dt>
           <dd>
-            <MessagePassView pass={link.inbound} pending={!link.returned} />
+            <MessageStructureView
+              link={link}
+              pass={link.inbound}
+              pending={!link.returned}
+              rounds={link.inboundRounds}
+            />
           </dd>
         </div>
       </dl>
@@ -2663,7 +2734,7 @@ const StepCard = memo(function StepCard({
   /** Reading the main timeline: cross-agent messages carry the child mark. */
   showCrossAgentMarks: boolean;
   subagentGraph: SubagentMessageGraph | null;
-  onOpenSession: ((sessionKey: string) => void) | undefined;
+  onOpenSession: ((sessionKey: string, eventId?: string) => void) | undefined;
 }) {
   const onSelect = () => onSelectEvent(step.eventId);
   const register = (element: HTMLElement | null) =>
@@ -2866,7 +2937,7 @@ function stepCardPropsEqual(
     questionIsCurrent: boolean;
     showCrossAgentMarks: boolean;
     subagentGraph: SubagentMessageGraph | null;
-    onOpenSession: ((sessionKey: string) => void) | undefined;
+    onOpenSession: ((sessionKey: string, eventId?: string) => void) | undefined;
   },
   next: {
     step: AgentStep;
@@ -2877,7 +2948,7 @@ function stepCardPropsEqual(
     questionIsCurrent: boolean;
     showCrossAgentMarks: boolean;
     subagentGraph: SubagentMessageGraph | null;
-    onOpenSession: ((sessionKey: string) => void) | undefined;
+    onOpenSession: ((sessionKey: string, eventId?: string) => void) | undefined;
   },
 ) {
   return (

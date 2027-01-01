@@ -95,6 +95,10 @@ export type SubagentMessageLink = {
   readonly returned: boolean;
   readonly outbound: MessageDataPass | null;
   readonly inbound: MessageDataPass | null;
+  /** Every captured main → child data pass, in chronological order (multi-round). */
+  readonly outboundRounds: readonly MessageDataPass[];
+  /** Every captured child → main data pass, in chronological order (multi-round). */
+  readonly inboundRounds: readonly MessageDataPass[];
 };
 
 export type MessageCorrelation = {
@@ -373,6 +377,8 @@ type MutableLink = {
   parentMessageIndex: number | null;
   outbound: MessageDataPass | null;
   inbound: MessageDataPass | null;
+  outboundRounds: MessageDataPass[];
+  inboundRounds: MessageDataPass[];
   order: number;
   stopOrder: number;
 };
@@ -442,9 +448,105 @@ function emptyMutableLink(
     parentMessageIndex: null,
     outbound: null,
     inbound: null,
+    outboundRounds: [],
+    inboundRounds: [],
     order: Number.MAX_SAFE_INTEGER,
     stopOrder: Number.MAX_SAFE_INTEGER,
   };
+}
+
+/** Append a data pass to a round list, ignoring duplicates of the same event
+ *  (hosts repeat mirrors with the same stable event id). */
+function pushRound(list: MessageDataPass[], pass: MessageDataPass | null) {
+  if (!pass) {
+    return;
+  }
+  if (pass.eventId && list.some((item) => item.eventId === pass.eventId)) {
+    return;
+  }
+  const text = pass.text?.replace(/\s+/g, " ").trim() ?? "";
+  if (
+    text &&
+    list.some(
+      (item) =>
+        item.source === pass.source &&
+        (item.text?.replace(/\s+/g, " ").trim() ?? "") === text,
+    )
+  ) {
+    return;
+  }
+  list.push(pass);
+}
+
+/** All child-session prompts, in order, one entry per distinct event. */
+function childPromptPasses(session: TraceSession): MessageDataPass[] {
+  const passes: MessageDataPass[] = [];
+  const seen = new Set<string>();
+  for (const event of session.events) {
+    if (event.eventName !== "UserPromptSubmit" || seen.has(event.id)) {
+      continue;
+    }
+    const pass = readMessageDataPass(event.payload, "child-prompt", event.id);
+    if (pass) {
+      seen.add(event.id);
+      passes.push(pass);
+    }
+  }
+  return passes;
+}
+
+/** Every distinct child reply (AgentMessage snapshots collapsed by messageId,
+ *  then Stop responses), in chronological order. */
+function childReplyPasses(session: TraceSession): MessageDataPass[] {
+  const replies = new Map<string, { eventId: string; text: string }>();
+  for (const event of session.events) {
+    if (event.eventName !== "AgentMessage") {
+      continue;
+    }
+    const payload = payloadOf(event);
+    const text =
+      stringValue(payload.message) ??
+      stringValue(payload.text) ??
+      stringValue(payload.content) ??
+      stringValue(
+        (payload.payload as Record<string, unknown> | undefined)?.message,
+      );
+    if (!text) {
+      continue;
+    }
+    const key =
+      stringValue(payload.messageId) ??
+      stringValue(payload.transcriptKey) ??
+      event.id;
+    replies.set(key, { eventId: event.id, text });
+  }
+  const passes: MessageDataPass[] = [...replies.values()].map((reply) => ({
+    source: "child-reply",
+    eventId: reply.eventId,
+    text: reply.text,
+    fields: [],
+  }));
+  if (passes.length === 0) {
+    for (const event of session.events) {
+      if (event.eventName !== "Stop") {
+        continue;
+      }
+      const payload = payloadOf(event);
+      const text =
+        stringValue(payload.responsePreview) ??
+        stringValue(payload.responseText) ??
+        stringValue(payload.last_assistant_message);
+      if (text) {
+        passes.push({
+          source: "child-reply",
+          eventId: event.id,
+          text,
+          fields: [],
+        });
+      }
+    }
+  }
+  return passes;
 }
 
 function mergeAttribution(link: MutableLink, attribution: SubagentAttribution) {
@@ -535,8 +637,10 @@ export function buildSubagentMessageGraph(
         if (!link.description) {
           link.description = descriptionOf(event);
         }
+        const pass = readMessageDataPass(event.payload, "spawn", event.id);
+        pushRound(link.outboundRounds, pass);
         if (!link.outbound) {
-          link.outbound = readMessageDataPass(event.payload, "spawn", event.id);
+          link.outbound = pass;
         }
         const message = findMessageForEvent(session, event.id, promptRunsBySession);
         if (message) {
@@ -549,8 +653,10 @@ export function buildSubagentMessageGraph(
         link.stopEventId = event.id;
         link.stopSequence = eventIndex + 1;
         link.stopOrder = order;
+        const pass = readMessageDataPass(event.payload, "stop", event.id);
+        pushRound(link.inboundRounds, pass);
         if (!link.inbound) {
-          link.inbound = readMessageDataPass(event.payload, "stop", event.id);
+          link.inbound = pass;
         }
       }
     });
@@ -605,6 +711,19 @@ export function buildSubagentMessageGraph(
     if (!link.outbound) {
       link.outbound = childPromptPass(child);
     }
+    // Extra prompt rounds beyond the spawn prompt are additional main → child
+    // communications; the first prompt mirrors the spawn payload.
+    const prompts = childPromptPasses(child);
+    prompts.forEach((pass, index) => {
+      if (link.outboundRounds.length > 0 && index === 0) {
+        return;
+      }
+      pushRound(link.outboundRounds, pass);
+    });
+    // Every distinct child reply is a child → main round.
+    for (const pass of childReplyPasses(child)) {
+      pushRound(link.inboundRounds, pass);
+    }
     if (!link.inbound) {
       const reply = childReplyText(child);
       if (reply) {
@@ -639,8 +758,10 @@ export function buildSubagentMessageGraph(
       }
       const pass = readMessageDataPass(event.payload, "child-prompt", event.id);
       if (pass) {
-        link.outbound = pass;
-        break;
+        pushRound(link.outboundRounds, pass);
+        if (!link.outbound) {
+          link.outbound = pass;
+        }
       }
     }
   }
@@ -723,6 +844,16 @@ export function buildSubagentMessageGraph(
       returned: link.stopEventId !== null,
       outbound: link.outbound,
       inbound: link.inbound,
+      outboundRounds: link.outboundRounds.length
+        ? link.outboundRounds
+        : link.outbound
+          ? [link.outbound]
+          : [],
+      inboundRounds: link.inboundRounds.length
+        ? link.inboundRounds
+        : link.inbound
+          ? [link.inbound]
+          : [],
     }));
 
   const byChildSessionKey = new Map<string, SubagentMessageLink>();

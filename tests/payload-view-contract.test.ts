@@ -1311,7 +1311,7 @@ test("the replay footer hosts the Agent button and its TODOS + Sub Agent tray", 
   // The footer is fed the current todo list and the main-agent flow summary.
   assert.match(app, /todos=\{latestTodoList\(activeEvents\)\}/);
   assert.match(app, /agentFlowSummary=\{activeFlowSummary\}/);
-  assert.match(app, /onOpenAgentSession=\{\(key\) => selectSession\(key\)\}/);
+  assert.match(app, /onOpenAgentSession=\{openAgentSession\}/);
   // The Agent button toggles the tray; the tray pills open shared panels.
   assert.match(app, /timeline-footer__agent-tray/);
   assert.match(app, /timeline-footer__fn-btn[\s\S]{0,200}is-agent/);

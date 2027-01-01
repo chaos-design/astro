@@ -393,7 +393,7 @@ export type PayloadSurfaceProps = {
   /** Display status of each session, shared with the Sub Agents panel. */
   statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   /** Switch to another session from a child link in the transcript. */
-  onOpenSession?: (sessionKey: string) => void;
+  onOpenSession?: (sessionKey: string, eventId?: string) => void;
 };
 
 export function PayloadSurface({

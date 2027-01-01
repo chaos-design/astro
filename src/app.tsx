@@ -4798,7 +4798,7 @@ const ReplayFooter = memo(function ReplayFooter({
    *  child card in the flow popover. */
   activeAgentSummary: SessionAgentSummary | null;
   /** Switch to the session behind the main card or a child card. */
-  onOpenAgentSession: (sessionKey: string) => void;
+  onOpenAgentSession: (sessionKey: string, eventId?: string) => void;
   /** Display status of each session, shared with the Agent view's status. */
   subagentStatusByKey?: ReadonlyMap<string, TraceRunStatus>;
 }) {
@@ -8067,6 +8067,62 @@ export default function App() {
     [promptRunsBySession, sessionsByKey, subagentRunIndex],
   );
 
+  /** Jump straight to one captured message inside any session (used by the
+   *  Sub Agents detail's locate action on a returned message). */
+  const locateAgentEvent = useCallback(
+    (sessionKeyHint: string, eventId: string) => {
+      let targetSession = sessionsByKey.get(sessionKeyHint);
+      let targetEvent = targetSession?.events.find(
+        (event) => event.id === eventId,
+      );
+      if (!targetEvent) {
+        for (const session of sessionsByKey.values()) {
+          const found = session.events.find((event) => event.id === eventId);
+          if (found) {
+            targetSession = session;
+            targetEvent = found;
+            break;
+          }
+        }
+      }
+      if (!targetSession || !targetEvent) {
+        return;
+      }
+      const targetKey = targetSession.key;
+      const runs = promptRunsBySession.get(targetKey) ?? [];
+      const run =
+        runs.find((candidate) =>
+          candidate.events.some((event) => event.id === eventId),
+        ) ?? runs.at(-1);
+      setActiveSessionKey(targetKey);
+      setActivePromptRunKey(run?.key || "");
+      setSelectedEventId(eventId);
+      setSelectedAtomId(getAtomIdForEvent(targetEvent, platformId) || null);
+      setMessageAgentFocus(focusForSession(targetKey, subagentRunIndex));
+      setConsoleOpen(true);
+      setLogQueryResetToken((current) => current + 1);
+      setReplayMode(false);
+      setPlaying(false);
+      setLocateRequest((current) => current + 1);
+      setTrajectoryLocateRequest((current) => current + 1);
+      setPayloadLocateRequest((current) => current + 1);
+      setLogLocateRequest((current) => current + 1);
+    },
+    [sessionsByKey, promptRunsBySession, subagentRunIndex, platformId],
+  );
+
+  /** Session switch helper: an explicit event id jumps to that message. */
+  const openAgentSession = useCallback(
+    (sessionKey: string, eventId?: string) => {
+      if (eventId) {
+        locateAgentEvent(sessionKey, eventId);
+        return;
+      }
+      selectSession(sessionKey);
+    },
+    [locateAgentEvent, selectSession],
+  );
+
   /** Persisted default for the message list's main / subagent focus. */
   const changeSubagentView = useCallback(
     (view: "main" | "subagent") => {
@@ -9286,6 +9342,21 @@ export default function App() {
               title={`产生当前记录的 Agent · ${platformLabel} · ${activeEvents.length} events`}
             >
               {recordRoleTag}
+              {activeAgentSummary?.identity.role === "subagent" &&
+              activeAgentSummary.identity.parentSessionKey ? (
+                <button
+                  className="toolbar-back-main"
+                  onClick={() =>
+                    selectSession(
+                      activeAgentSummary.identity.parentSessionKey ?? "",
+                    )
+                  }
+                  title={`回到 MAIN · ${activeAgentSummary.parent?.name ?? "主 Agent"}`}
+                  type="button"
+                >
+                  ← 回到 MAIN
+                </button>
+              ) : null}
               <PlatformIcon platform={platformId} width={11} height={11} />
               <span className="toolbar-summary__agent-name">{platformLabel}</span>
               <span className="toolbar-summary__agent-sep" aria-hidden="true">
@@ -9566,7 +9637,7 @@ export default function App() {
                   loading={!eventsLoaded && !isDemo}
                   locateRequest={payloadLocateRequest}
                   onFollowingChange={handlePayloadFollowingChange}
-                  onOpenSession={(key) => selectSession(key)}
+                  onOpenSession={openAgentSession}
                   onReturnToBottom={handlePayloadReturnToBottom}
                   onSelectAtom={handlePayloadSelectEvent}
                   selectedEventId={selectedEventId || ""}
@@ -9617,7 +9688,7 @@ export default function App() {
               agentFlowSummary={activeFlowSummary}
               activeAgentSummary={activeAgentSummary}
               subagentStatusByKey={subagentStatusByKey}
-              onOpenAgentSession={(key) => selectSession(key)}
+              onOpenAgentSession={openAgentSession}
             />
           ) : null}
         </section>
