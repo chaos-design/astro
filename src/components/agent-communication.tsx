@@ -1,4 +1,11 @@
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   Bot,
   Check,
@@ -115,17 +122,23 @@ type DetailCell = {
   core?: boolean;
 };
 
+/** Visual character width (CJK counts double), used for row density and
+ *  content-driven min / max heights. */
+function visualWidth(value: string): number {
+  let width = 0;
+  for (const char of value) {
+    width += char.charCodeAt(0) > 0x2e80 ? 2 : 1;
+  }
+  return width;
+}
+
 /** Column span on a 4-column grid: short → 4 per row, long → 2 per row,
- *  extra-long / core → 1 per row. Length is measured in visual characters
- *  (CJK counts double) so IDs and prose land in the right row density. */
+ *  extra-long / core → 1 per row. */
 function cellSpan(cell: DetailCell): 1 | 2 | 4 {
   if (cell.core) {
     return 4;
   }
-  let width = 0;
-  for (const char of cell.value) {
-    width += char.charCodeAt(0) > 0x2e80 ? 2 : 1;
-  }
+  const width = visualWidth(cell.value);
   if (width <= 20) {
     return 1;
   }
@@ -133,6 +146,41 @@ function cellSpan(cell: DetailCell): 1 | 2 | 4 {
     return 2;
   }
   return 4;
+}
+
+/** Approximate characters per line for one span, used to size the cell from
+ *  its content instead of forcing a fixed height on every field. */
+function lineCapacity(span: 1 | 2 | 4): number {
+  return span === 1 ? 22 : span === 2 ? 48 : 100;
+}
+
+/** Only long content gets expand / collapse. 下发 / 回传 are never folded —
+ *  they show their content directly with a content-driven min height and a
+ *  capped height that scrolls internally. */
+function isFoldable(cell: DetailCell): boolean {
+  if (cell.core) {
+    return false;
+  }
+  return visualWidth(cell.value) > 72;
+}
+
+function cellStyle(cell: DetailCell, expanded: boolean): CSSProperties {
+  const span = cellSpan(cell);
+  const lines = Math.max(
+    1,
+    Math.ceil(visualWidth(cell.value) / lineCapacity(span)),
+  );
+  if (cell.core) {
+    return {
+      minHeight: `${Math.min(160, Math.max(76, lines * 20 + 36))}px`,
+    };
+  }
+  if (!isFoldable(cell)) {
+    return { minHeight: `${Math.min(96, Math.max(40, lines * 16 + 22))}px` };
+  }
+  return expanded
+    ? { minHeight: `${Math.min(160, Math.max(64, lines * 16 + 24))}px` }
+    : { minHeight: "44px" };
 }
 
 function DetailField({
@@ -145,27 +193,34 @@ function DetailField({
   onToggle: () => void;
 }) {
   const span = cellSpan(cell);
-  const clampable = cell.value.length > 26 || span === 4;
+  const foldable = isFoldable(cell);
   return (
     <div
       className={cn(
         "agent-flow__cell",
         `is-span-${span}`,
         cell.core && "is-core",
+        foldable && "is-foldable",
         expanded && "is-expanded",
       )}
+      style={cellStyle(cell, expanded)}
     >
       <div className="agent-flow__cell-head">
         <em>{cell.label}</em>
-        {clampable ? (
+        {foldable ? (
           <button
             aria-expanded={expanded}
             aria-label={`${expanded ? "收起" : "展开"} ${cell.label}`}
             className="agent-flow__cell-toggle"
             onClick={onToggle}
+            title={expanded ? "收起" : "展开"}
             type="button"
           >
-            {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+            {expanded ? (
+              <ChevronUp aria-hidden="true" />
+            ) : (
+              <ChevronDown aria-hidden="true" />
+            )}
           </button>
         ) : null}
       </div>
@@ -193,7 +248,6 @@ function SubagentDetail({
   statusBySessionKey,
   focusSibling,
   onTabChange,
-  onClose,
 }: {
   item: SubagentMessageLink;
   tab: PassKind;
@@ -201,7 +255,6 @@ function SubagentDetail({
   statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   focusSibling: (link: SubagentMessageLink, tab: PassKind) => void;
   onTabChange: (tab: PassKind) => void;
-  onClose: () => void;
 }) {
   const pass = tab === "out" ? item.outbound : item.inbound;
   const heading = tab === "out" ? "下发 · 主 → 子" : "回传 · 子 → 主";
@@ -257,6 +310,15 @@ function SubagentDetail({
       title: pass.eventId,
     });
   }
+  // Captured payload fields (description / parentToolUseId / …) sit above the
+  // trigger message and the primary 下发 / 回传 payload.
+  for (const field of fields.slice(0, 10)) {
+    cells.push({
+      label: field.label,
+      value: field.value,
+      title: `${field.label}: ${field.value}`,
+    });
+  }
   cells.push({
     label: "触发消息",
     value: `${item.parentMessageTitle ?? "未捕获触发消息"}${
@@ -266,13 +328,6 @@ function SubagentDetail({
   });
   if (text) {
     cells.push({ label: heading, value: text, core: true });
-  }
-  for (const field of fields.slice(0, 10)) {
-    cells.push({
-      label: field.label,
-      value: field.value,
-      title: `${field.label}: ${field.value}`,
-    });
   }
   if (!pass) {
     cells.push({
@@ -288,11 +343,14 @@ function SubagentDetail({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggleCell = (label: string) =>
     setExpanded((current) => ({ ...current, [label]: !current[label] }));
-  const allExpanded = cells.every((cell) => expanded[cell.label]);
+  const foldableCells = cells.filter(isFoldable);
+  const allExpanded =
+    foldableCells.length > 0 &&
+    foldableCells.every((cell) => expanded[cell.label]);
   const toggleAll = () => {
     const next = !allExpanded;
     const map: Record<string, boolean> = {};
-    for (const cell of cells) {
+    for (const cell of foldableCells) {
       map[cell.label] = next;
     }
     setExpanded(map);
@@ -322,22 +380,16 @@ function SubagentDetail({
         >
           FAN-IN
         </button>
-        <button
-          aria-label={allExpanded ? "收起全部" : "展开全部"}
-          className="agent-flow__detail-all"
-          onClick={toggleAll}
-          type="button"
-        >
-          {allExpanded ? "收起全部" : "展开全部"}
-        </button>
-        <button
-          aria-label="收起详情"
-          className="agent-flow__detail-close"
-          onClick={onClose}
-          type="button"
-        >
-          <X aria-hidden="true" />
-        </button>
+        {foldableCells.length > 0 ? (
+          <button
+            aria-label={allExpanded ? "收起全部" : "展开全部"}
+            className="agent-flow__detail-all"
+            onClick={toggleAll}
+            type="button"
+          >
+            {allExpanded ? "收起全部" : "展开全部"}
+          </button>
+        ) : null}
       </div>
       <div className="agent-flow__detail-body">
         <div className="agent-flow__detail-grid">
@@ -400,7 +452,6 @@ const SubagentCard = memo(function SubagentCard({
   onClose,
   onSelectDetail,
   onDetailTabChange,
-  onDetailClose,
 }: {
   item: SubagentMessageLink;
   /** True when this child session is the one currently open. */
@@ -415,7 +466,6 @@ const SubagentCard = memo(function SubagentCard({
   onClose?: () => void;
   onSelectDetail: (item: SubagentMessageLink, tab: PassKind) => void;
   onDetailTabChange: (item: SubagentMessageLink, tab: PassKind) => void;
-  onDetailClose: (item: SubagentMessageLink) => void;
 }) {
   const childKey = item.childSessionKey;
   // Every card stays clickable, even while running: with no independent child
@@ -434,7 +484,8 @@ const SubagentCard = memo(function SubagentCard({
           className={cn("agent-comm-card", active && "is-active")}
           disabled={!clickable}
           onClick={() => {
-            onClose?.();
+            // Selecting a card switches the session but keeps the Sub Agents
+            // popover open — only the header's close button dismisses it.
             if (targetKey) {
               onOpenSession?.(targetKey);
             }
@@ -479,20 +530,22 @@ const SubagentCard = memo(function SubagentCard({
                   <b>{item.handle}</b>
                 </span>
               ) : null}
-              <span className="agent-comm-card__meta-item">
-                触发：{item.parentMessageTitle ?? "未捕获"}
-                {item.spawnSequence
-                  ? ` · ${formatLogSequence(item.spawnSequence)}`
-                  : ""}
-              </span>
-              {item.parentSessionId ? (
-                <span
-                  className="agent-comm-card__meta-item"
-                  title={item.parentSessionId}
-                >
-                  父会话 <b>{shortSessionId(item.parentSessionId)}</b>
+              <span className="agent-comm-card__trigger-line">
+                <span className="agent-comm-card__meta-item">
+                  触发：{item.parentMessageTitle ?? "未捕获"}
+                  {item.spawnSequence
+                    ? ` · ${formatLogSequence(item.spawnSequence)}`
+                    : ""}
                 </span>
-              ) : null}
+                {item.parentSessionId ? (
+                  <span
+                    className="agent-comm-card__parent"
+                    title={item.parentSessionId}
+                  >
+                    父会话 <b>{shortSessionId(item.parentSessionId)}</b>
+                  </span>
+                ) : null}
+              </span>
             </span>
             <span className="agent-comm-card__data">
               <span
@@ -533,7 +586,6 @@ const SubagentCard = memo(function SubagentCard({
           <SubagentDetail
             focusSibling={onDetailTabChange}
             item={item}
-            onClose={() => onDetailClose(item)}
             onTabChange={(tab) => onDetailTabChange(item, tab)}
             siblings={siblings}
             statusBySessionKey={statusBySessionKey}
@@ -616,17 +668,6 @@ export function AgentFlowPopoverBody({
     },
     [],
   );
-  const onDetailClose = useCallback((item: SubagentMessageLink) => {
-    setDetails((current) => {
-      if (!current.has(item.key)) {
-        return current;
-      }
-      const next = new Map(current);
-      next.delete(item.key);
-      return next;
-    });
-  }, []);
-
   const siblingsByGroup = useMemo(() => {
     const groups = new Map<string, readonly SubagentMessageLink[]>();
     for (const link of fanout) {
@@ -641,13 +682,23 @@ export function AgentFlowPopoverBody({
     if (mainActive || !onOpenSession) {
       return;
     }
-    onClose?.();
     onOpenSession(identity.sessionKey);
   };
 
   return (
     <div className="agent-flow">
       <header className="agent-flow__fixed">
+        <div className="agent-flow__header-bar">
+          <button
+            aria-label="关闭 SUB AGENTS"
+            className="agent-flow__close"
+            onClick={stableClose}
+            title="关闭 SUB AGENTS"
+            type="button"
+          >
+            <X aria-hidden="true" />
+          </button>
+        </div>
         {/* The main-agent card doubles as the "back to MAIN" affordance: when
             a child session is open a click lands on the main session; when
             main is already open it is the highlighted current row. */}
@@ -711,7 +762,6 @@ export function AgentFlowPopoverBody({
               item={item}
               key={item.key}
               onClose={stableClose}
-              onDetailClose={onDetailClose}
               onDetailTabChange={onDetailTabChange}
               onOpenSession={stableOpen}
               onSelectDetail={onSelectDetail}

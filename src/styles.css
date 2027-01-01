@@ -14528,6 +14528,32 @@ pre,
   font-weight: 700;
 }
 
+/* Trigger line and parent session share one row: the trigger text ellipsizes
+   while the parent session stays anchored at the right end. */
+.agent-comm-card__trigger-line {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 100%;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.agent-comm-card__trigger-line .agent-comm-card__meta-item {
+  min-width: 0;
+  flex: 1;
+}
+
+.agent-comm-card__parent {
+  flex: none;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.agent-comm-card__parent b {
+  color: color-mix(in srgb, var(--teal) 82%, var(--text));
+  font-weight: 700;
+}
+
 .agent-comm-card__data {
   display: flex;
   min-width: 0;
@@ -14806,21 +14832,39 @@ pre,
   font-size: 8px;
 }
 
-.agent-flow__detail-close {
+/* Close button in the header's right corner, separate from the MAIN card so
+   clicking any card never dismisses the Sub Agents popover. */
+.agent-flow__header-bar {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 6px 10px 0;
+}
+
+.agent-flow__close {
   display: inline-flex;
   width: 22px;
   height: 22px;
-  margin-left: auto;
   align-items: center;
   justify-content: center;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
   color: var(--muted-soft);
   cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
 }
 
-.agent-flow__detail-close svg {
+.agent-flow__close:hover {
+  border-color: var(--line-bright);
+  background: color-mix(in srgb, var(--panel-raised) 82%, transparent);
+  color: var(--text);
+}
+
+.agent-flow__close svg {
   width: 12px;
   height: 12px;
 }
@@ -14864,9 +14908,23 @@ pre,
 }
 
 .agent-flow__cell.is-core {
-  min-height: 104px;
   border-color: color-mix(in srgb, var(--violet) 42%, var(--line-bright));
   background: color-mix(in srgb, var(--panel-raised) 76%, transparent);
+}
+
+.agent-flow__cell.is-foldable {
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.agent-flow__cell.is-foldable:hover {
+  border-color: color-mix(in srgb, var(--violet) 36%, var(--line-bright));
+}
+
+.agent-flow__cell.is-foldable.is-expanded {
+  border-color: color-mix(in srgb, var(--violet) 54%, var(--line-bright));
+  background: color-mix(in srgb, var(--panel-raised) 82%, transparent);
 }
 
 .agent-flow__cell-head {
@@ -14892,31 +14950,46 @@ pre,
 
 .agent-flow__cell-toggle {
   display: inline-flex;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   flex: none;
   align-items: center;
   justify-content: center;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--panel-raised) 70%, transparent);
   color: var(--muted-soft);
   cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.agent-flow__cell-toggle:hover {
+  border-color: color-mix(in srgb, var(--violet) 50%, var(--line-bright));
+  background: color-mix(in srgb, var(--violet) 16%, var(--panel-raised));
+  color: color-mix(in srgb, var(--violet) 90%, var(--text));
+}
+
+.agent-flow__cell.is-expanded .agent-flow__cell-toggle {
+  color: color-mix(in srgb, var(--violet) 90%, var(--text));
 }
 
 .agent-flow__cell-toggle svg {
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
+  transition: transform 160ms ease;
 }
 
-/* Folded to 2 lines; expanding shows the full value and lets the core block
-   grow into a generous reading area. */
+/* Non-foldable cells show their content at the min height set from length;
+   only long fields fold to 2 lines with an expand / collapse button. */
 .agent-flow__cell-value {
-  display: -webkit-box;
   min-width: 0;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   color: var(--text);
   font-family: var(--font-mono, monospace);
   font-size: 9px;
@@ -14925,22 +14998,17 @@ pre,
   overflow-wrap: anywhere;
 }
 
+.agent-flow__cell.is-foldable:not(.is-expanded) .agent-flow__cell-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .agent-flow__cell.is-core .agent-flow__cell-value {
+  max-height: 240px;
   font-size: 10px;
   line-height: 1.6;
-}
-
-.agent-flow__cell.is-expanded .agent-flow__cell-value {
-  display: block;
-  -webkit-line-clamp: unset;
-  max-height: 240px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-.agent-flow__cell.is-core.is-expanded .agent-flow__cell-value {
-  max-height: 320px;
 }
 
 .agent-flow__cell-value .is-id {
