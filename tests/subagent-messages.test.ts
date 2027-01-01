@@ -665,13 +665,17 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.match(communication, /useState<ReadonlyMap<string, PassKind>>/);
   assert.match(communication, /agent-flow-tag is-type/);
   assert.match(communication, /agent-flow-tag is-id/);
-  // The adaptive form lays out 4 / 2 / 1 cells per row by content length,
-  // folds values to 2 lines with expand / collapse, and gives the core payload
-  // a roomier reading area.
+  // The adaptive form lays out 4 / 2 / 1 cells per row by content length and
+  // shows every cell directly (no folding); the core payload gets a roomier
+  // reading area.
   assert.match(communication, /agent-flow__detail-grid/);
   assert.match(communication, /function cellSpan/);
   assert.match(communication, /is-core/);
-  assert.match(communication, /agent-flow__cell-toggle/);
+  assert.doesNotMatch(communication, /agent-flow__cell-toggle/);
+  assert.doesNotMatch(communication, /展开全部|收起全部/);
+  // Header is a left-right row: MAIN card left, close button right.
+  assert.match(communication, /agent-flow__header-row/);
+  assert.match(communication, /agent-comm-card__parent/);
   assert.match(communication, /PASS_SOURCE_LABEL/);
   assert.match(communication, /childSessionId/);
   assert.match(communication, /parentSessionId/);

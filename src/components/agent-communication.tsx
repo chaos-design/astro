@@ -10,8 +10,6 @@ import {
   Bot,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   CircleSlash,
   CircleX,
   Clock3,
@@ -139,10 +137,10 @@ function cellSpan(cell: DetailCell): 1 | 2 | 4 {
     return 4;
   }
   const width = visualWidth(cell.value);
-  if (width <= 20) {
+  if (width <= 64) {
     return 1;
   }
-  if (width <= 72) {
+  if (width <= 132) {
     return 2;
   }
   return 4;
@@ -154,17 +152,9 @@ function lineCapacity(span: 1 | 2 | 4): number {
   return span === 1 ? 22 : span === 2 ? 48 : 100;
 }
 
-/** Only long content gets expand / collapse. 下发 / 回传 are never folded —
- *  they show their content directly with a content-driven min height and a
- *  capped height that scrolls internally. */
-function isFoldable(cell: DetailCell): boolean {
-  if (cell.core) {
-    return false;
-  }
-  return visualWidth(cell.value) > 72;
-}
-
-function cellStyle(cell: DetailCell, expanded: boolean): CSSProperties {
+/** Every cell shows its content directly — no folding. The min height follows
+ *  the content; the max height scrolls inside the cell. */
+function cellStyle(cell: DetailCell): CSSProperties {
   const span = cellSpan(cell);
   const lines = Math.max(
     1,
@@ -175,54 +165,24 @@ function cellStyle(cell: DetailCell, expanded: boolean): CSSProperties {
       minHeight: `${Math.min(160, Math.max(76, lines * 20 + 36))}px`,
     };
   }
-  if (!isFoldable(cell)) {
-    return { minHeight: `${Math.min(96, Math.max(40, lines * 16 + 22))}px` };
-  }
-  return expanded
-    ? { minHeight: `${Math.min(160, Math.max(64, lines * 16 + 24))}px` }
-    : { minHeight: "44px" };
+  return {
+    minHeight: `${Math.min(120, Math.max(40, lines * 16 + 22))}px`,
+  };
 }
 
-function DetailField({
-  cell,
-  expanded,
-  onToggle,
-}: {
-  cell: DetailCell;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
+function DetailField({ cell }: { cell: DetailCell }) {
   const span = cellSpan(cell);
-  const foldable = isFoldable(cell);
   return (
     <div
       className={cn(
         "agent-flow__cell",
         `is-span-${span}`,
         cell.core && "is-core",
-        foldable && "is-foldable",
-        expanded && "is-expanded",
       )}
-      style={cellStyle(cell, expanded)}
+      style={cellStyle(cell)}
     >
       <div className="agent-flow__cell-head">
         <em>{cell.label}</em>
-        {foldable ? (
-          <button
-            aria-expanded={expanded}
-            aria-label={`${expanded ? "收起" : "展开"} ${cell.label}`}
-            className="agent-flow__cell-toggle"
-            onClick={onToggle}
-            title={expanded ? "收起" : "展开"}
-            type="button"
-          >
-            {expanded ? (
-              <ChevronUp aria-hidden="true" />
-            ) : (
-              <ChevronDown aria-hidden="true" />
-            )}
-          </button>
-        ) : null}
       </div>
       <div className="agent-flow__cell-value" title={cell.title ?? cell.value}>
         <span className={cn(looksLikeId(cell.value) && "is-id")}>
@@ -267,52 +227,51 @@ function SubagentDetail({
   );
   const seq = tab === "out" ? item.spawnSequence : item.stopSequence;
 
+  // Ordered by function into three 4-column rows: flow/position, agent
+  // identity, then state/source + payload fields — one row fewer than before.
   const cells: DetailCell[] = [
-    { label: "状态", value: state.short },
     { label: "FAN-OUT", value: describeSubagentFanout(item) },
     { label: "FAN-IN", value: faninPosition(item) },
-    { label: "TYPE", value: item.name },
-  ];
-  if (pass) {
-    cells.push({
-      label: "来源",
-      value: PASS_SOURCE_LABEL[pass.source] ?? pass.source,
-    });
-  }
-  if (item.handle) {
-    cells.push({
-      label: "AGENT",
-      value: item.handle,
-      title: `Agent id · ${item.handle}`,
-    });
-  }
-  if (item.childSessionId) {
-    cells.push({
-      label: "CHILD",
-      value: shortSessionId(item.childSessionId),
-      title: item.childSessionId,
-    });
-  }
-  if (item.parentSessionId) {
-    cells.push({
-      label: "PARENT",
-      value: shortSessionId(item.parentSessionId),
-      title: item.parentSessionId,
-    });
-  }
-  if (seq != null) {
-    cells.push({ label: "SEQ", value: `#${seq}` });
-  }
-  if (pass?.eventId) {
-    cells.push({
+    { label: "SEQ", value: seq != null ? `#${seq}` : "—" },
+    {
       label: "EVENT",
-      value: shortSessionId(pass.eventId),
-      title: pass.eventId,
-    });
-  }
-  // Captured payload fields (description / parentToolUseId / …) sit above the
-  // trigger message and the primary 下发 / 回传 payload.
-  for (const field of fields.slice(0, 10)) {
+      value: pass?.eventId ? shortSessionId(pass.eventId) : "—",
+      title: pass?.eventId ?? undefined,
+    },
+    { label: "TYPE", value: item.name },
+    {
+      label: "AGENT",
+      value: item.handle ?? "—",
+      title: item.handle ? `Agent id · ${item.handle}` : undefined,
+    },
+    {
+      label: "CHILD",
+      value: item.childSessionId
+        ? shortSessionId(item.childSessionId)
+        : "—",
+      title: item.childSessionId ?? undefined,
+    },
+    {
+      label: "PARENT",
+      value: item.parentSessionId
+        ? shortSessionId(item.parentSessionId)
+        : "—",
+      title: item.parentSessionId ?? undefined,
+    },
+    { label: "状态", value: state.short },
+    {
+      label: "来源",
+      value: pass ? PASS_SOURCE_LABEL[pass.source] ?? pass.source : "—",
+    },
+    ...fields.slice(0, 2).map(
+      (field): DetailCell => ({
+        label: field.label,
+        value: field.value,
+        title: `${field.label}: ${field.value}`,
+      }),
+    ),
+  ];
+  for (const field of fields.slice(2, 10)) {
     cells.push({
       label: field.label,
       value: field.value,
@@ -340,22 +299,6 @@ function SubagentDetail({
     });
   }
 
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const toggleCell = (label: string) =>
-    setExpanded((current) => ({ ...current, [label]: !current[label] }));
-  const foldableCells = cells.filter(isFoldable);
-  const allExpanded =
-    foldableCells.length > 0 &&
-    foldableCells.every((cell) => expanded[cell.label]);
-  const toggleAll = () => {
-    const next = !allExpanded;
-    const map: Record<string, boolean> = {};
-    for (const cell of foldableCells) {
-      map[cell.label] = next;
-    }
-    setExpanded(map);
-  };
-
   const groupRows =
     tab === "out" ? siblings : siblings.filter((link) => link.returned);
 
@@ -380,26 +323,11 @@ function SubagentDetail({
         >
           FAN-IN
         </button>
-        {foldableCells.length > 0 ? (
-          <button
-            aria-label={allExpanded ? "收起全部" : "展开全部"}
-            className="agent-flow__detail-all"
-            onClick={toggleAll}
-            type="button"
-          >
-            {allExpanded ? "收起全部" : "展开全部"}
-          </button>
-        ) : null}
       </div>
       <div className="agent-flow__detail-body">
         <div className="agent-flow__detail-grid">
           {cells.map((cell) => (
-            <DetailField
-              cell={cell}
-              expanded={Boolean(expanded[cell.label])}
-              key={cell.label}
-              onToggle={() => toggleCell(cell.label)}
-            />
+            <DetailField cell={cell} key={cell.label} />
           ))}
         </div>
         {groupRows.length > 1 ? (
@@ -530,21 +458,19 @@ const SubagentCard = memo(function SubagentCard({
                   <b>{item.handle}</b>
                 </span>
               ) : null}
-              <span className="agent-comm-card__trigger-line">
-                <span className="agent-comm-card__meta-item">
-                  触发：{item.parentMessageTitle ?? "未捕获"}
-                  {item.spawnSequence
-                    ? ` · ${formatLogSequence(item.spawnSequence)}`
-                    : ""}
+              {item.parentSessionId ? (
+                <span
+                  className="agent-comm-card__parent"
+                  title={item.parentSessionId}
+                >
+                  父会话 <b>{shortSessionId(item.parentSessionId)}</b>
                 </span>
-                {item.parentSessionId ? (
-                  <span
-                    className="agent-comm-card__parent"
-                    title={item.parentSessionId}
-                  >
-                    父会话 <b>{shortSessionId(item.parentSessionId)}</b>
-                  </span>
-                ) : null}
+              ) : null}
+              <span className="agent-comm-card__meta-item agent-comm-card__meta-trigger">
+                触发：{item.parentMessageTitle ?? "未捕获"}
+                {item.spawnSequence
+                  ? ` · ${formatLogSequence(item.spawnSequence)}`
+                  : ""}
               </span>
             </span>
             <span className="agent-comm-card__data">
@@ -688,7 +614,55 @@ export function AgentFlowPopoverBody({
   return (
     <div className="agent-flow">
       <header className="agent-flow__fixed">
-        <div className="agent-flow__header-bar">
+        <div className="agent-flow__header-row">
+          {/* The main-agent card doubles as the "back to MAIN" affordance:
+              when a child session is open a click lands on the main session;
+              when main is already open it is the highlighted current row. */}
+          <button
+            aria-current={mainActive ? "true" : undefined}
+            className={cn("agent-comm-main-card", mainActive && "is-active")}
+            onClick={backToMain}
+            title={
+              mainActive
+                ? `当前正在查看 MAIN · ${identity.name}`
+                : `回到 MAIN · ${identity.name}`
+            }
+            type="button"
+          >
+            <span className="agent-comm-main-card__avatar">
+              <Bot aria-hidden="true" />
+            </span>
+            <span className="agent-comm-main-card__body">
+              <strong className="agent-flow-tag is-main">
+                <em>MAIN ·</em>
+                <b>{identity.name}</b>
+              </strong>
+              <span>主 Agent · 当前流程</span>
+            </span>
+            <span className="agent-comm-main-card__stats">
+              <span className="agent-flow-tag is-fanout">
+                <em>FAN-OUT</em>
+                <b>{fanout.length}</b>
+              </span>
+              <span className="agent-flow-tag is-fanin">
+                <em>FAN-IN</em>
+                <b>
+                  {returned}/{fanout.length}
+                </b>
+              </span>
+              <span className="agent-flow-tag is-out">
+                <em>↓ 下发</em>
+                <b>{outbound}</b>
+              </span>
+              <span className="agent-flow-tag is-in">
+                <em>↑ 回传</em>
+                <b>{inbound}</b>
+              </span>
+            </span>
+            {mainActive ? (
+              <Check aria-hidden="true" className="agent-comm-main-card__check" />
+            ) : null}
+          </button>
           <button
             aria-label="关闭 SUB AGENTS"
             className="agent-flow__close"
@@ -699,54 +673,6 @@ export function AgentFlowPopoverBody({
             <X aria-hidden="true" />
           </button>
         </div>
-        {/* The main-agent card doubles as the "back to MAIN" affordance: when
-            a child session is open a click lands on the main session; when
-            main is already open it is the highlighted current row. */}
-        <button
-          aria-current={mainActive ? "true" : undefined}
-          className={cn("agent-comm-main-card", mainActive && "is-active")}
-          onClick={backToMain}
-          title={
-            mainActive
-              ? `当前正在查看 MAIN · ${identity.name}`
-              : `回到 MAIN · ${identity.name}`
-          }
-          type="button"
-        >
-          <span className="agent-comm-main-card__avatar">
-            <Bot aria-hidden="true" />
-          </span>
-          <span className="agent-comm-main-card__body">
-            <strong className="agent-flow-tag is-main">
-              <em>MAIN ·</em>
-              <b>{identity.name}</b>
-            </strong>
-            <span>主 Agent · 当前流程</span>
-          </span>
-          <span className="agent-comm-main-card__stats">
-            <span className="agent-flow-tag is-fanout">
-              <em>FAN-OUT</em>
-              <b>{fanout.length}</b>
-            </span>
-            <span className="agent-flow-tag is-fanin">
-              <em>FAN-IN</em>
-              <b>
-                {returned}/{fanout.length}
-              </b>
-            </span>
-            <span className="agent-flow-tag is-out">
-              <em>↓ 下发</em>
-              <b>{outbound}</b>
-            </span>
-            <span className="agent-flow-tag is-in">
-              <em>↑ 回传</em>
-              <b>{inbound}</b>
-            </span>
-          </span>
-          {mainActive ? (
-            <Check aria-hidden="true" className="agent-comm-main-card__check" />
-          ) : null}
-        </button>
       </header>
       <ul className="agent-comm-list">
         {fanout.length === 0 ? (
