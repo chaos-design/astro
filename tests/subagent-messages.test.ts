@@ -630,10 +630,9 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.doesNotMatch(communication, /agent-comm-panel is-child/);
   assert.match(communication, /agent-transcript__subagent-pill/);
   assert.match(communication, /agent-comm-menu/);
-  // The panel is titled "SUB AGENTS" (all-caps, like the other chrome); the
-  // old "SUB AGENT TASKS" caption is gone (the list is obviously sub-agent
-  // tasks).
+  // The panel's header caption is gone; the pills read "SUB AGENTS" uniformly.
   assert.match(communication, /<span>SUB AGENTS<\/span>/);
+  assert.doesNotMatch(communication, /agent-comm-menu__head/);
   assert.doesNotMatch(communication, /AGENT FLOW/);
   assert.doesNotMatch(communication, /SUB AGENT TASKS/);
   assert.match(communication, /<PopoverTrigger/);
@@ -654,14 +653,18 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   // highlighted in the list; tag chips carry the sub-agent type and its id.
   assert.match(communication, /回到 MAIN/);
   assert.match(communication, /agent-comm-card", active && "is-active"/);
-  assert.match(communication, /<PassHoverCard/);
-  assert.match(communication, /agent-pass-tip/);
+  // The old hover card is gone; clicking a 下发 / 回传 line expands an inline
+  // FAN-OUT / FAN-IN detail with two tabs inside the panel.
+  assert.doesNotMatch(communication, /<PassHoverCard/);
+  assert.doesNotMatch(communication, /onMouseEnter/);
+  assert.match(communication, /<SubagentDetail/);
+  assert.match(communication, /agent-flow__detail-tabs/);
+  assert.match(communication, /role="tab"/);
   assert.match(communication, /agent-flow-tag is-type/);
   assert.match(communication, /agent-flow-tag is-id/);
   assert.match(communication, /"is-direction"/);
-  // The hover card carries more dimensions than the text: state + capture
-  // source, positions / identities / session ids / seq / event, the trigger
-  // message, and the fields (short as chips, long as rows, text deduplicated).
+  // The detail carries the sub Agent's identity, capture source, positions,
+  // session ids / seq / event, trigger message, and the payload fields.
   assert.match(communication, /agent-pass-tip__state/);
   assert.match(communication, /agent-pass-tip__meta/);
   assert.match(communication, /agent-pass-tip__trigger/);
@@ -674,12 +677,17 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.match(communication, /下发 · 主 → 子/);
   assert.match(communication, /回传 · 子 → 主/);
   assert.match(communication, /describeSubagentFanout/);
-  assert.match(communication, /describeSubagentFanin/);
+  assert.match(communication, /没有子 Agent 任务/);
+  // Every card stays clickable (including running children) with a fallback to
+  // the parent session when there is no independent child session row.
+  assert.match(communication, /childKey \?\? item\.parentSessionKey \?\? fallbackSessionKey/);
+  assert.match(communication, /const SubagentCard = memo\(/);
   assert.match(communication, /没有子 Agent 任务/);
   assert.match(communication, /agent-flow__fixed/);
   assert.match(styles, /\.agent-header-block \{/);
   assert.match(styles, /\.agent-comm-card \{/);
-  assert.match(styles, /\.agent-pass-tip \{/);
+  assert.match(styles, /\.agent-flow__detail \{/);
+  assert.match(styles, /\.agent-comm-card__state \{/);
   assert.match(styles, /\.agent-flow-tag \{/);
 });
 

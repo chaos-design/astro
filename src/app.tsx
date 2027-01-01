@@ -5004,7 +5004,7 @@ const ReplayFooter = memo(function ReplayFooter({
                     type="button"
                   >
                     <GitFork />
-                    <span>SUB AGENT</span>
+                    <span>SUB AGENTS</span>
                   </button>
                 ) : null}
               </div>

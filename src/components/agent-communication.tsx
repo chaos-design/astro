@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   Bot,
   Check,
@@ -8,6 +8,7 @@ import {
   Clock3,
   GitFork,
   LoaderCircle,
+  X,
 } from "lucide-react";
 
 import {
@@ -17,7 +18,6 @@ import {
 } from "@/components/ui/popover";
 import { agentReturnState } from "@/components/agent-scope-switcher";
 import {
-  describeSubagentFanin,
   describeSubagentFanout,
   sessionAgentSummary,
   type MessageDataPass,
@@ -55,7 +55,9 @@ function shortSessionId(id: string): string {
 /** Compact FAN-IN position for the tag chips; a pending child has no index
  *  yet, so the chip says PENDING instead of the long explanatory sentence. */
 function faninPosition(item: SubagentMessageLink): string {
-  return item.returned && item.fanin ? describeSubagentFanin(item) : "PENDING";
+  return item.returned && item.fanin
+    ? `${item.fanin.index}/${item.fanin.total}`
+    : "PENDING";
 }
 
 /** State glyph + short label of a delegated child. The leading icon in each
@@ -84,18 +86,7 @@ function looksLikeId(value: string): boolean {
 
 type PassKind = "out" | "in";
 
-type PassHoverAnchor = {
-  item: SubagentMessageLink;
-  kind: PassKind;
-  /** Trigger geometry relative to the Sub Agents panel root, in px. */
-  top: number;
-  bottom: number;
-  centerX: number;
-  rootWidth: number;
-  rootHeight: number;
-};
-
-/** Where the captured data side came from, phrased for the hover card. */
+/** Where the captured data side came from, phrased for the expanded detail. */
 const PASS_SOURCE_LABEL: Record<MessageDataPass["source"], string> = {
   spawn: "触发载荷",
   "child-prompt": "子 Agent 指令",
@@ -103,23 +94,35 @@ const PASS_SOURCE_LABEL: Record<MessageDataPass["source"], string> = {
   "child-reply": "子 Agent 回复",
 };
 
-/** The hover card for one data direction (下发 / 回传). One unified structure
- *  for both directions, styled after the run-history hover card: a flat card
- *  of label rows — direction + state + capture source on top, then the
- *  position / identity rows (FAN-OUT, FAN-IN, TYPE, AGENT, CHILD, PARENT,
- *  SEQ, EVENT), the triggering message, and the captured payload as primary
- *  text plus labelled field rows. Rendered inside the Sub Agents panel (not
- *  in a body portal) and fully pointer-transparent, so it can never swallow
- *  clicks aimed at the task cards beneath it. */
-function PassHoverCard({
-  anchor,
+type DetailSelection = {
+  key: string;
+  tab: PassKind;
+};
+
+/**
+ * Inline detail of one selected sub Agent, expanded inside the Sub Agents
+ * panel (never a second floating window, never a hover card). Two tabs —
+ * FAN-OUT (下发 · 主 → 子) and FAN-IN (回传 · 子 → 主) — carry the sub
+ * Agent's identity, the captured payload of that direction, and the sibling
+ * group positions. Scrolls inside a capped height.
+ */
+function SubagentDetail({
+  item,
+  tab,
+  siblings,
+  focusSibling,
+  onTabChange,
+  onClose,
 }: {
-  anchor: PassHoverAnchor;
+  item: SubagentMessageLink;
+  tab: PassKind;
+  siblings: readonly SubagentMessageLink[];
+  focusSibling: (link: SubagentMessageLink, tab: PassKind) => void;
+  onTabChange: (tab: PassKind) => void;
+  onClose: () => void;
 }) {
-  const { item, kind } = anchor;
-  const pass = kind === "out" ? item.outbound : item.inbound;
-  const pending = kind === "in" && !item.returned;
-  const heading = kind === "out" ? "下发 · 主 → 子" : "回传 · 子 → 主";
+  const pass = tab === "out" ? item.outbound : item.inbound;
+  const heading = tab === "out" ? "下发 · 主 → 子" : "回传 · 子 → 主";
   const state = stateVisual(item);
   const text = pass?.text?.replace(/\s+/g, " ").trim() || "";
   // A field that repeats the primary text (e.g. the `error` key mirroring the
@@ -127,24 +130,7 @@ function PassHoverCard({
   const fields = (pass?.fields ?? []).filter(
     (field) => field.value.replace(/\s+/g, " ").trim() !== text,
   );
-  const seq = kind === "out" ? item.spawnSequence : item.stopSequence;
-
-  const width = Math.min(560, Math.max(340, anchor.rootWidth - 40));
-  const left = Math.min(
-    Math.max(anchor.centerX - width / 2, 12),
-    Math.max(12, anchor.rootWidth - width - 12),
-  );
-  // One placement rule for both directions: open above the hovered line,
-  // inside the panel. When the line sits too close to the top the card flips
-  // underneath (if there is more room there), and the card's height is capped
-  // to the room on the chosen side so it never spills outside the popup.
-  const roomAbove = anchor.top - 10;
-  const roomBelow = anchor.rootHeight - anchor.bottom - 10;
-  const below = roomAbove < 380 && roomBelow > roomAbove;
-  const room = Math.max(200, Math.min(560, below ? roomBelow : roomAbove));
-  const style: CSSProperties = below
-    ? { left, top: anchor.bottom + 6, width, maxHeight: room }
-    : { left, bottom: anchor.rootHeight - anchor.top + 6, width, maxHeight: room };
+  const seq = tab === "out" ? item.spawnSequence : item.stopSequence;
 
   const metaRows: Array<[string, string, string | undefined]> = [
     ["FAN-OUT", describeSubagentFanout(item), undefined],
@@ -175,100 +161,173 @@ function PassHoverCard({
     metaRows.push(["EVENT", shortSessionId(pass.eventId), pass.eventId]);
   }
 
+  const groupRows =
+    tab === "out" ? siblings : siblings.filter((link) => link.returned);
+
   return (
-    <div className="agent-pass-tip" role="tooltip" style={style}>
-      <div className="agent-pass-tip__head">
-        <span
-          className={cn(
-            "agent-flow-tag",
-            "is-direction",
-            kind === "out" ? "is-out" : "is-in",
-          )}
+    <div className="agent-flow__detail" role="region" aria-label="Sub Agents 详情">
+      <div className="agent-flow__detail-tabs">
+        <button
+          aria-selected={tab === "out"}
+          className={cn("agent-flow__detail-tab", tab === "out" && "is-active")}
+          onClick={() => onTabChange("out")}
+          role="tab"
+          type="button"
         >
-          <b>{heading}</b>
-        </span>
-        <span
-          className="agent-pass-tip__state"
-          data-state={state.state}
-          title={state.title}
+          FAN-OUT
+        </button>
+        <button
+          aria-selected={tab === "in"}
+          className={cn("agent-flow__detail-tab", tab === "in" && "is-active")}
+          onClick={() => onTabChange("in")}
+          role="tab"
+          type="button"
         >
-          {state.short}
-        </span>
-        {pass ? (
-          <span className="agent-flow-tag is-source">
-            <em>来源</em>
-            <b>{PASS_SOURCE_LABEL[pass.source] ?? pass.source}</b>
+          FAN-IN
+        </button>
+        <button
+          aria-label="收起详情"
+          className="agent-flow__detail-close"
+          onClick={onClose}
+          type="button"
+        >
+          <X aria-hidden="true" />
+        </button>
+      </div>
+      <div className="agent-flow__detail-body">
+        <div className="agent-flow__detail-head">
+          <span
+            className={cn(
+              "agent-flow-tag",
+              "is-direction",
+              tab === "out" ? "is-out" : "is-in",
+            )}
+          >
+            <b>{heading}</b>
           </span>
+          <span
+            className="agent-pass-tip__state"
+            data-state={state.state}
+            title={state.title}
+          >
+            {state.short}
+          </span>
+          {pass ? (
+            <span className="agent-flow-tag is-source">
+              <em>来源</em>
+              <b>{PASS_SOURCE_LABEL[pass.source] ?? pass.source}</b>
+            </span>
+          ) : null}
+        </div>
+        <div className="agent-pass-tip__meta">
+          {metaRows.map(([label, value, title]) => (
+            <div className="agent-pass-tip__row" key={label} title={title}>
+              <em>{label}</em>
+              <b className={looksLikeId(value) ? "is-id" : undefined}>{value}</b>
+            </div>
+          ))}
+        </div>
+        <div className="agent-pass-tip__trigger">
+          <em>触发消息</em>
+          <span title={item.parentMessageTitle ?? undefined}>
+            {item.parentMessageTitle ?? "未捕获触发消息"}
+            {item.spawnSequence
+              ? ` · ${formatLogSequence(item.spawnSequence)}`
+              : ""}
+          </span>
+        </div>
+        {pass ? (
+          text || fields.length > 0 ? (
+            <>
+              {text ? <p className="agent-pass-tip__text">{text}</p> : null}
+              {fields.slice(0, 10).map((field) => (
+                <div
+                  className="agent-pass-tip__row"
+                  key={field.label}
+                  title={`${field.label}: ${field.value}`}
+                >
+                  <em>{field.label}</em>
+                  <b className={looksLikeId(field.value) ? "is-id" : undefined}>
+                    {field.value}
+                  </b>
+                </div>
+              ))}
+            </>
+          ) : (
+            <p className="agent-pass-tip__text is-empty">仅捕获到归因键</p>
+          )
+        ) : (
+          <p className="agent-pass-tip__text is-empty">
+            {tab === "in" && !item.returned
+              ? "等待返回（尚未捕获 SubagentStop）"
+              : "未捕获数据"}
+          </p>
+        )}
+        {groupRows.length > 1 ? (
+          <div className="agent-flow__detail-group">
+            <div className="agent-flow__detail-group-title">
+              {tab === "out" ? "FAN-OUT 同批派发" : "FAN-IN 同批回收"}
+            </div>
+            {groupRows.map((link) => {
+              const s = stateVisual(link);
+              return (
+                <button
+                  className={cn(
+                    "agent-flow__detail-sibling",
+                    link.key === item.key && "is-active",
+                  )}
+                  key={link.key}
+                  onClick={() => focusSibling(link, tab)}
+                  type="button"
+                >
+                  <s.Icon aria-hidden="true" />
+                  <span className="agent-flow__detail-sibling-state">
+                    {s.short}
+                  </span>
+                  <span className="agent-flow__detail-sibling-name">
+                    {link.description || link.name}
+                  </span>
+                  <span className="agent-flow__detail-sibling-pos">
+                    {tab === "out"
+                      ? describeSubagentFanout(link)
+                      : faninPosition(link)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         ) : null}
       </div>
-      <div className="agent-pass-tip__meta">
-        {metaRows.map(([label, value, title]) => (
-          <div className="agent-pass-tip__row" key={label} title={title}>
-            <em>{label}</em>
-            <b className={looksLikeId(value) ? "is-id" : undefined}>{value}</b>
-          </div>
-        ))}
-      </div>
-      <div className="agent-pass-tip__trigger">
-        <em>触发消息</em>
-        <span title={item.parentMessageTitle ?? undefined}>
-          {item.parentMessageTitle ?? "未捕获触发消息"}
-          {item.spawnSequence
-            ? ` · ${formatLogSequence(item.spawnSequence)}`
-            : ""}
-        </span>
-      </div>
-      {pass ? (
-        text || fields.length > 0 ? (
-          <>
-            {text ? <p className="agent-pass-tip__text">{text}</p> : null}
-            {fields.slice(0, 10).map((field) => (
-              <div
-                className="agent-pass-tip__row"
-                key={field.label}
-                title={`${field.label}: ${field.value}`}
-              >
-                <em>{field.label}</em>
-                <b className={looksLikeId(field.value) ? "is-id" : undefined}>
-                  {field.value}
-                </b>
-              </div>
-            ))}
-          </>
-        ) : (
-          <p className="agent-pass-tip__text is-empty">仅捕获到归因键</p>
-        )
-      ) : (
-        <p className="agent-pass-tip__text is-empty">
-          {pending ? "等待返回（尚未捕获 SubagentStop）" : "未捕获数据"}
-        </p>
-      )}
     </div>
   );
 }
 
-function SubagentCard({
+const SubagentCard = memo(function SubagentCard({
   item,
   active,
+  fallbackSessionKey,
+  detailTab,
   onOpenSession,
   onClose,
-  onHoverPass,
-  onLeavePass,
+  onSelectDetail,
 }: {
   item: SubagentMessageLink;
   /** True when this child session is the one currently open. */
   active: boolean;
+  /** Landing session when the child has no independent session row. */
+  fallbackSessionKey: string;
+  /** Which tab is expanded on this card, or null when collapsed. */
+  detailTab: PassKind | null;
   onOpenSession?: (sessionKey: string) => void;
   onClose?: () => void;
-  onHoverPass: (
-    item: SubagentMessageLink,
-    kind: PassKind,
-    element: HTMLElement,
-  ) => void;
-  onLeavePass: () => void;
+  onSelectDetail: (item: SubagentMessageLink, tab: PassKind) => void;
 }) {
   const childKey = item.childSessionKey;
-  const clickable = Boolean(childKey && onOpenSession);
+  // Every card stays clickable, even while running: with no independent child
+  // session the spawn / stop record lives in the parent session, so the click
+  // lands there instead of disabling the card.
+  const targetKey = childKey ?? item.parentSessionKey ?? fallbackSessionKey;
+  const clickable = Boolean(targetKey && onOpenSession);
   const state = stateVisual(item);
   const cardLabel = `${clickable ? "查看子 Agent 消息" : "无独立会话"} · ${item.description || item.name} · ${state.text}`;
   return (
@@ -280,8 +339,8 @@ function SubagentCard({
         disabled={!clickable}
         onClick={() => {
           onClose?.();
-          if (childKey) {
-            onOpenSession?.(childKey);
+          if (targetKey) {
+            onOpenSession?.(targetKey);
           }
         }}
         type="button"
@@ -297,17 +356,6 @@ function SubagentCard({
         </span>
         <span className="agent-comm-card__body">
           <span className="agent-comm-card__line">
-            <strong className="agent-comm-card__title">
-              {item.description || item.name}
-            </strong>
-            <span className="agent-flow-tag is-fanout">
-              <em>FAN-OUT</em>
-              <b>{describeSubagentFanout(item)}</b>
-            </span>
-            <span className="agent-flow-tag is-fanin">
-              <em>FAN-IN</em>
-              <b>{faninPosition(item)}</b>
-            </span>
             <span
               className={cn(
                 "agent-comm-card__state",
@@ -317,6 +365,9 @@ function SubagentCard({
             >
               {state.short}
             </span>
+            <strong className="agent-comm-card__title">
+              {item.description || item.name}
+            </strong>
           </span>
           <span className="agent-comm-card__meta">
             {/* Everything below the main card is a sub-agent task, so the
@@ -352,25 +403,32 @@ function SubagentCard({
           </span>
           <span className="agent-comm-card__data">
             <span
-              className={cn("agent-comm-card__pass", "is-out")}
-              onMouseEnter={(event) =>
-                onHoverPass(item, "out", event.currentTarget)
-              }
-              onMouseLeave={onLeavePass}
+              aria-expanded={detailTab === "out"}
+              className={cn(
+                "agent-comm-card__pass",
+                "is-out",
+                detailTab === "out" && "is-expanded",
+              )}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectDetail(item, "out");
+              }}
             >
               ↓ 下发：
               {passSnippet(item.outbound, false, 110)}
             </span>
             <span
+              aria-expanded={detailTab === "in"}
               className={cn(
                 "agent-comm-card__pass",
                 "is-in",
                 !item.returned && "is-pending",
+                detailTab === "in" && "is-expanded",
               )}
-              onMouseEnter={(event) =>
-                onHoverPass(item, "in", event.currentTarget)
-              }
-              onMouseLeave={onLeavePass}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectDetail(item, "in");
+              }}
             >
               ↑ 回传：
               {passSnippet(item.inbound, !item.returned, 110)}
@@ -380,13 +438,13 @@ function SubagentCard({
       </button>
     </li>
   );
-}
+});
 
 /**
- * The Sub Agents floating panel: one fixed (non-scrolling) header block with
- * the title and the clickable main-agent card, followed by the scrollable
- * task cards. The selected sub-agent is highlighted in the
- * list; clicking the main card (or any card) switches the open session.
+ * The Sub Agents floating panel: one fixed (non-scrolling) main-agent card,
+ * followed by the scrollable task cards. Selecting a task's 下发 / 回传 row
+ * expands its FAN-OUT / FAN-IN detail inline in the panel — no nested floating
+ * window, no hover card. Clicking the card itself opens that child session.
  * Shared by the AGENT RECORD status-bar pill and the bottom Agent tray
  * popover in topology / trajectory, so every view reads the same panel.
  */
@@ -413,58 +471,46 @@ export function AgentFlowPopoverBody({
     (activeSessionKey === identity.sessionKey || !active);
   const activeChildKey =
     active?.identity.role === "subagent" ? active.identity.sessionKey : null;
+  const [detail, setDetail] = useState<DetailSelection | null>(null);
+  // Keep the card callbacks referentially stable across panel renders so
+  // memo(SubagentCard) only re-renders the card whose detail changed.
+  const callbacksRef = useRef({ onOpenSession, onClose });
+  callbacksRef.current = { onOpenSession, onClose };
+  const stableOpen = useCallback((key: string) => {
+    callbacksRef.current.onOpenSession?.(key);
+  }, []);
+  const stableClose = useCallback(() => {
+    callbacksRef.current.onClose?.();
+  }, []);
 
-  const flowRef = useRef<HTMLDivElement>(null);
-  const [hoverPass, setHoverPass] = useState<PassHoverAnchor | null>(null);
-  const hoverTimerRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (hoverTimerRef.current !== null) {
-        window.clearTimeout(hoverTimerRef.current);
-      }
+  const onSelectDetail = useCallback(
+    (item: SubagentMessageLink, tab: PassKind) => {
+      setDetail((current) =>
+        current && current.key === item.key && current.tab === tab
+          ? null
+          : { key: item.key, tab },
+      );
     },
     [],
   );
-  const openPassHover = (
-    item: SubagentMessageLink,
-    kind: PassKind,
-    element: HTMLElement,
-  ) => {
-    const root = flowRef.current?.getBoundingClientRect();
-    if (!root) {
-      return;
-    }
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-    const rect = element.getBoundingClientRect();
-    setHoverPass({
-      item,
-      kind,
-      top: rect.top - root.top,
-      bottom: rect.bottom - root.top,
-      centerX: rect.left - root.left + rect.width / 2,
-      rootWidth: root.width,
-      rootHeight: root.height,
-    });
-  };
-  const closePassHover = () => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-    }
-    hoverTimerRef.current = window.setTimeout(() => {
-      hoverTimerRef.current = null;
-      setHoverPass(null);
-    }, 60);
-  };
-  const clearPassHover = () => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-    setHoverPass((current) => (current ? null : current));
-  };
+  const onDetailTabChange = useCallback((tab: PassKind) => {
+    setDetail((current) => (current ? { ...current, tab } : current));
+  }, []);
+  const onDetailClose = useCallback(() => setDetail(null), []);
+
+  const selectedItem = useMemo(
+    () => (detail ? fanout.find((item) => item.key === detail.key) ?? null : null),
+    [detail, fanout],
+  );
+  const siblings = useMemo(
+    () =>
+      selectedItem
+        ? fanout.filter(
+            (link) => link.fanout.groupKey === selectedItem.fanout.groupKey,
+          )
+        : [],
+    [selectedItem, fanout],
+  );
 
   const backToMain = () => {
     if (mainActive || !onOpenSession) {
@@ -475,11 +521,8 @@ export function AgentFlowPopoverBody({
   };
 
   return (
-    <div className="agent-flow" ref={flowRef}>
+    <div className="agent-flow">
       <header className="agent-flow__fixed">
-        <div className="agent-comm-menu__head">
-          <span>SUB AGENTS</span>
-        </div>
         {/* The main-agent card doubles as the "back to MAIN" affordance: when
             a child session is open a click lands on the main session; when
             main is already open it is the highlighted current row. */}
@@ -529,29 +572,39 @@ export function AgentFlowPopoverBody({
           ) : null}
         </button>
       </header>
-      <ul
-        className="agent-comm-list"
-        onScroll={clearPassHover}
-      >
+      <ul className="agent-comm-list">
         {fanout.length === 0 ? (
           <li className="agent-comm-empty">没有子 Agent 任务</li>
         ) : (
-          fanout.map((item) => (
-            <SubagentCard
-              active={Boolean(
-                activeChildKey && item.childSessionKey === activeChildKey,
-              )}
-              item={item}
-              key={item.key}
-              onClose={onClose}
-              onHoverPass={openPassHover}
-              onLeavePass={closePassHover}
-              onOpenSession={onOpenSession}
-            />
-          ))
+          fanout.map((item) => {
+            const detailTab = detail?.key === item.key ? detail.tab : null;
+            return (
+              <SubagentCard
+                active={Boolean(
+                  activeChildKey && item.childSessionKey === activeChildKey,
+                )}
+                detailTab={detailTab}
+                fallbackSessionKey={identity.sessionKey}
+                item={item}
+                key={item.key}
+                onClose={stableClose}
+                onOpenSession={stableOpen}
+                onSelectDetail={onSelectDetail}
+              />
+            );
+          })
         )}
       </ul>
-      {hoverPass ? <PassHoverCard anchor={hoverPass} /> : null}
+      {selectedItem && detail ? (
+        <SubagentDetail
+          focusSibling={onSelectDetail}
+          item={selectedItem}
+          onClose={onDetailClose}
+          onTabChange={onDetailTabChange}
+          siblings={siblings}
+          tab={detail.tab}
+        />
+      ) : null}
     </div>
   );
 }
@@ -607,7 +660,7 @@ export function AgentCommunicationPanel({
               type="button"
             >
               <GitFork aria-hidden="true" />
-              <span>SUB AGENT</span>
+              <span>SUB AGENTS</span>
               <span className="agent-transcript__subagent-count">
                 {Math.max(position + 1, 1)}/{siblings.length}
               </span>
@@ -637,8 +690,8 @@ export function AgentCommunicationPanel({
     <div className="agent-transcript__subagent-anchor">
       {/* Pinned in the AGENT RECORD status bar beside the todos pill when
           sub-agents exist. Clicking opens the Sub Agents panel: clickable
-          main card + one card per child with fan-out / fan-in, status, agent
-          id and both data directions. */}
+          main card + one card per child with status, agent id and both data
+          directions. */}
       <Popover onOpenChange={setOpen} open={open}>
         <PopoverTrigger asChild>
           <button
@@ -649,11 +702,11 @@ export function AgentCommunicationPanel({
               "agent-transcript__subagent-pill",
               open && "is-open",
             )}
-            title={`查看 Sub Agent 详情：${fanout.length} 个子任务、已返回 ${returned}/${fanout.length}`}
+            title={`查看 Sub Agents 详情：${fanout.length} 个子任务、已返回 ${returned}/${fanout.length}`}
             type="button"
           >
             <GitFork aria-hidden="true" />
-            <span>SUB AGENT</span>
+            <span>SUB AGENTS</span>
             <span className="agent-transcript__subagent-count">
               {returned}/{fanout.length}
             </span>

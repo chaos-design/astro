@@ -14253,25 +14253,6 @@ pre,
   list-style: none;
 }
 
-.agent-comm-menu__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 0 7px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted-soft);
-  font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.agent-comm-menu__head > span:first-child {
-  color: var(--text-strong);
-  letter-spacing: 0.08em;
-}
-
 /* Main-agent summary card at the top of the combined AGENT FLOW panel. */
 /* The main-agent card is also the "back to MAIN" action when a child is
    open, and the highlighted current row when MAIN is already the open one. */
@@ -14478,7 +14459,7 @@ pre,
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  color: var(--text-strong);
+  color: color-mix(in srgb, var(--amber) 92%, var(--text));
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   font-weight: 700;
@@ -14486,9 +14467,17 @@ pre,
   white-space: nowrap;
 }
 
+/* Fixed-width status pill: every state label (已返回 / 运行中 / 等待中 /
+   失败 / 已终止 / 已完成) occupies the same horizontal footprint so the
+   agent name that follows never shifts when the state changes. */
 .agent-comm-card__state {
+  display: inline-flex;
+  width: 44px;
+  height: 16px;
   flex: none;
-  padding: 0 5px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
   border-radius: 999px;
   font-family: var(--font-mono, monospace);
   font-size: 9px;
@@ -14552,19 +14541,19 @@ pre,
   transition: background 120ms ease;
 }
 
-/* The hovered pass line must read as the hover card's anchor: a clear tinted
-   band on the exact line the pointer is over. */
-.agent-comm-card__pass:hover {
+/* Clicking a pass line expands its FAN-OUT / FAN-IN detail inline; the active
+   line carries a tinted band, no hover-only floating card. */
+.agent-comm-card__pass.is-expanded {
   background: color-mix(in srgb, var(--violet) 16%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--violet) 34%, transparent);
 }
 
-.agent-comm-card__pass.is-out:hover {
+.agent-comm-card__pass.is-out.is-expanded {
   background: color-mix(in srgb, var(--amber) 14%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 34%, transparent);
 }
 
-.agent-comm-card__pass.is-in:hover {
+.agent-comm-card__pass.is-in.is-expanded {
   background: color-mix(in srgb, var(--cyan) 14%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 34%, transparent);
 }
@@ -14744,42 +14733,153 @@ pre,
   color: color-mix(in srgb, var(--teal) 88%, var(--text));
 }
 
-/* Hover card for one 下发 / 回传 line. It is positioned inside the AGENT FLOW
-   panel (absolute, relative to .agent-flow), never in a body portal, so it
-   cannot spill outside the popup. Both directions share one layout: FAN-OUT
-   on the left, the direction title in the middle, FAN-IN on the right. */
-.agent-pass-tip {
-  position: absolute;
-  z-index: 4;
+/* Inline FAN-OUT / FAN-IN detail of the selected sub Agent. It lives in the
+   normal flow of the Sub Agents panel below the card list, capped to a max
+   height so its own body scrolls — no nested floating window, no hover card. */
+.agent-flow__detail {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  max-height: 320px;
+  flex-direction: column;
+  border-top: 1px solid color-mix(in srgb, var(--violet) 44%, var(--line-bright));
+  background: color-mix(in srgb, var(--panel) 97%, var(--violet) 5%);
+}
+
+.agent-flow__detail-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.agent-flow__detail-tab {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-soft);
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-flow__detail-tab.is-active {
+  border-color: color-mix(in srgb, var(--violet) 52%, var(--line-bright));
+  background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
+  color: color-mix(in srgb, var(--violet) 88%, var(--text));
+}
+
+.agent-flow__detail-close {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-soft);
+  cursor: pointer;
+}
+
+.agent-flow__detail-close svg {
+  width: 12px;
+  height: 12px;
+}
+
+.agent-flow__detail-body {
   display: flex;
   min-width: 0;
-  max-height: 560px;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 10px 12px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  border: 1px solid color-mix(in srgb, var(--violet) 44%, var(--line-bright));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--panel) 97%, var(--violet) 5%);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 52%);
-  /* A pure readout: the card is pointer-transparent so it can never swallow
-     a click aimed at the task card beneath it — hovering the 下发 / 回传
-     line opens it, leaving the line closes it. */
-  pointer-events: none;
-  animation: agent-pass-tip-in 120ms ease-out;
 }
 
-@keyframes agent-pass-tip-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.agent-flow__detail-head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-flow__detail-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.agent-flow__detail-group-title {
+  color: var(--muted-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-flow__detail-sibling {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel-raised) 46%, transparent);
+  color: var(--text);
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  text-align: left;
+}
+
+.agent-flow__detail-sibling.is-active {
+  border-color: color-mix(in srgb, var(--violet) 50%, var(--line-bright));
+  background: color-mix(in srgb, var(--violet) 12%, var(--panel-raised));
+}
+
+.agent-flow__detail-sibling svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--teal);
+}
+
+.agent-flow__detail-sibling-state {
+  width: 40px;
+  flex: none;
+  color: var(--muted-soft);
+  font-size: 8px;
+}
+
+.agent-flow__detail-sibling-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-flow__detail-sibling-pos {
+  flex: none;
+  color: var(--violet);
+  font-size: 8px;
 }
 
 .agent-pass-tip__head {
@@ -14825,7 +14925,7 @@ pre,
   color: var(--red);
 }
 
-.agent-pass-tip__head .agent-flow-tag.is-source {
+.agent-flow__detail-head .agent-flow-tag.is-source {
   margin-left: auto;
 }
 
