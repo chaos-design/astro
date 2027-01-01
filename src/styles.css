@@ -1227,6 +1227,15 @@ pre,
   background: color-mix(in srgb, var(--panel-raised) 26%, transparent);
 }
 
+/* The restart confirmation is an in-app modal, never a native alert: the
+   actions row hugs the right edge and the 重启 button carries the accent. */
+.restart-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .service-card__hint {
   margin: 0;
   color: var(--muted-soft);
@@ -9978,17 +9987,13 @@ pre,
   transform: scale(0.94);
 }
 
-/* Open: the teal border + tint is the whole signal. No glow — the tray that
-   rises above the button is the focus, not a halo around the icon. */
+/* Open: the teal border + tint is the whole signal — a flat highlight, no
+   glow and no icon pose. The raised tray is the focus, not the button. */
 .timeline-footer__fn-btn.is-agent.is-open {
   border-color: color-mix(in srgb, var(--teal) 58%, transparent);
   color: var(--teal);
   background: color-mix(in srgb, var(--teal) 14%, transparent);
   box-shadow: none;
-}
-
-.timeline-footer__fn-btn.is-agent.is-open svg {
-  transform: rotate(-8deg) scale(1.06);
 }
 
 /* Tiny pulsing dot: the Agent button is ghost chrome, so this is what makes
@@ -14257,9 +14262,9 @@ pre,
   border-bottom: 1px solid var(--line);
   color: var(--muted-soft);
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
 }
 
 .agent-comm-menu__head > span:first-child {
@@ -14475,7 +14480,7 @@ pre,
   overflow: hidden;
   color: var(--text-strong);
   font-family: var(--font-mono, monospace);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -14486,7 +14491,7 @@ pre,
   padding: 0 5px;
   border-radius: 999px;
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -14509,7 +14514,7 @@ pre,
   gap: 3px 6px;
   color: var(--muted);
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .agent-comm-card__meta-item {
@@ -14531,15 +14536,37 @@ pre,
   flex-wrap: wrap;
   gap: 1px 10px;
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .agent-comm-card__pass {
   min-width: 0;
   max-width: 100%;
+  padding: 1px 4px;
+  margin: -1px -4px;
   overflow: hidden;
+  border-radius: 4px;
+  cursor: pointer;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: background 120ms ease;
+}
+
+/* The hovered pass line must read as the hover card's anchor: a clear tinted
+   band on the exact line the pointer is over. */
+.agent-comm-card__pass:hover {
+  background: color-mix(in srgb, var(--violet) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--violet) 34%, transparent);
+}
+
+.agent-comm-card__pass.is-out:hover {
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 34%, transparent);
+}
+
+.agent-comm-card__pass.is-in:hover {
+  background: color-mix(in srgb, var(--cyan) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 34%, transparent);
 }
 
 .agent-comm-card__pass.is-out {
@@ -14571,16 +14598,16 @@ pre,
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
-  height: 16px;
+  height: 18px;
   flex: none;
   align-items: center;
   gap: 4px;
-  padding: 0 5px;
+  padding: 0 6px;
   border: 1px solid color-mix(in srgb, var(--line-bright) 78%, transparent);
   border-radius: 3px;
   background: color-mix(in srgb, var(--panel-raised) 62%, transparent);
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 9px;
   line-height: 1;
   white-space: nowrap;
 }
@@ -14588,7 +14615,7 @@ pre,
 .agent-flow-tag em {
   flex: none;
   color: var(--muted-soft);
-  font-size: 7px;
+  font-size: 8px;
   font-style: normal;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -14649,13 +14676,13 @@ pre,
 /* Direction chip in the 下发 / 回传 hover card: same tag chrome as the
    FAN-OUT / FAN-IN chips it sits between, tinted by the data direction. */
 .agent-flow-tag.is-direction {
-  height: 18px;
+  height: 20px;
   flex: 0 0 auto;
   padding: 0 8px;
 }
 
 .agent-flow-tag.is-direction b {
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.04em;
 }
 
@@ -14726,20 +14753,21 @@ pre,
   z-index: 4;
   display: flex;
   min-width: 0;
-  max-height: 240px;
+  max-height: 560px;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 11px;
+  gap: 8px;
+  padding: 12px 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   border: 1px solid color-mix(in srgb, var(--violet) 44%, var(--line-bright));
-  border-radius: 9px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--panel) 97%, var(--violet) 5%);
   box-shadow: 0 16px 40px rgb(0 0 0 / 52%);
-  /* The pointer can move onto the card (and wheel-scroll long 下发 / 回传
-     text inside it); leaving the card closes it on the same short delay. */
-  pointer-events: auto;
+  /* A pure readout: the card is pointer-transparent so it can never swallow
+     a click aimed at the task card beneath it — hovering the 下发 / 回传
+     line opens it, leaving the line closes it. */
+  pointer-events: none;
   animation: agent-pass-tip-in 120ms ease-out;
 }
 
@@ -14764,15 +14792,15 @@ pre,
 
 .agent-pass-tip__state {
   display: inline-flex;
-  height: 18px;
+  height: 20px;
   flex: none;
   align-items: center;
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 16%, var(--panel-raised));
   color: var(--muted-soft);
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -14805,19 +14833,11 @@ pre,
   color: color-mix(in srgb, var(--text) 82%, var(--violet));
 }
 
-.agent-pass-tip__meta,
-.agent-pass-tip__fields {
+.agent-pass-tip__meta {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-/* The full agent handle and the session ids are the point of the identity
-   row: let them take the row's whole width instead of truncating at 230px. */
-.agent-pass-tip__meta .agent-flow-tag.is-id {
-  max-width: 100%;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .agent-pass-tip__trigger {
@@ -14825,20 +14845,20 @@ pre,
   min-width: 0;
   align-items: baseline;
   gap: 6px;
-  padding: 4px 6px;
+  padding: 5px 7px;
   border-radius: 5px;
   background: color-mix(in srgb, var(--panel-raised) 44%, transparent);
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .agent-pass-tip__trigger em {
   flex: none;
-  color: var(--muted-soft);
-  font-size: 7px;
+  color: color-mix(in srgb, var(--cyan) 68%, var(--muted-soft));
+  font-size: 8px;
   font-style: normal;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
   white-space: nowrap;
 }
 
@@ -14852,16 +14872,16 @@ pre,
 
 .agent-pass-tip__text {
   margin: 0;
-  max-height: 132px;
-  padding: 6px 8px;
+  max-height: 220px;
+  padding: 7px 9px;
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: color-mix(in srgb, var(--panel-raised) 48%, transparent);
   color: var(--text);
   font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  line-height: 1.5;
+  font-size: 10px;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
@@ -14878,26 +14898,26 @@ pre,
   display: grid;
   min-width: 0;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px;
+  gap: 10px;
   align-items: start;
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
+  font-size: 10px;
   line-height: 1.5;
 }
 
 .agent-pass-tip__row em {
   padding-top: 1px;
-  color: var(--muted-soft);
-  font-size: 7px;
+  color: color-mix(in srgb, var(--cyan) 68%, var(--muted-soft));
+  font-size: 8px;
   font-style: normal;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
   white-space: nowrap;
 }
 
 .agent-pass-tip__row b {
   min-width: 0;
-  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+  color: var(--text);
   font-weight: 600;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

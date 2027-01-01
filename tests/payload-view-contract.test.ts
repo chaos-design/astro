@@ -1346,11 +1346,13 @@ test("the Agent button alone owns the footer's tray visibility", () => {
     footer.match(/setAgentTrayOpen\(false\)/g)?.length ?? 0,
     1,
   );
-  const agentButton = footer.slice(
-    footer.indexOf('className={cn(\n                    "timeline-footer__fn-btn",'),
-  );
+  const agentButton = footer.slice(footer.indexOf('aria-label="Agent"'));
   assert.match(agentButton, /setAgentTrayOpen\(false\)/);
   assert.match(agentButton, /setTrayPanel\(null\)/);
+  // The button is permanent chrome: it renders with or without agent data,
+  // is click-locked while empty, and only breathes when there is data.
+  assert.match(agentButton, /disabled=\{!hasAgentData\}/);
+  assert.match(agentButton, /!agentTrayOpen && hasAgentData \? \(/);
   // The click-away / Escape handler dismisses the PANEL only — the tray and
   // the Agent button's highlight survive it.
   const dismiss = footer.slice(

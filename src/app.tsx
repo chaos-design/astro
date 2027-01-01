@@ -73,6 +73,13 @@ import { AgentSelect } from "./components/agent-select";
 import { AgentFlowPopoverBody } from "./components/agent-communication";
 import { TodoPopoverBody } from "./components/agent-transcript";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   AgentContextBar,
   AgentScopeSelect,
   agentReturnState,
@@ -4939,9 +4946,11 @@ const ReplayFooter = memo(function ReplayFooter({
         {/* Compact Agent button beside Live: raises the TODOS + Sub Agent
             pills above the strip; each pill opens its own upward popover in
             place — the same interaction as AGENT RECORD's status-bar pills,
-            never a view jump. */}
-        {hasAgentData ? (
-          <div className="timeline-footer__agent-menu" ref={agentMenuRef}>
+            never a view jump. The button itself is PERMANENT chrome: it
+            always renders, breathes when the run carries agent data, and is
+            click-locked when there is nothing to show. */}
+        <div className="timeline-footer__agent-menu" ref={agentMenuRef}>
+          {hasAgentData ? (
             <div
               aria-hidden={!agentTrayOpen}
               className={cn(
@@ -4995,7 +5004,7 @@ const ReplayFooter = memo(function ReplayFooter({
                     type="button"
                   >
                     <GitFork />
-                    <span>Sub Agent</span>
+                    <span>SUB AGENT</span>
                   </button>
                 ) : null}
               </div>
@@ -5025,41 +5034,46 @@ const ReplayFooter = memo(function ReplayFooter({
                 </div>
               ) : null}
             </div>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  aria-expanded={agentTrayOpen}
-                  aria-label="Agent"
-                  className={cn(
-                    "timeline-footer__fn-btn",
-                    "is-agent",
-                    agentTrayOpen && "is-open",
-                  )}
-                  type="button"
-                  onClick={() => {
-                    // The one and only close control for the tray: it lowers
-                    // the raised pills and drops the open panel with them.
-                    if (agentTrayOpen) {
-                      setTrayPanel(null);
-                      setAgentTrayOpen(false);
-                      return;
-                    }
-                    setAgentTrayOpen(true);
-                  }}
-                >
-                  <Bot />
-                  {!agentTrayOpen ? (
-                    <span
-                      aria-hidden="true"
-                      className="timeline-footer__fn-dot"
-                    />
-                  ) : null}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="top">Agent</TooltipContent>
-            </Tooltip>
-          </div>
-        ) : null}
+          ) : null}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                aria-expanded={agentTrayOpen}
+                aria-label="Agent"
+                className={cn(
+                  "timeline-footer__fn-btn",
+                  "is-agent",
+                  agentTrayOpen && "is-open",
+                )}
+                disabled={!hasAgentData}
+                type="button"
+                onClick={() => {
+                  // The one and only close control for the tray: it lowers
+                  // the raised pills and drops the open panel with them.
+                  if (agentTrayOpen) {
+                    setTrayPanel(null);
+                    setAgentTrayOpen(false);
+                    return;
+                  }
+                  setAgentTrayOpen(true);
+                }}
+              >
+                <Bot />
+                {/* The breathing dot is the "there is agent data" signal: it
+                    only breathes while the tray carries something to open. */}
+                {!agentTrayOpen && hasAgentData ? (
+                  <span
+                    aria-hidden="true"
+                    className="timeline-footer__fn-dot"
+                  />
+                ) : null}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {hasAgentData ? "Agent" : "Agent（暂无待办 / 子 Agent 数据）"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
       </div>
       <div className="timeline-footer__middle flex min-w-0 flex-1 items-center gap-3">
         <div className="timeline-footer__timeline-group flex min-w-0 flex-1 items-center gap-3">
@@ -5660,6 +5674,9 @@ export default function App() {
   const [service, setService] = useState<ServiceHealth | null>(null);
   const [serviceError, setServiceError] = useState("");
   const [restarting, setRestarting] = useState(false);
+  // The restart confirmation is a styled modal (the in-app dialog), never a
+  // native alert / confirm: the console's dismissals are all in-app chrome.
+  const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
   // The LOG search box owns its text inside AtomicLog: a keystroke must not
   // re-render the whole studio. Flows that need an empty box (selection jumps,
   // history search) bump this token instead of holding the string here.
@@ -8294,6 +8311,12 @@ export default function App() {
     setSyncStopped(false);
   };
 
+  // The restart ask opens the in-app confirm modal; the actual restart only
+  // runs when the modal's own 重启 button is pressed.
+  const requestRestartDashboard = () => {
+    setRestartConfirmOpen(true);
+  };
+
   const restartDashboard = async () => {
     if (isDemo) {
       return;
@@ -8312,13 +8335,6 @@ export default function App() {
         // Clipboard permission is optional; the notice still shows the command.
       }
       pushNotice("info", "本地服务不可达", offlineRestartNotice(copied, commands));
-      return;
-    }
-    if (
-      !window.confirm(
-        "重启本地 ASTRO 服务？端口保持不变，完成后事件流会自动重连并重新加载。",
-      )
-    ) {
       return;
     }
     const previousPid = service?.pid ?? 0;
@@ -8818,9 +8834,7 @@ export default function App() {
       id: "restart",
       label: "Restart service",
       icon: RefreshCw,
-      run: () => {
-        void restartDashboard();
-      },
+      run: requestRestartDashboard,
     },
   ];
 
@@ -9073,9 +9087,7 @@ export default function App() {
               restarting={restarting}
               syncPaused={syncStopped}
               onChangeDataRoot={changeDataRoot}
-              onRestart={() => {
-                void restartDashboard();
-              }}
+              onRestart={requestRestartDashboard}
             />
           )}
           {/* One row of icon controls on desktop; kept as a group so the
@@ -9673,6 +9685,42 @@ export default function App() {
         </Suspense>
       ) : null}
       <ConsoleNotices notices={notices} onDismiss={dismissNotice} />
+      <Dialog open={restartConfirmOpen} onOpenChange={setRestartConfirmOpen}>
+        <DialogContent className="restart-dialog">
+          <DialogHeader>
+            <DialogTitle>重启本地服务</DialogTitle>
+            <DialogDescription>
+              重启本地 ASTRO 服务？端口保持不变，完成后事件流会自动重连并重新加载。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="restart-dialog__actions">
+            <Button
+              onClick={() => setRestartConfirmOpen(false)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              取消
+            </Button>
+            <Button
+              autoFocus
+              disabled={restarting}
+              onClick={() => {
+                setRestartConfirmOpen(false);
+                void restartDashboard();
+              }}
+              size="sm"
+              type="button"
+            >
+              <RefreshCw
+                data-icon="inline-start"
+                className={restarting ? "animate-spin" : ""}
+              />
+              {restarting ? "正在重启…" : "重启"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

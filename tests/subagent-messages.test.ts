@@ -630,9 +630,10 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   assert.doesNotMatch(communication, /agent-comm-panel is-child/);
   assert.match(communication, /agent-transcript__subagent-pill/);
   assert.match(communication, /agent-comm-menu/);
-  // The panel is titled "Sub Agents"; the old "SUB AGENT TASKS" caption is
-  // gone (the list is obviously sub-agent tasks).
-  assert.match(communication, /<span>Sub Agents<\/span>/);
+  // The panel is titled "SUB AGENTS" (all-caps, like the other chrome); the
+  // old "SUB AGENT TASKS" caption is gone (the list is obviously sub-agent
+  // tasks).
+  assert.match(communication, /<span>SUB AGENTS<\/span>/);
   assert.doesNotMatch(communication, /AGENT FLOW/);
   assert.doesNotMatch(communication, /SUB AGENT TASKS/);
   assert.match(communication, /<PopoverTrigger/);

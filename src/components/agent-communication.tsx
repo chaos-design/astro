@@ -104,20 +104,17 @@ const PASS_SOURCE_LABEL: Record<MessageDataPass["source"], string> = {
 };
 
 /** The hover card for one data direction (下发 / 回传). One unified structure
- *  for both directions: direction + state + capture source on top, then the
- *  position / identity tags (FAN-OUT, FAN-IN, TYPE, AGENT, CHILD, PARENT,
- *  SEQ, EVENT), the triggering message, and the captured payload itself — the
- *  primary text in its own block and the remaining fields as tag chips (short
- *  values) or labelled rows (long values). Rendered inside the Sub Agents
- *  panel (not in a body portal), so it can never escape the popover. */
+ *  for both directions, styled after the run-history hover card: a flat card
+ *  of label rows — direction + state + capture source on top, then the
+ *  position / identity rows (FAN-OUT, FAN-IN, TYPE, AGENT, CHILD, PARENT,
+ *  SEQ, EVENT), the triggering message, and the captured payload as primary
+ *  text plus labelled field rows. Rendered inside the Sub Agents panel (not
+ *  in a body portal) and fully pointer-transparent, so it can never swallow
+ *  clicks aimed at the task cards beneath it. */
 function PassHoverCard({
   anchor,
-  onMouseEnter,
-  onMouseLeave,
 }: {
   anchor: PassHoverAnchor;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
 }) {
   const { item, kind } = anchor;
   const pass = kind === "out" ? item.outbound : item.inbound;
@@ -130,11 +127,9 @@ function PassHoverCard({
   const fields = (pass?.fields ?? []).filter(
     (field) => field.value.replace(/\s+/g, " ").trim() !== text,
   );
-  const shortFields = fields.filter((field) => field.value.length <= 40);
-  const longFields = fields.filter((field) => field.value.length > 40);
   const seq = kind === "out" ? item.spawnSequence : item.stopSequence;
 
-  const width = Math.min(400, Math.max(260, anchor.rootWidth - 24));
+  const width = Math.min(560, Math.max(340, anchor.rootWidth - 40));
   const left = Math.min(
     Math.max(anchor.centerX - width / 2, 12),
     Math.max(12, anchor.rootWidth - width - 12),
@@ -145,20 +140,43 @@ function PassHoverCard({
   // to the room on the chosen side so it never spills outside the popup.
   const roomAbove = anchor.top - 10;
   const roomBelow = anchor.rootHeight - anchor.bottom - 10;
-  const below = roomAbove < 280 && roomBelow > roomAbove;
-  const room = Math.max(110, Math.min(340, below ? roomBelow : roomAbove));
+  const below = roomAbove < 380 && roomBelow > roomAbove;
+  const room = Math.max(200, Math.min(560, below ? roomBelow : roomAbove));
   const style: CSSProperties = below
     ? { left, top: anchor.bottom + 6, width, maxHeight: room }
     : { left, bottom: anchor.rootHeight - anchor.top + 6, width, maxHeight: room };
 
+  const metaRows: Array<[string, string, string | undefined]> = [
+    ["FAN-OUT", describeSubagentFanout(item), undefined],
+    ["FAN-IN", faninPosition(item), undefined],
+    ["TYPE", item.name, undefined],
+  ];
+  if (item.handle) {
+    metaRows.push(["AGENT", item.handle, item.handle]);
+  }
+  if (item.childSessionId) {
+    metaRows.push([
+      "CHILD",
+      shortSessionId(item.childSessionId),
+      item.childSessionId,
+    ]);
+  }
+  if (item.parentSessionId) {
+    metaRows.push([
+      "PARENT",
+      shortSessionId(item.parentSessionId),
+      item.parentSessionId,
+    ]);
+  }
+  if (seq != null) {
+    metaRows.push(["SEQ", `#${seq}`, undefined]);
+  }
+  if (pass?.eventId) {
+    metaRows.push(["EVENT", shortSessionId(pass.eventId), pass.eventId]);
+  }
+
   return (
-    <div
-      className="agent-pass-tip"
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      role="tooltip"
-      style={style}
-    >
+    <div className="agent-pass-tip" role="tooltip" style={style}>
       <div className="agent-pass-tip__head">
         <span
           className={cn(
@@ -184,48 +202,12 @@ function PassHoverCard({
         ) : null}
       </div>
       <div className="agent-pass-tip__meta">
-        <span className="agent-flow-tag is-fanout">
-          <em>FAN-OUT</em>
-          <b>{describeSubagentFanout(item)}</b>
-        </span>
-        <span className="agent-flow-tag is-fanin">
-          <em>FAN-IN</em>
-          <b>{faninPosition(item)}</b>
-        </span>
-        <span className="agent-flow-tag is-type">
-          <em>TYPE</em>
-          <b>{item.name}</b>
-        </span>
-        {item.handle ? (
-          <span className="agent-flow-tag is-id" title={item.handle}>
-            <em>AGENT</em>
-            <b>{item.handle}</b>
-          </span>
-        ) : null}
-        {item.childSessionId ? (
-          <span className="agent-flow-tag is-id" title={item.childSessionId}>
-            <em>CHILD</em>
-            <b>{shortSessionId(item.childSessionId)}</b>
-          </span>
-        ) : null}
-        {item.parentSessionId ? (
-          <span className="agent-flow-tag is-id" title={item.parentSessionId}>
-            <em>PARENT</em>
-            <b>{shortSessionId(item.parentSessionId)}</b>
-          </span>
-        ) : null}
-        {seq != null ? (
-          <span className="agent-flow-tag">
-            <em>SEQ</em>
-            <b>#{seq}</b>
-          </span>
-        ) : null}
-        {pass?.eventId ? (
-          <span className="agent-flow-tag" title={pass.eventId}>
-            <em>EVENT</em>
-            <b>{shortSessionId(pass.eventId)}</b>
-          </span>
-        ) : null}
+        {metaRows.map(([label, value, title]) => (
+          <div className="agent-pass-tip__row" key={label} title={title}>
+            <em>{label}</em>
+            <b className={looksLikeId(value) ? "is-id" : undefined}>{value}</b>
+          </div>
+        ))}
       </div>
       <div className="agent-pass-tip__trigger">
         <em>触发消息</em>
@@ -240,24 +222,12 @@ function PassHoverCard({
         text || fields.length > 0 ? (
           <>
             {text ? <p className="agent-pass-tip__text">{text}</p> : null}
-            {shortFields.length > 0 ? (
-              <div className="agent-pass-tip__fields">
-                {shortFields.slice(0, 6).map((field) => (
-                  <span
-                    className="agent-flow-tag is-field"
-                    key={field.label}
-                    title={`${field.label}: ${field.value}`}
-                  >
-                    <em>{field.label}</em>
-                    <b className={looksLikeId(field.value) ? "is-id" : undefined}>
-                      {field.value}
-                    </b>
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            {longFields.slice(0, 3).map((field) => (
-              <div className="agent-pass-tip__row" key={field.label}>
+            {fields.slice(0, 10).map((field) => (
+              <div
+                className="agent-pass-tip__row"
+                key={field.label}
+                title={`${field.label}: ${field.value}`}
+              >
                 <em>{field.label}</em>
                 <b className={looksLikeId(field.value) ? "is-id" : undefined}>
                   {field.value}
@@ -486,13 +456,7 @@ export function AgentFlowPopoverBody({
     hoverTimerRef.current = window.setTimeout(() => {
       hoverTimerRef.current = null;
       setHoverPass(null);
-    }, 90);
-  };
-  const keepPassHover = () => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
+    }, 60);
   };
   const clearPassHover = () => {
     if (hoverTimerRef.current !== null) {
@@ -514,7 +478,7 @@ export function AgentFlowPopoverBody({
     <div className="agent-flow" ref={flowRef}>
       <header className="agent-flow__fixed">
         <div className="agent-comm-menu__head">
-          <span>Sub Agents</span>
+          <span>SUB AGENTS</span>
         </div>
         {/* The main-agent card doubles as the "back to MAIN" affordance: when
             a child session is open a click lands on the main session; when
@@ -587,13 +551,7 @@ export function AgentFlowPopoverBody({
           ))
         )}
       </ul>
-      {hoverPass ? (
-        <PassHoverCard
-          anchor={hoverPass}
-          onMouseEnter={keepPassHover}
-          onMouseLeave={closePassHover}
-        />
-      ) : null}
+      {hoverPass ? <PassHoverCard anchor={hoverPass} /> : null}
     </div>
   );
 }
@@ -649,7 +607,7 @@ export function AgentCommunicationPanel({
               type="button"
             >
               <GitFork aria-hidden="true" />
-              <span>Sub Agent</span>
+              <span>SUB AGENT</span>
               <span className="agent-transcript__subagent-count">
                 {Math.max(position + 1, 1)}/{siblings.length}
               </span>
@@ -695,7 +653,7 @@ export function AgentCommunicationPanel({
             type="button"
           >
             <GitFork aria-hidden="true" />
-            <span>Sub Agent</span>
+            <span>SUB AGENT</span>
             <span className="agent-transcript__subagent-count">
               {returned}/{fanout.length}
             </span>
