@@ -1360,6 +1360,7 @@ function AgentTranscriptView({
   todos = null,
   agentSummary = null,
   subagentGraph = null,
+  statusBySessionKey,
   onOpenSession,
 }: {
   view: AgentView;
@@ -1394,6 +1395,8 @@ function AgentTranscriptView({
   subagentGraph?: SubagentMessageGraph | null;
   /** Switch to another session (child card / sibling links). */
   onOpenSession?: (sessionKey: string) => void;
+  /** Display status of each session, shared with the Sub Agents panel. */
+  statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   /** The event whose card is currently at the reading line. The caller marks
    * the matching rail atom so the reader can see which atom produced what
    * they are reading. Reported only when it changes — never on every tick. */
@@ -2345,6 +2348,7 @@ function AgentTranscriptView({
               <AgentCommunicationPanel
                 graph={subagentGraph}
                 onOpenSession={onOpenSession}
+                statusBySessionKey={statusBySessionKey}
                 summary={agentSummary}
               />
             ) : null}

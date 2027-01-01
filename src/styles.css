@@ -14179,9 +14179,9 @@ pre,
 
 .agent-comm-menu {
   display: flex;
-  width: 600px;
-  max-width: min(600px, calc(100vw - 32px));
-  max-height: min(70vh, 600px);
+  width: 720px;
+  max-width: min(720px, calc(100vw - 32px));
+  max-height: min(82vh, 760px);
   padding: 0;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line-bright));
@@ -14190,9 +14190,8 @@ pre,
   box-shadow: 0 18px 46px rgb(0 0 0 / 48%);
 }
 
-/* AGENT FLOW panel: one fixed header block (summary / main agent / child
-   navigator / list caption) above a scrolling card list whose scrollbar hugs
-   the panel's right edge. */
+/* AGENT FLOW panel: the MAIN card is the header, aligned to the same left /
+   right edges as the card list below; the list scrolls with a flush scrollbar. */
 .agent-flow {
   position: relative;
   display: flex;
@@ -14208,7 +14207,7 @@ pre,
   min-width: 0;
   flex-direction: column;
   gap: 0;
-  padding: 10px 12px 0;
+  padding: 10px 10px 10px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--line-bright) 55%, transparent);
   background: color-mix(in srgb, var(--panel) 96%, var(--violet) 4%);
 }
@@ -14241,7 +14240,17 @@ pre,
 }
 
 .agent-comm-item {
-  padding: 2px 10px 2px 12px;
+  padding: 3px 10px 3px 12px;
+}
+
+/* Accordion branch: the expanded detail sits directly under its own card,
+   indented past the status glyph with a connector rule — several cards can
+   stay expanded at once (non-exclusive). */
+.agent-comm-item__branch {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .agent-comm-empty {
@@ -14733,18 +14742,22 @@ pre,
   color: color-mix(in srgb, var(--teal) 88%, var(--text));
 }
 
-/* Inline FAN-OUT / FAN-IN detail of the selected sub Agent. It lives in the
-   normal flow of the Sub Agents panel below the card list, capped to a max
-   height so its own body scrolls — no nested floating window, no hover card. */
+/* Inline FAN-OUT / FAN-IN accordion branch of the selected sub Agent card.
+   Capped height with its own scroll; no nested floating window, no hover
+   card. Several cards may stay expanded at once. */
 .agent-flow__detail {
   display: flex;
   flex: none;
   min-width: 0;
   min-height: 0;
-  max-height: 320px;
+  max-height: min(460px, 56vh);
   flex-direction: column;
-  border-top: 1px solid color-mix(in srgb, var(--violet) 44%, var(--line-bright));
+  margin-left: 30px;
+  border: 1px solid color-mix(in srgb, var(--violet) 44%, var(--line-bright));
+  border-left: 2px solid color-mix(in srgb, var(--violet) 72%, var(--line-bright));
+  border-radius: 0 8px 8px 0;
   background: color-mix(in srgb, var(--panel) 97%, var(--violet) 5%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 40%, transparent);
 }
 
 .agent-flow__detail-tabs {
@@ -14752,7 +14765,7 @@ pre,
   flex: none;
   align-items: center;
   gap: 4px;
-  padding: 6px 10px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -14776,6 +14789,21 @@ pre,
   border-color: color-mix(in srgb, var(--violet) 52%, var(--line-bright));
   background: color-mix(in srgb, var(--violet) 14%, var(--panel-raised));
   color: color-mix(in srgb, var(--violet) 88%, var(--text));
+}
+
+.agent-flow__detail-all {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  padding: 0 6px;
+  margin-left: 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-soft);
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
 }
 
 .agent-flow__detail-close {
@@ -14802,18 +14830,121 @@ pre,
   min-width: 0;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px 12px;
+  padding: 8px 10px 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
-.agent-flow__detail-head {
+/* Adaptive form: 4 columns; short cells take 1, long 2, extra-long 4. */
+.agent-flow__detail-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.agent-flow__cell {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel-raised) 48%, transparent);
+}
+
+.agent-flow__cell.is-span-2 {
+  grid-column: span 2;
+}
+
+.agent-flow__cell.is-span-4 {
+  grid-column: span 4;
+}
+
+.agent-flow__cell.is-core {
+  min-height: 104px;
+  border-color: color-mix(in srgb, var(--violet) 42%, var(--line-bright));
+  background: color-mix(in srgb, var(--panel-raised) 76%, transparent);
+}
+
+.agent-flow__cell-head {
+  display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+}
+
+.agent-flow__cell-head em {
+  min-width: 0;
+  flex: 1;
+  color: color-mix(in srgb, var(--cyan) 68%, var(--muted-soft));
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-flow__cell-toggle {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted-soft);
+  cursor: pointer;
+}
+
+.agent-flow__cell-toggle svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* Folded to 2 lines; expanding shows the full value and lets the core block
+   grow into a generous reading area. */
+.agent-flow__cell-value {
+  display: -webkit-box;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-flow__cell.is-core .agent-flow__cell-value {
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.agent-flow__cell.is-expanded .agent-flow__cell-value {
+  display: block;
+  -webkit-line-clamp: unset;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.agent-flow__cell.is-core.is-expanded .agent-flow__cell-value {
+  max-height: 320px;
+}
+
+.agent-flow__cell-value .is-id {
+  color: color-mix(in srgb, var(--teal) 88%, var(--text));
 }
 
 .agent-flow__detail-group {
@@ -14880,151 +15011,6 @@ pre,
   flex: none;
   color: var(--violet);
   font-size: 8px;
-}
-
-.agent-pass-tip__head {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.agent-pass-tip__state {
-  display: inline-flex;
-  height: 20px;
-  flex: none;
-  align-items: center;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 16%, var(--panel-raised));
-  color: var(--muted-soft);
-  font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.agent-pass-tip__state[data-state="returned"] {
-  background: color-mix(in srgb, var(--teal) 16%, var(--panel-raised));
-  color: var(--teal);
-}
-
-.agent-pass-tip__state[data-state="running"] {
-  background: color-mix(in srgb, var(--blue) 18%, var(--panel-raised));
-  color: color-mix(in srgb, var(--blue) 84%, var(--text));
-}
-
-.agent-pass-tip__state[data-state="waiting"] {
-  background: color-mix(in srgb, var(--amber) 16%, var(--panel-raised));
-  color: var(--amber);
-}
-
-.agent-pass-tip__state[data-state="failed"] {
-  background: color-mix(in srgb, var(--red) 16%, var(--panel-raised));
-  color: var(--red);
-}
-
-.agent-flow__detail-head .agent-flow-tag.is-source {
-  margin-left: auto;
-}
-
-.agent-flow-tag.is-source b {
-  color: color-mix(in srgb, var(--text) 82%, var(--violet));
-}
-
-.agent-pass-tip__meta {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.agent-pass-tip__trigger {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 6px;
-  padding: 5px 7px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--panel-raised) 44%, transparent);
-  font-family: var(--font-mono, monospace);
-  font-size: 9px;
-}
-
-.agent-pass-tip__trigger em {
-  flex: none;
-  color: color-mix(in srgb, var(--cyan) 68%, var(--muted-soft));
-  font-size: 8px;
-  font-style: normal;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
-
-.agent-pass-tip__trigger span {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-pass-tip__text {
-  margin: 0;
-  max-height: 220px;
-  padding: 7px 9px;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--panel-raised) 48%, transparent);
-  color: var(--text);
-  font-family: var(--font-mono, monospace);
-  font-size: 10px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  scrollbar-width: thin;
-}
-
-.agent-pass-tip__text.is-empty {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted-soft);
-}
-
-.agent-pass-tip__row {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-  font-family: var(--font-mono, monospace);
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.agent-pass-tip__row em {
-  padding-top: 1px;
-  color: color-mix(in srgb, var(--cyan) 68%, var(--muted-soft));
-  font-size: 8px;
-  font-style: normal;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
-
-.agent-pass-tip__row b {
-  min-width: 0;
-  color: var(--text);
-  font-weight: 600;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.agent-pass-tip__row b.is-id {
-  color: color-mix(in srgb, var(--teal) 88%, var(--text));
 }
 
 .agent-transcript {

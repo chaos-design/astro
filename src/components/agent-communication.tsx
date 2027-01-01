@@ -3,6 +3,8 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CircleSlash,
   CircleX,
   Clock3,
@@ -26,6 +28,7 @@ import {
   type SubagentMessageLink,
 } from "@/lib/subagent-messages";
 import { formatLogSequence } from "@/lib/trace-model";
+import type { TraceRunStatus } from "@/types/trace";
 import { cn } from "@/lib/utils";
 
 function passSnippet(
@@ -60,11 +63,20 @@ function faninPosition(item: SubagentMessageLink): string {
     : "PENDING";
 }
 
-/** State glyph + short label of a delegated child. The leading icon in each
- *  card already carries the state (returned / running / waiting / failed /
- *  ended); the chip repeats it in words. */
-function stateVisual(link: SubagentMessageLink) {
-  const state = agentReturnState(link);
+/** State glyph + short label of a delegated child. The wording comes from the
+ *  shared `runStatusLabels` table via `agentReturnState`, and the optional
+ *  display status is the same value RUN HISTORY and the Agent view read, so
+ *  the card, its detail and its messages can never disagree. */
+function stateVisual(
+  link: SubagentMessageLink,
+  statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>,
+) {
+  const state = agentReturnState(
+    link,
+    link.childSessionKey
+      ? statusBySessionKey?.get(link.childSessionKey)
+      : undefined,
+  );
   const Icon =
     state.state === "returned"
       ? CheckCircle2
@@ -94,22 +106,91 @@ const PASS_SOURCE_LABEL: Record<MessageDataPass["source"], string> = {
   "child-reply": "子 Agent 回复",
 };
 
-type DetailSelection = {
-  key: string;
-  tab: PassKind;
+/** One cell of the FAN-OUT / FAN-IN detail form. `core` marks the primary
+ *  captured payload, which gets a roomier display area than metadata rows. */
+type DetailCell = {
+  label: string;
+  value: string;
+  title?: string;
+  core?: boolean;
 };
 
+/** Column span on a 4-column grid: short → 4 per row, long → 2 per row,
+ *  extra-long / core → 1 per row. Length is measured in visual characters
+ *  (CJK counts double) so IDs and prose land in the right row density. */
+function cellSpan(cell: DetailCell): 1 | 2 | 4 {
+  if (cell.core) {
+    return 4;
+  }
+  let width = 0;
+  for (const char of cell.value) {
+    width += char.charCodeAt(0) > 0x2e80 ? 2 : 1;
+  }
+  if (width <= 20) {
+    return 1;
+  }
+  if (width <= 72) {
+    return 2;
+  }
+  return 4;
+}
+
+function DetailField({
+  cell,
+  expanded,
+  onToggle,
+}: {
+  cell: DetailCell;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const span = cellSpan(cell);
+  const clampable = cell.value.length > 26 || span === 4;
+  return (
+    <div
+      className={cn(
+        "agent-flow__cell",
+        `is-span-${span}`,
+        cell.core && "is-core",
+        expanded && "is-expanded",
+      )}
+    >
+      <div className="agent-flow__cell-head">
+        <em>{cell.label}</em>
+        {clampable ? (
+          <button
+            aria-expanded={expanded}
+            aria-label={`${expanded ? "收起" : "展开"} ${cell.label}`}
+            className="agent-flow__cell-toggle"
+            onClick={onToggle}
+            type="button"
+          >
+            {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+          </button>
+        ) : null}
+      </div>
+      <div className="agent-flow__cell-value" title={cell.title ?? cell.value}>
+        <span className={cn(looksLikeId(cell.value) && "is-id")}>
+          {cell.value}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Inline detail of one selected sub Agent, expanded inside the Sub Agents
- * panel (never a second floating window, never a hover card). Two tabs —
- * FAN-OUT (下发 · 主 → 子) and FAN-IN (回传 · 子 → 主) — carry the sub
- * Agent's identity, the captured payload of that direction, and the sibling
- * group positions. Scrolls inside a capped height.
+ * Inline detail of one selected sub Agent, expanded as a child branch of its
+ * card inside the Sub Agents panel (accordion, non-exclusive: several cards
+ * may stay open at once). Two tabs — FAN-OUT (下发 · 主 → 子) and FAN-IN
+ * (回传 · 子 → 主) — show a 4-column adaptive form whose rows hold 4 / 2 / 1
+ * cells by content length, with 2-line folding and expand / collapse, a
+ * roomier core payload block, and the sibling group list.
  */
 function SubagentDetail({
   item,
   tab,
   siblings,
+  statusBySessionKey,
   focusSibling,
   onTabChange,
   onClose,
@@ -117,49 +198,105 @@ function SubagentDetail({
   item: SubagentMessageLink;
   tab: PassKind;
   siblings: readonly SubagentMessageLink[];
+  statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   focusSibling: (link: SubagentMessageLink, tab: PassKind) => void;
   onTabChange: (tab: PassKind) => void;
   onClose: () => void;
 }) {
   const pass = tab === "out" ? item.outbound : item.inbound;
   const heading = tab === "out" ? "下发 · 主 → 子" : "回传 · 子 → 主";
-  const state = stateVisual(item);
+  const state = stateVisual(item, statusBySessionKey);
   const text = pass?.text?.replace(/\s+/g, " ").trim() || "";
   // A field that repeats the primary text (e.g. the `error` key mirroring the
-  // message) is the same dimension twice — keep the block, drop the duplicate.
+  // message) is the same dimension twice — keep the core block, drop the dup.
   const fields = (pass?.fields ?? []).filter(
     (field) => field.value.replace(/\s+/g, " ").trim() !== text,
   );
   const seq = tab === "out" ? item.spawnSequence : item.stopSequence;
 
-  const metaRows: Array<[string, string, string | undefined]> = [
-    ["FAN-OUT", describeSubagentFanout(item), undefined],
-    ["FAN-IN", faninPosition(item), undefined],
-    ["TYPE", item.name, undefined],
+  const cells: DetailCell[] = [
+    { label: "状态", value: state.short },
+    { label: "FAN-OUT", value: describeSubagentFanout(item) },
+    { label: "FAN-IN", value: faninPosition(item) },
+    { label: "TYPE", value: item.name },
   ];
+  if (pass) {
+    cells.push({
+      label: "来源",
+      value: PASS_SOURCE_LABEL[pass.source] ?? pass.source,
+    });
+  }
   if (item.handle) {
-    metaRows.push(["AGENT", item.handle, item.handle]);
+    cells.push({
+      label: "AGENT",
+      value: item.handle,
+      title: `Agent id · ${item.handle}`,
+    });
   }
   if (item.childSessionId) {
-    metaRows.push([
-      "CHILD",
-      shortSessionId(item.childSessionId),
-      item.childSessionId,
-    ]);
+    cells.push({
+      label: "CHILD",
+      value: shortSessionId(item.childSessionId),
+      title: item.childSessionId,
+    });
   }
   if (item.parentSessionId) {
-    metaRows.push([
-      "PARENT",
-      shortSessionId(item.parentSessionId),
-      item.parentSessionId,
-    ]);
+    cells.push({
+      label: "PARENT",
+      value: shortSessionId(item.parentSessionId),
+      title: item.parentSessionId,
+    });
   }
   if (seq != null) {
-    metaRows.push(["SEQ", `#${seq}`, undefined]);
+    cells.push({ label: "SEQ", value: `#${seq}` });
   }
   if (pass?.eventId) {
-    metaRows.push(["EVENT", shortSessionId(pass.eventId), pass.eventId]);
+    cells.push({
+      label: "EVENT",
+      value: shortSessionId(pass.eventId),
+      title: pass.eventId,
+    });
   }
+  cells.push({
+    label: "触发消息",
+    value: `${item.parentMessageTitle ?? "未捕获触发消息"}${
+      item.spawnSequence ? ` · ${formatLogSequence(item.spawnSequence)}` : ""
+    }`,
+    title: item.parentMessageTitle ?? undefined,
+  });
+  if (text) {
+    cells.push({ label: heading, value: text, core: true });
+  }
+  for (const field of fields.slice(0, 10)) {
+    cells.push({
+      label: field.label,
+      value: field.value,
+      title: `${field.label}: ${field.value}`,
+    });
+  }
+  if (!pass) {
+    cells.push({
+      label: heading,
+      value:
+        tab === "in" && !item.returned
+          ? "等待返回（尚未捕获 SubagentStop）"
+          : "未捕获数据",
+      core: true,
+    });
+  }
+
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const toggleCell = (label: string) =>
+    setExpanded((current) => ({ ...current, [label]: !current[label] }));
+  const allExpanded = cells.every((cell) => expanded[cell.label]);
+  const toggleAll = () => {
+    const next = !allExpanded;
+    const map: Record<string, boolean> = {};
+    for (const cell of cells) {
+      map[cell.label] = next;
+    }
+    setExpanded(map);
+  };
 
   const groupRows =
     tab === "out" ? siblings : siblings.filter((link) => link.returned);
@@ -186,6 +323,14 @@ function SubagentDetail({
           FAN-IN
         </button>
         <button
+          aria-label={allExpanded ? "收起全部" : "展开全部"}
+          className="agent-flow__detail-all"
+          onClick={toggleAll}
+          type="button"
+        >
+          {allExpanded ? "收起全部" : "展开全部"}
+        </button>
+        <button
           aria-label="收起详情"
           className="agent-flow__detail-close"
           onClick={onClose}
@@ -195,81 +340,23 @@ function SubagentDetail({
         </button>
       </div>
       <div className="agent-flow__detail-body">
-        <div className="agent-flow__detail-head">
-          <span
-            className={cn(
-              "agent-flow-tag",
-              "is-direction",
-              tab === "out" ? "is-out" : "is-in",
-            )}
-          >
-            <b>{heading}</b>
-          </span>
-          <span
-            className="agent-pass-tip__state"
-            data-state={state.state}
-            title={state.title}
-          >
-            {state.short}
-          </span>
-          {pass ? (
-            <span className="agent-flow-tag is-source">
-              <em>来源</em>
-              <b>{PASS_SOURCE_LABEL[pass.source] ?? pass.source}</b>
-            </span>
-          ) : null}
-        </div>
-        <div className="agent-pass-tip__meta">
-          {metaRows.map(([label, value, title]) => (
-            <div className="agent-pass-tip__row" key={label} title={title}>
-              <em>{label}</em>
-              <b className={looksLikeId(value) ? "is-id" : undefined}>{value}</b>
-            </div>
+        <div className="agent-flow__detail-grid">
+          {cells.map((cell) => (
+            <DetailField
+              cell={cell}
+              expanded={Boolean(expanded[cell.label])}
+              key={cell.label}
+              onToggle={() => toggleCell(cell.label)}
+            />
           ))}
         </div>
-        <div className="agent-pass-tip__trigger">
-          <em>触发消息</em>
-          <span title={item.parentMessageTitle ?? undefined}>
-            {item.parentMessageTitle ?? "未捕获触发消息"}
-            {item.spawnSequence
-              ? ` · ${formatLogSequence(item.spawnSequence)}`
-              : ""}
-          </span>
-        </div>
-        {pass ? (
-          text || fields.length > 0 ? (
-            <>
-              {text ? <p className="agent-pass-tip__text">{text}</p> : null}
-              {fields.slice(0, 10).map((field) => (
-                <div
-                  className="agent-pass-tip__row"
-                  key={field.label}
-                  title={`${field.label}: ${field.value}`}
-                >
-                  <em>{field.label}</em>
-                  <b className={looksLikeId(field.value) ? "is-id" : undefined}>
-                    {field.value}
-                  </b>
-                </div>
-              ))}
-            </>
-          ) : (
-            <p className="agent-pass-tip__text is-empty">仅捕获到归因键</p>
-          )
-        ) : (
-          <p className="agent-pass-tip__text is-empty">
-            {tab === "in" && !item.returned
-              ? "等待返回（尚未捕获 SubagentStop）"
-              : "未捕获数据"}
-          </p>
-        )}
         {groupRows.length > 1 ? (
           <div className="agent-flow__detail-group">
             <div className="agent-flow__detail-group-title">
               {tab === "out" ? "FAN-OUT 同批派发" : "FAN-IN 同批回收"}
             </div>
             {groupRows.map((link) => {
-              const s = stateVisual(link);
+              const s = stateVisual(link, statusBySessionKey);
               return (
                 <button
                   className={cn(
@@ -307,9 +394,13 @@ const SubagentCard = memo(function SubagentCard({
   active,
   fallbackSessionKey,
   detailTab,
+  statusBySessionKey,
+  siblings,
   onOpenSession,
   onClose,
   onSelectDetail,
+  onDetailTabChange,
+  onDetailClose,
 }: {
   item: SubagentMessageLink;
   /** True when this child session is the one currently open. */
@@ -318,9 +409,13 @@ const SubagentCard = memo(function SubagentCard({
   fallbackSessionKey: string;
   /** Which tab is expanded on this card, or null when collapsed. */
   detailTab: PassKind | null;
+  statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
+  siblings: readonly SubagentMessageLink[];
   onOpenSession?: (sessionKey: string) => void;
   onClose?: () => void;
   onSelectDetail: (item: SubagentMessageLink, tab: PassKind) => void;
+  onDetailTabChange: (item: SubagentMessageLink, tab: PassKind) => void;
+  onDetailClose: (item: SubagentMessageLink) => void;
 }) {
   const childKey = item.childSessionKey;
   // Every card stays clickable, even while running: with no independent child
@@ -328,131 +423,141 @@ const SubagentCard = memo(function SubagentCard({
   // lands there instead of disabling the card.
   const targetKey = childKey ?? item.parentSessionKey ?? fallbackSessionKey;
   const clickable = Boolean(targetKey && onOpenSession);
-  const state = stateVisual(item);
+  const state = stateVisual(item, statusBySessionKey);
   const cardLabel = `${clickable ? "查看子 Agent 消息" : "无独立会话"} · ${item.description || item.name} · ${state.text}`;
   return (
     <li className="agent-comm-item">
-      <button
-        aria-current={active ? "true" : undefined}
-        aria-label={cardLabel}
-        className={cn("agent-comm-card", active && "is-active")}
-        disabled={!clickable}
-        onClick={() => {
-          onClose?.();
-          if (targetKey) {
-            onOpenSession?.(targetKey);
-          }
-        }}
-        type="button"
-      >
-        <span
-          className={cn("agent-comm-card__avatar", `is-${state.state}`)}
-          data-state={state.state}
+      <div className="agent-comm-item__branch">
+        <button
+          aria-current={active ? "true" : undefined}
+          aria-label={cardLabel}
+          className={cn("agent-comm-card", active && "is-active")}
+          disabled={!clickable}
+          onClick={() => {
+            onClose?.();
+            if (targetKey) {
+              onOpenSession?.(targetKey);
+            }
+          }}
+          type="button"
         >
-          <state.Icon
-            aria-hidden="true"
-            className={state.state === "running" ? "animate-spin" : undefined}
+          <span
+            className={cn("agent-comm-card__avatar", `is-${state.state}`)}
+            data-state={state.state}
+          >
+            <state.Icon
+              aria-hidden="true"
+              className={state.state === "running" ? "animate-spin" : undefined}
+            />
+          </span>
+          <span className="agent-comm-card__body">
+            <span className="agent-comm-card__line">
+              <span
+                className={cn(
+                  "agent-comm-card__state",
+                  item.returned ? "is-returned" : "is-pending",
+                )}
+                data-state={state.state}
+              >
+                {state.short}
+              </span>
+              <strong className="agent-comm-card__title">
+                {item.description || item.name}
+              </strong>
+            </span>
+            <span className="agent-comm-card__meta">
+              <span className="agent-flow-tag is-type">
+                <em>TYPE</em>
+                <b>{item.name}</b>
+              </span>
+              {item.handle ? (
+                <span
+                  className="agent-flow-tag is-id"
+                  title={`Agent id · ${item.handle}`}
+                >
+                  <em>AGENT</em>
+                  <b>{item.handle}</b>
+                </span>
+              ) : null}
+              <span className="agent-comm-card__meta-item">
+                触发：{item.parentMessageTitle ?? "未捕获"}
+                {item.spawnSequence
+                  ? ` · ${formatLogSequence(item.spawnSequence)}`
+                  : ""}
+              </span>
+              {item.parentSessionId ? (
+                <span
+                  className="agent-comm-card__meta-item"
+                  title={item.parentSessionId}
+                >
+                  父会话 <b>{shortSessionId(item.parentSessionId)}</b>
+                </span>
+              ) : null}
+            </span>
+            <span className="agent-comm-card__data">
+              <span
+                aria-expanded={detailTab === "out"}
+                className={cn(
+                  "agent-comm-card__pass",
+                  "is-out",
+                  detailTab === "out" && "is-expanded",
+                )}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectDetail(item, "out");
+                }}
+              >
+                ↓ 下发：
+                {passSnippet(item.outbound, false, 110)}
+              </span>
+              <span
+                aria-expanded={detailTab === "in"}
+                className={cn(
+                  "agent-comm-card__pass",
+                  "is-in",
+                  !item.returned && "is-pending",
+                  detailTab === "in" && "is-expanded",
+                )}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectDetail(item, "in");
+                }}
+              >
+                ↑ 回传：
+                {passSnippet(item.inbound, !item.returned, 110)}
+              </span>
+            </span>
+          </span>
+        </button>
+        {detailTab ? (
+          <SubagentDetail
+            focusSibling={onDetailTabChange}
+            item={item}
+            onClose={() => onDetailClose(item)}
+            onTabChange={(tab) => onDetailTabChange(item, tab)}
+            siblings={siblings}
+            statusBySessionKey={statusBySessionKey}
+            tab={detailTab}
           />
-        </span>
-        <span className="agent-comm-card__body">
-          <span className="agent-comm-card__line">
-            <span
-              className={cn(
-                "agent-comm-card__state",
-                item.returned ? "is-returned" : "is-pending",
-              )}
-              data-state={state.state}
-            >
-              {state.short}
-            </span>
-            <strong className="agent-comm-card__title">
-              {item.description || item.name}
-            </strong>
-          </span>
-          <span className="agent-comm-card__meta">
-            {/* Everything below the main card is a sub-agent task, so the
-                per-card meta no longer repeats "SUB AGENT": the highlighted
-                type chip names the agent kind, the id chip the child. */}
-            <span className="agent-flow-tag is-type">
-              <em>TYPE</em>
-              <b>{item.name}</b>
-            </span>
-            {item.handle ? (
-              <span
-                className="agent-flow-tag is-id"
-                title={`Agent id · ${item.handle}`}
-              >
-                <em>AGENT</em>
-                <b>{item.handle}</b>
-              </span>
-            ) : null}
-            <span className="agent-comm-card__meta-item">
-              触发：{item.parentMessageTitle ?? "未捕获"}
-              {item.spawnSequence
-                ? ` · ${formatLogSequence(item.spawnSequence)}`
-                : ""}
-            </span>
-            {item.parentSessionId ? (
-              <span
-                className="agent-comm-card__meta-item"
-                title={item.parentSessionId}
-              >
-                父会话 <b>{shortSessionId(item.parentSessionId)}</b>
-              </span>
-            ) : null}
-          </span>
-          <span className="agent-comm-card__data">
-            <span
-              aria-expanded={detailTab === "out"}
-              className={cn(
-                "agent-comm-card__pass",
-                "is-out",
-                detailTab === "out" && "is-expanded",
-              )}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectDetail(item, "out");
-              }}
-            >
-              ↓ 下发：
-              {passSnippet(item.outbound, false, 110)}
-            </span>
-            <span
-              aria-expanded={detailTab === "in"}
-              className={cn(
-                "agent-comm-card__pass",
-                "is-in",
-                !item.returned && "is-pending",
-                detailTab === "in" && "is-expanded",
-              )}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectDetail(item, "in");
-              }}
-            >
-              ↑ 回传：
-              {passSnippet(item.inbound, !item.returned, 110)}
-            </span>
-          </span>
-        </span>
-      </button>
+        ) : null}
+      </div>
     </li>
   );
 });
 
 /**
- * The Sub Agents floating panel: one fixed (non-scrolling) main-agent card,
- * followed by the scrollable task cards. Selecting a task's 下发 / 回传 row
- * expands its FAN-OUT / FAN-IN detail inline in the panel — no nested floating
- * window, no hover card. Clicking the card itself opens that child session.
- * Shared by the AGENT RECORD status-bar pill and the bottom Agent tray
- * popover in topology / trajectory, so every view reads the same panel.
+ * The Sub Agents floating panel: one fixed main-agent card as the header,
+ * followed by the scrollable task cards. Clicking a task's 下发 / 回传 row
+ * expands its FAN-OUT / FAN-IN detail as a child branch of that card —
+ * accordion interaction, never mutually exclusive, no nested floating window.
+ * Clicking the card itself opens that child session.
  */
 export function AgentFlowPopoverBody({
   summary,
   active,
   onOpenSession,
   onClose,
+  statusBySessionKey,
 }: {
   summary: SessionAgentSummary;
   /** The session currently open — highlights the main card or matching child
@@ -460,6 +565,7 @@ export function AgentFlowPopoverBody({
   active?: SessionAgentSummary | null;
   onOpenSession?: (sessionKey: string) => void;
   onClose?: () => void;
+  statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
 }) {
   const { identity, fanout } = summary;
   const returned = fanout.filter((item) => item.returned).length;
@@ -471,7 +577,10 @@ export function AgentFlowPopoverBody({
     (activeSessionKey === identity.sessionKey || !active);
   const activeChildKey =
     active?.identity.role === "subagent" ? active.identity.sessionKey : null;
-  const [detail, setDetail] = useState<DetailSelection | null>(null);
+  // Non-exclusive accordion: every expanded card keeps its own tab.
+  const [details, setDetails] = useState<ReadonlyMap<string, PassKind>>(
+    () => new Map(),
+  );
   // Keep the card callbacks referentially stable across panel renders so
   // memo(SubagentCard) only re-renders the card whose detail changed.
   const callbacksRef = useRef({ onOpenSession, onClose });
@@ -485,32 +594,48 @@ export function AgentFlowPopoverBody({
 
   const onSelectDetail = useCallback(
     (item: SubagentMessageLink, tab: PassKind) => {
-      setDetail((current) =>
-        current && current.key === item.key && current.tab === tab
-          ? null
-          : { key: item.key, tab },
-      );
+      setDetails((current) => {
+        const next = new Map(current);
+        if (next.get(item.key) === tab) {
+          next.delete(item.key);
+        } else {
+          next.set(item.key, tab);
+        }
+        return next;
+      });
     },
     [],
   );
-  const onDetailTabChange = useCallback((tab: PassKind) => {
-    setDetail((current) => (current ? { ...current, tab } : current));
+  const onDetailTabChange = useCallback(
+    (item: SubagentMessageLink, tab: PassKind) => {
+      setDetails((current) => {
+        const next = new Map(current);
+        next.set(item.key, tab);
+        return next;
+      });
+    },
+    [],
+  );
+  const onDetailClose = useCallback((item: SubagentMessageLink) => {
+    setDetails((current) => {
+      if (!current.has(item.key)) {
+        return current;
+      }
+      const next = new Map(current);
+      next.delete(item.key);
+      return next;
+    });
   }, []);
-  const onDetailClose = useCallback(() => setDetail(null), []);
 
-  const selectedItem = useMemo(
-    () => (detail ? fanout.find((item) => item.key === detail.key) ?? null : null),
-    [detail, fanout],
-  );
-  const siblings = useMemo(
-    () =>
-      selectedItem
-        ? fanout.filter(
-            (link) => link.fanout.groupKey === selectedItem.fanout.groupKey,
-          )
-        : [],
-    [selectedItem, fanout],
-  );
+  const siblingsByGroup = useMemo(() => {
+    const groups = new Map<string, readonly SubagentMessageLink[]>();
+    for (const link of fanout) {
+      const key = link.fanout.groupKey;
+      const list = groups.get(key) ?? [];
+      groups.set(key, [...list, link]);
+    }
+    return groups;
+  }, [fanout]);
 
   const backToMain = () => {
     if (mainActive || !onOpenSession) {
@@ -576,35 +701,26 @@ export function AgentFlowPopoverBody({
         {fanout.length === 0 ? (
           <li className="agent-comm-empty">没有子 Agent 任务</li>
         ) : (
-          fanout.map((item) => {
-            const detailTab = detail?.key === item.key ? detail.tab : null;
-            return (
-              <SubagentCard
-                active={Boolean(
-                  activeChildKey && item.childSessionKey === activeChildKey,
-                )}
-                detailTab={detailTab}
-                fallbackSessionKey={identity.sessionKey}
-                item={item}
-                key={item.key}
-                onClose={stableClose}
-                onOpenSession={stableOpen}
-                onSelectDetail={onSelectDetail}
-              />
-            );
-          })
+          fanout.map((item) => (
+            <SubagentCard
+              active={Boolean(
+                activeChildKey && item.childSessionKey === activeChildKey,
+              )}
+              detailTab={details.get(item.key) ?? null}
+              fallbackSessionKey={identity.sessionKey}
+              item={item}
+              key={item.key}
+              onClose={stableClose}
+              onDetailClose={onDetailClose}
+              onDetailTabChange={onDetailTabChange}
+              onOpenSession={stableOpen}
+              onSelectDetail={onSelectDetail}
+              siblings={siblingsByGroup.get(item.fanout.groupKey) ?? [item]}
+              statusBySessionKey={statusBySessionKey}
+            />
+          ))
         )}
       </ul>
-      {selectedItem && detail ? (
-        <SubagentDetail
-          focusSibling={onSelectDetail}
-          item={selectedItem}
-          onClose={onDetailClose}
-          onTabChange={onDetailTabChange}
-          siblings={siblings}
-          tab={detail.tab}
-        />
-      ) : null}
     </div>
   );
 }
@@ -619,10 +735,12 @@ export function AgentCommunicationPanel({
   summary,
   graph,
   onOpenSession,
+  statusBySessionKey,
 }: {
   summary: SessionAgentSummary;
   graph: SubagentMessageGraph;
   onOpenSession?: (sessionKey: string) => void;
+  statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
 }) {
   const [open, setOpen] = useState(false);
   const isChild = summary.identity.role === "subagent";
@@ -643,7 +761,12 @@ export function AgentCommunicationPanel({
         ? graph.byParentMessageKey.get(link.parentMessageKey)?.outbound
         : graph.byParentSessionKey.get(link.parentSessionKey ?? "")) ?? [link];
     const position = siblings.findIndex((item) => item.key === link.key);
-    const state = agentReturnState(link);
+    const state = agentReturnState(
+      link,
+      summary.identity.sessionKey
+        ? statusBySessionKey?.get(summary.identity.sessionKey)
+        : undefined,
+    );
     return (
       <div className="agent-transcript__subagent-anchor">
         <Popover onOpenChange={setOpen} open={open}>
@@ -676,6 +799,7 @@ export function AgentCommunicationPanel({
               active={summary}
               onClose={() => setOpen(false)}
               onOpenSession={onOpenSession}
+              statusBySessionKey={statusBySessionKey}
               summary={flowSummary ?? summary}
             />
           </PopoverContent>
@@ -689,9 +813,7 @@ export function AgentCommunicationPanel({
   return (
     <div className="agent-transcript__subagent-anchor">
       {/* Pinned in the AGENT RECORD status bar beside the todos pill when
-          sub-agents exist. Clicking opens the Sub Agents panel: clickable
-          main card + one card per child with status, agent id and both data
-          directions. */}
+          sub-agents exist. Clicking opens the Sub Agents panel. */}
       <Popover onOpenChange={setOpen} open={open}>
         <PopoverTrigger asChild>
           <button
@@ -722,6 +844,7 @@ export function AgentCommunicationPanel({
             active={summary}
             onClose={() => setOpen(false)}
             onOpenSession={onOpenSession}
+            statusBySessionKey={statusBySessionKey}
             summary={summary}
           />
         </PopoverContent>

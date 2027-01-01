@@ -390,6 +390,8 @@ export type PayloadSurfaceProps = {
   agentSummary?: SessionAgentSummary | null;
   /** The one message graph for step badges and fan-out / fan-in blocks. */
   subagentGraph?: SubagentMessageGraph | null;
+  /** Display status of each session, shared with the Sub Agents panel. */
+  statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   /** Switch to another session from a child link in the transcript. */
   onOpenSession?: (sessionKey: string) => void;
 };
@@ -413,6 +415,7 @@ export function PayloadSurface({
   locateRequest = 0,
   agentSummary = null,
   subagentGraph = null,
+  statusBySessionKey,
   onOpenSession,
 }: PayloadSurfaceProps) {
   const {
@@ -1285,6 +1288,7 @@ export function PayloadSurface({
                 todos={document.todos}
                 agentSummary={agentSummary}
                 subagentGraph={subagentGraph}
+                statusBySessionKey={statusBySessionKey}
                 onOpenSession={onOpenSession}
               />
             </>

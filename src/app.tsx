@@ -4775,6 +4775,7 @@ const ReplayFooter = memo(function ReplayFooter({
   todos,
   agentFlowSummary,
   activeAgentSummary,
+  subagentStatusByKey,
   onOpenAgentSession,
 }: {
   events: TraceEvent[];
@@ -4798,6 +4799,8 @@ const ReplayFooter = memo(function ReplayFooter({
   activeAgentSummary: SessionAgentSummary | null;
   /** Switch to the session behind the main card or a child card. */
   onOpenAgentSession: (sessionKey: string) => void;
+  /** Display status of each session, shared with the Agent view's status. */
+  subagentStatusByKey?: ReadonlyMap<string, TraceRunStatus>;
 }) {
   // The tray's expanded / collapsed state survives reloads and view switches —
   // the same way other console preferences persist, so the Agent button keeps
@@ -5029,6 +5032,7 @@ const ReplayFooter = memo(function ReplayFooter({
                     active={activeAgentSummary}
                     onClose={closeTrayPanel}
                     onOpenSession={onOpenAgentSession}
+                    statusBySessionKey={subagentStatusByKey}
                     summary={agentFlowSummary}
                   />
                 </div>
@@ -7261,11 +7265,36 @@ export default function App() {
           subagentMessageGraph,
         )
       : activeAgentSummary;
+  // Display status of every session, derived from the same RUN HISTORY helper
+  // the message header and the run rows read. Passing it to the Sub Agents
+  // panel guarantees a child's card / detail status and the status of the
+  // messages you land on are literally the same state (including the live
+  // freshness / timeout gate), never a second "运行中" derivation.
+  const coarseNow = quantizeTimestamp(now, RUN_HISTORY_COARSE_REFRESH_MS);
+  const subagentStatusByKey = useMemo(() => {
+    const statuses = new Map<string, TraceRunStatus>();
+    for (const session of sessions) {
+      const runs = promptRunsBySession.get(session.key) ?? [];
+      statuses.set(
+        session.key,
+        getRunHistoryDisplayState(
+          session,
+          runs,
+          coarseNow,
+          appTimings.activeRunTimeoutMs,
+        ).status,
+      );
+    }
+    return statuses;
+  }, [sessions, promptRunsBySession, coarseNow, appTimings.activeRunTimeoutMs]);
   // Return-state of the active child agent (surface when reading subagent
   // messages: the header and the communication panel share one definition).
   const activeAgentState =
     activeAgentSummary?.identity.role === "subagent" && activeAgentSummary.link
-      ? agentReturnState(activeAgentSummary.link)
+      ? agentReturnState(
+          activeAgentSummary.link,
+          subagentStatusByKey.get(activeAgentSummary.identity.sessionKey),
+        )
       : null;
   const agentScopeTargets = activeSession
     ? agentSwitchTargets(activeSession.key, subagentMessageGraph)
@@ -9541,6 +9570,7 @@ export default function App() {
                   onReturnToBottom={handlePayloadReturnToBottom}
                   onSelectAtom={handlePayloadSelectEvent}
                   selectedEventId={selectedEventId || ""}
+                  statusBySessionKey={subagentStatusByKey}
                   subagentGraph={subagentMessageGraph}
                   viewMode={payloadViewMode}
                   onViewModeChange={setPayloadViewMode}
@@ -9586,6 +9616,7 @@ export default function App() {
               todos={latestTodoList(activeEvents)}
               agentFlowSummary={activeFlowSummary}
               activeAgentSummary={activeAgentSummary}
+              subagentStatusByKey={subagentStatusByKey}
               onOpenAgentSession={(key) => selectSession(key)}
             />
           ) : null}

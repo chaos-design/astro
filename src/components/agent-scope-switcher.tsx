@@ -24,70 +24,48 @@ import {
   type SessionAgentSummary,
   type SubagentMessageLink,
 } from "@/lib/subagent-messages";
+import { runStatusLabels } from "@/lib/run-history-state";
 import { formatLogSequence } from "@/lib/trace-model";
+import type { TraceRunStatus } from "@/types/trace";
 import { cn } from "@/lib/utils";
 
 /** Return-state of a delegated child: what happened to the sub agent itself.
- *  `short` is the compact label used inside the menu (paired with the
- *  state's icon); `text` is the longer form used in tooltips / titles. */
-export function agentReturnState(link: SubagentMessageLink): {
+ *  The wording comes from `runStatusLabels` — the same table the Agent view's
+ *  status badge reads — so a Sub Agent card and its messages can never disagree
+ *  about "执行中" / "完成" / "失败" / "终止" / "等待". A caller that knows the
+ *  child session's display state passes it as `displayStatus`, so the timeout
+ *  and freshness gates match RUN HISTORY too. */
+export function agentReturnState(
+  link: SubagentMessageLink,
+  displayStatus?: TraceRunStatus | null,
+): {
   short: string;
   text: string;
   state: "returned" | "running" | "waiting" | "failed" | "ended";
   title: string;
 } {
-  if (link.returned) {
-    return {
-      short: "已返回",
-      text: "已返回",
-      state: "returned",
-      title: `已捕获 SubagentStop · FAN-IN ${describeSubagentFanin(link)}`,
-    };
-  }
-  switch (link.childSessionStatus) {
-    case "active":
-      return {
-        short: "运行中",
-        text: "运行中 · 等待返回",
-        state: "running",
-        title: "子 Agent 会话仍在执行，尚未捕获 SubagentStop",
-      };
-    case "waiting":
-      return {
-        short: "等待中",
-        text: "等待输入 / 权限",
-        state: "waiting",
-        title: "子 Agent 会话在等待输入 / 权限，尚未捕获 SubagentStop",
-      };
-    case "failed":
-      return {
-        short: "失败",
-        text: "失败 · 未捕获返回",
-        state: "failed",
-        title: "子 Agent 会话已失败，未捕获 SubagentStop 的回传数据",
-      };
-    case "terminated":
-      return {
-        short: "已终止",
-        text: "已终止 · 未捕获返回",
-        state: "ended",
-        title: "子 Agent 会话已终止，未捕获 SubagentStop 的回传数据",
-      };
-    case "complete":
-      return {
-        short: "已完成",
-        text: "已完成 · 未捕获返回",
-        state: "ended",
-        title: "子 Agent 会话已完成，但未捕获 SubagentStop，回传数据缺失",
-      };
-    default:
-      return {
-        short: "运行中",
-        text: "运行中 · 等待返回",
-        state: "running",
-        title: "尚未捕获 SubagentStop",
-      };
-  }
+  const status: TraceRunStatus =
+    displayStatus ??
+    (link.returned
+      ? "complete"
+      : link.childSessionStatus ?? "active");
+  const state =
+    status === "complete"
+      ? "returned"
+      : status === "active"
+        ? "running"
+        : status === "terminated"
+          ? "ended"
+          : status;
+  return {
+    short: runStatusLabels[status],
+    text: runStatusLabels[status],
+    state,
+    title:
+      link.returned
+        ? `已捕获 SubagentStop · FAN-IN ${describeSubagentFanin(link)}`
+        : `子 Agent 会话 · ${runStatusLabels[status]} · 尚未捕获 SubagentStop`,
+  };
 }
 
 export function statusLabel(status: string | null): string {

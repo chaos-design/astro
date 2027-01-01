@@ -653,22 +653,25 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   // highlighted in the list; tag chips carry the sub-agent type and its id.
   assert.match(communication, /回到 MAIN/);
   assert.match(communication, /agent-comm-card", active && "is-active"/);
-  // The old hover card is gone; clicking a 下发 / 回传 line expands an inline
-  // FAN-OUT / FAN-IN detail with two tabs inside the panel.
+  // The old hover card and bottom-pinned detail are gone; clicking a 下发 /
+  // 回传 line expands an inline FAN-OUT / FAN-IN accordion branch under that
+  // card (non-exclusive — several cards may stay open at once).
   assert.doesNotMatch(communication, /<PassHoverCard/);
   assert.doesNotMatch(communication, /onMouseEnter/);
+  assert.match(communication, /agent-comm-item__branch/);
   assert.match(communication, /<SubagentDetail/);
   assert.match(communication, /agent-flow__detail-tabs/);
   assert.match(communication, /role="tab"/);
+  assert.match(communication, /useState<ReadonlyMap<string, PassKind>>/);
   assert.match(communication, /agent-flow-tag is-type/);
   assert.match(communication, /agent-flow-tag is-id/);
-  assert.match(communication, /"is-direction"/);
-  // The detail carries the sub Agent's identity, capture source, positions,
-  // session ids / seq / event, trigger message, and the payload fields.
-  assert.match(communication, /agent-pass-tip__state/);
-  assert.match(communication, /agent-pass-tip__meta/);
-  assert.match(communication, /agent-pass-tip__trigger/);
-  assert.match(communication, /agent-pass-tip__row/);
+  // The adaptive form lays out 4 / 2 / 1 cells per row by content length,
+  // folds values to 2 lines with expand / collapse, and gives the core payload
+  // a roomier reading area.
+  assert.match(communication, /agent-flow__detail-grid/);
+  assert.match(communication, /function cellSpan/);
+  assert.match(communication, /is-core/);
+  assert.match(communication, /agent-flow__cell-toggle/);
   assert.match(communication, /PASS_SOURCE_LABEL/);
   assert.match(communication, /childSessionId/);
   assert.match(communication, /parentSessionId/);
@@ -682,11 +685,24 @@ test("AGENT RECORD renders the communication panel and one unified header block"
   // the parent session when there is no independent child session row.
   assert.match(communication, /childKey \?\? item\.parentSessionKey \?\? fallbackSessionKey/);
   assert.match(communication, /const SubagentCard = memo\(/);
-  assert.match(communication, /没有子 Agent 任务/);
+  // Status wording and state come from the same runStatusLabels / display
+  // status the external messages read.
+  assert.match(communication, /statusBySessionKey/);
+  assert.match(
+    readFileSync(
+      new URL("../src/components/agent-scope-switcher.tsx", import.meta.url),
+      "utf8",
+    ),
+    /runStatusLabels\[status\]/,
+  );
+  assert.match(app, /subagentStatusByKey/);
   assert.match(communication, /agent-flow__fixed/);
   assert.match(styles, /\.agent-header-block \{/);
   assert.match(styles, /\.agent-comm-card \{/);
   assert.match(styles, /\.agent-flow__detail \{/);
+  assert.match(styles, /\.agent-flow__detail-grid \{/);
+  assert.match(styles, /\.agent-flow__cell\.is-span-2 \{/);
+  assert.match(styles, /\.agent-flow__cell-value \{/);
   assert.match(styles, /\.agent-comm-card__state \{/);
   assert.match(styles, /\.agent-flow-tag \{/);
 });
