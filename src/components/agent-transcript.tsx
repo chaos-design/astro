@@ -2653,38 +2653,70 @@ function SubagentFlowBlock({
         ) : null}
       </header>
       <dl className="agent-flow-block__grid">
-        <div>
+        {/* Wide rows first: the trigger and the identity correlation read as
+            sentences; the four data cells then pair off in stable two-column
+            rows (never the old auto-fit layout that scattered the tall JSON
+            cells into whatever column was left over). */}
+        <div className="agent-flow-block__cell is-wide">
           <dt>TRIGGERED BY</dt>
           <dd>{describeSubagentTrigger(link)}</dd>
         </div>
-        <div>
+        <div className="agent-flow-block__cell is-wide">
           <dt>CORRELATION</dt>
           <dd>{correlation}</dd>
         </div>
-        <div>
+        <div className="agent-flow-block__cell">
           <dt>FAN-OUT</dt>
-          <dd>
-            {siblings.length} 个子 Agent：
-            {siblings
-              .map((item) => `${item.name}(${describeSubagentFanout(item)})`)
-              .join("、")}
+          <dd className="agent-flow-block__chips">
+            <span className="agent-flow-block__chip is-count">
+              {siblings.length} 个子 Agent
+            </span>
+            {siblings.map((item) => (
+              <span
+                className="agent-flow-block__chip"
+                key={item.key}
+                title={`${item.description || item.name} · ${item.name}${
+                  item.handle ? ` · ${item.handle}` : ""
+                } · FAN-OUT ${describeSubagentFanout(item)}`}
+              >
+                {item.name}({describeSubagentFanout(item)})
+              </span>
+            ))}
           </dd>
         </div>
-        <div>
+        <div className="agent-flow-block__cell">
           <dt>FAN-IN</dt>
-          <dd>
-            {returned.length}/{siblings.length} 已返回
-            {returned.length
-              ? `：${returned
-                  .map(
-                    (item) =>
-                      `${item.name}(${describeSubagentFanin(item)})`,
-                  )
-                  .join("、")}`
-              : ""}
+          <dd className="agent-flow-block__chips">
+            <span
+              className={cn(
+                "agent-flow-block__chip is-count",
+                !returned.length && "is-pending",
+              )}
+            >
+              {returned.length}/{siblings.length} 已返回
+            </span>
+            {siblings.map((item) =>
+              item.returned ? (
+                <span
+                  className="agent-flow-block__chip is-returned"
+                  key={item.key}
+                  title={`${item.description || item.name} · FAN-IN ${describeSubagentFanin(item)}`}
+                >
+                  {item.name}({describeSubagentFanin(item)})
+                </span>
+              ) : (
+                <span
+                  className="agent-flow-block__chip is-pending"
+                  key={item.key}
+                  title={`${item.description || item.name} · 未捕获 SubagentStop`}
+                >
+                  {item.name}(待返回)
+                </span>
+              ),
+            )}
           </dd>
         </div>
-        <div>
+        <div className="agent-flow-block__cell is-data">
           <dt>DATA TO CHILD</dt>
           <dd>
             <MessageStructureView
@@ -2694,7 +2726,7 @@ function SubagentFlowBlock({
             />
           </dd>
         </div>
-        <div>
+        <div className="agent-flow-block__cell is-data">
           <dt>DATA FROM CHILD</dt>
           <dd>
             <MessageStructureView
@@ -2861,21 +2893,43 @@ const StepCard = memo(function StepCard({
             <PairLinkMarker link={step.pairLink} onLocate={onLocate} />
           ) : null}
           {showsChildMessage && step.subagent ? (
-            <span
-              aria-label={`Agent to Agent 消息 · 来自子 Agent${step.subagent.name ? `：${step.subagent.name}` : ""}`}
-              className="agent-step__subagent"
-              data-agent-role="subagent"
-              title={
-                subagentLink
-                  ? `Agent to Agent · 子 Agent · ${subagentLink.name}${subagentLink.handle ? ` · handle ${subagentLink.handle}` : ""} · 触发：${describeSubagentTrigger(subagentLink)} · FAN-OUT ${describeSubagentFanout(subagentLink)} · FAN-IN ${describeSubagentFanin(subagentLink)} · ${linkCorrelationFields(subagentLink)
-                      .map((field) => `${field.label}=${field.value}`)
-                      .join(" · ")}`
-                  : `Agent to Agent · 子 Agent${step.subagent.name ? ` · ${step.subagent.name}` : ""}`
-              }
-            >
-              SUB AGENT
-              {step.subagent.name ? ` · ${step.subagent.name}` : ""}
-            </span>
+            subagentLink?.childSessionKey && onOpenSession ? (
+              /* A real button: the mark is the one affordance on the card
+                 that answers "whose message is this" — clicking it lands in
+                 the child session instead of requiring the hunt for the flow
+                 block's 打开子会话 or a RUN HISTORY row. */
+              <button
+                aria-label={`打开子 Agent 会话${step.subagent.name ? `：${step.subagent.name}` : ""}`}
+                className="agent-step__subagent is-actionable"
+                data-agent-role="subagent"
+                onClick={() => onOpenSession(subagentLink.childSessionKey!)}
+                title={
+                  subagentLink
+                    ? `打开子会话 · Agent to Agent · ${subagentLink.name}${subagentLink.handle ? ` · handle ${subagentLink.handle}` : ""} · 触发：${describeSubagentTrigger(subagentLink)} · FAN-OUT ${describeSubagentFanout(subagentLink)} · FAN-IN ${describeSubagentFanin(subagentLink)}`
+                    : undefined
+                }
+                type="button"
+              >
+                SUB AGENT
+                {step.subagent.name ? ` · ${step.subagent.name}` : ""}
+              </button>
+            ) : (
+              <span
+                aria-label={`Agent to Agent 消息 · 来自子 Agent${step.subagent.name ? `：${step.subagent.name}` : ""}`}
+                className="agent-step__subagent"
+                data-agent-role="subagent"
+                title={
+                  subagentLink
+                    ? `Agent to Agent · 子 Agent · ${subagentLink.name}${subagentLink.handle ? ` · handle ${subagentLink.handle}` : ""} · 触发：${describeSubagentTrigger(subagentLink)} · FAN-OUT ${describeSubagentFanout(subagentLink)} · FAN-IN ${describeSubagentFanin(subagentLink)} · ${linkCorrelationFields(subagentLink)
+                        .map((field) => `${field.label}=${field.value}`)
+                        .join(" · ")}`
+                    : `Agent to Agent · 子 Agent${step.subagent.name ? ` · ${step.subagent.name}` : ""}`
+                }
+              >
+                SUB AGENT
+                {step.subagent.name ? ` · ${step.subagent.name}` : ""}
+              </span>
+            )
           ) : null}
           {/* The sequence / turn is the card's anchor and always sits at the
              row's far right, so it never jumps between a mid-row slot and the

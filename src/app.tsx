@@ -8017,75 +8017,100 @@ export default function App() {
   // sub-mode — no other surface pays for it. The pane's events are the same
   // prompt-run projection the RUN HISTORY card reads, so both sides agree on
   // what "the newest message" means.
+  // The model object is reused while nothing the pane displays moved (same
+  // counterpart, events, live flag, clock, terminal state): the per-second
+  // tick would otherwise hand PayloadSurface a fresh object every second and
+  // bust the pane transcript's memo for a settled run.
+  const agentSplitPaneRef = useRef<AgentSplitPaneModel | null>(null);
   const agentSplitPane = useMemo<AgentSplitPaneModel | null>(() => {
-    if (activeView !== "payload" || payloadViewMode !== "agent") {
-      return null;
-    }
-    if (!activeSession) {
-      return null;
-    }
-    const activeSummary = sessionAgentSummary(
-      activeSession.key,
-      subagentMessageGraph,
-    );
-    if (!activeSummary) {
-      return null;
-    }
-    const counterpartKey =
-      activeSummary.identity.role === "subagent"
-        ? activeSummary.identity.parentSessionKey
-        : (activeSubagentRuns[0]?.sessionKey ?? null);
-    if (!counterpartKey || counterpartKey === activeSession.key) {
-      return null;
-    }
-    const counterpartSession = sessionsByKey.get(counterpartKey);
-    if (!counterpartSession) {
-      return null;
-    }
-    const counterpartRuns = promptRunsBySession.get(counterpartKey) ?? [];
-    const counterpartRun = counterpartRuns.at(-1);
-    const events = counterpartRun?.events ?? counterpartSession.events;
-    if (!events.length) {
-      return null;
-    }
-    const summary = sessionAgentSummary(counterpartKey, subagentMessageGraph);
-    if (!summary) {
-      return null;
-    }
-    const displayState = counterpartRun
-      ? getRunDisplayState(counterpartRun, now, appTimings.activeRunTimeoutMs)
-      : getRunHistoryDisplayState(
-          counterpartSession,
-          counterpartRuns,
-          now,
-          appTimings.activeRunTimeoutMs,
-        );
-    const terminal = getRunHistoryTerminalInfo(
-      counterpartRun ?? counterpartSession,
-      counterpartRun ? [counterpartRun] : counterpartRuns,
-      now,
-      appTimings.activeRunTimeoutMs,
-    );
-    return {
-      key: counterpartKey,
-      role: summary.identity.role,
-      name:
-        summary.identity.role === "subagent"
-          ? (summary.link?.description ?? summary.identity.name)
-          : (summary.link?.parentName ?? summary.identity.name),
-      events,
-      summary,
-      live:
-        isPromptExecuting(displayState?.status, isDemo) && !replayMode,
-      runDurationMs: displayState?.duration ?? null,
-      runState: displayState
-        ? {
-            status: displayState.status,
-            reason: terminal?.reason ?? null,
-            detail: terminal?.detail ?? null,
-          }
-        : null,
+    const build = (): AgentSplitPaneModel | null => {
+      if (activeView !== "payload" || payloadViewMode !== "agent") {
+        return null;
+      }
+      if (!activeSession) {
+        return null;
+      }
+      const activeSummary = sessionAgentSummary(
+        activeSession.key,
+        subagentMessageGraph,
+      );
+      if (!activeSummary) {
+        return null;
+      }
+      const counterpartKey =
+        activeSummary.identity.role === "subagent"
+          ? activeSummary.identity.parentSessionKey
+          : (activeSubagentRuns[0]?.sessionKey ?? null);
+      if (!counterpartKey || counterpartKey === activeSession.key) {
+        return null;
+      }
+      const counterpartSession = sessionsByKey.get(counterpartKey);
+      if (!counterpartSession) {
+        return null;
+      }
+      const counterpartRuns = promptRunsBySession.get(counterpartKey) ?? [];
+      const counterpartRun = counterpartRuns.at(-1);
+      const events = counterpartRun?.events ?? counterpartSession.events;
+      if (!events.length) {
+        return null;
+      }
+      const summary = sessionAgentSummary(counterpartKey, subagentMessageGraph);
+      if (!summary) {
+        return null;
+      }
+      const displayState = counterpartRun
+        ? getRunDisplayState(counterpartRun, now, appTimings.activeRunTimeoutMs)
+        : getRunHistoryDisplayState(
+            counterpartSession,
+            counterpartRuns,
+            now,
+            appTimings.activeRunTimeoutMs,
+          );
+      const terminal = getRunHistoryTerminalInfo(
+        counterpartRun ?? counterpartSession,
+        counterpartRun ? [counterpartRun] : counterpartRuns,
+        now,
+        appTimings.activeRunTimeoutMs,
+      );
+      return {
+        key: counterpartKey,
+        role: summary.identity.role,
+        name:
+          summary.identity.role === "subagent"
+            ? (summary.link?.description ?? summary.identity.name)
+            : (summary.link?.parentName ?? summary.identity.name),
+        events,
+        summary,
+        live: isPromptExecuting(displayState?.status, isDemo) && !replayMode,
+        runDurationMs: displayState?.duration ?? null,
+        runState: displayState
+          ? {
+              status: displayState.status,
+              reason: terminal?.reason ?? null,
+              detail: terminal?.detail ?? null,
+            }
+          : null,
+      };
     };
+    const next = build();
+    const previous = agentSplitPaneRef.current;
+    if (
+      previous &&
+      next &&
+      previous.key === next.key &&
+      previous.events === next.events &&
+      previous.summary === next.summary &&
+      previous.live === next.live &&
+      previous.runDurationMs === next.runDurationMs &&
+      previous.runState?.status === next.runState?.status &&
+      previous.runState?.reason === next.runState?.reason &&
+      previous.runState?.detail === next.runState?.detail &&
+      previous.name === next.name
+    ) {
+      return previous;
+    }
+    agentSplitPaneRef.current = next;
+    return next;
   }, [
     activeView,
     payloadViewMode,

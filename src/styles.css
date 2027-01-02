@@ -9190,6 +9190,57 @@ pre,
   background: color-mix(in srgb, var(--panel) 92%, transparent);
 }
 
+/* Folded rail: a slim strip on the left edge with the expand affordance.
+   The controls and the chain stay mounted — the fold only hands their width
+   back to the reading surface, so a reader sweeping between the chain and
+   the transcript never loses the rail's scroll position. */
+.payload-surface__rail.is-collapsed {
+  width: 30px;
+}
+
+.payload-surface__rail.is-collapsed .payload-surface__rail-head,
+.payload-surface__rail.is-collapsed .payload-surface__atom-list {
+  display: none;
+}
+
+.payload-surface__rail-collapsed {
+  display: none;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+}
+
+.payload-surface__rail.is-collapsed .payload-surface__rail-collapsed {
+  display: flex;
+}
+
+.payload-surface__rail-toggle {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.payload-surface__rail-toggle:hover {
+  border-color: var(--line-bright);
+  background: color-mix(in srgb, var(--panel-raised) 80%, transparent);
+  color: var(--text-strong);
+}
+
+.payload-surface__rail-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+
 /* The head is one row: the search box (which grows), the two jump-to-edge
    buttons and the Live toggle — the chain's controls never stack into two
    rows that resize as the query changes. */
@@ -15398,21 +15449,30 @@ pre,
 .agent-flow-block__grid {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 4px 14px;
+  /* Two stable columns: wide rows (trigger / correlation) span both; the
+     four data cells pair off — lists left and right, JSON payloads left and
+     right. `auto-fit` used to scatter the tall JSON cells into whichever
+     column was left over, leaving holes mid-block and skinny wrapped text. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
   margin: 0;
 }
 
+/* Label above the value: the old left 88px label column squeezed values
+   into a narrow strip — the JSON payloads wrapped into vertical slivers. */
 .agent-flow-block__grid > div {
   display: flex;
   min-width: 0;
-  align-items: flex-start;
-  gap: 6px;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.agent-flow-block__grid > div.is-wide {
+  grid-column: 1 / -1;
 }
 
 .agent-flow-block__grid dt {
-  flex: none;
-  width: 88px;
+  width: auto;
   color: var(--muted-soft);
   font-size: 8px;
   font-weight: 700;
@@ -15424,6 +15484,52 @@ pre,
   margin: 0;
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+/* Child lists read as wrapped chips, not a 、-joined blob: each sibling is
+   one bordered pill with its FAN position, capped and scrollable so five
+   children never stretch the block into a tall ragged column. */
+.agent-flow-block__chips {
+  display: flex;
+  max-height: 132px;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-content: flex-start;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.agent-flow-block__chip {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--violet) 34%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--violet) 9%, var(--panel-raised));
+  color: var(--text);
+  font-size: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-flow-block__chip.is-count {
+  border-style: dashed;
+  background: transparent;
+  color: var(--muted-soft);
+  font-weight: 700;
+}
+
+.agent-flow-block__chip.is-returned {
+  border-color: color-mix(in srgb, var(--teal) 40%, var(--line));
+  background: color-mix(in srgb, var(--teal) 9%, var(--panel-raised));
+}
+
+.agent-flow-block__chip.is-pending {
+  border-color: color-mix(in srgb, var(--amber, var(--violet)) 34%, var(--line));
+  color: var(--muted);
+  font-style: italic;
 }
 
 .agent-flow-pass {
@@ -16315,6 +16421,25 @@ pre,
   font-size: var(--text-overline);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Actionable mark: when the child session exists the badge is a button —
+   it answers "whose message is this" and clicking lands in that session.
+   The affordance must read as one: pointer cursor, hover lift of the same
+   violet, and focus-visible parity with the other header badges. */
+button.agent-step__subagent.is-actionable {
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+button.agent-step__subagent.is-actionable:hover {
+  border-color: var(--violet);
+  background: color-mix(in srgb, var(--violet) 24%, var(--panel-raised));
+}
+
+button.agent-step__subagent.is-actionable:focus-visible {
+  outline: 1px solid var(--violet);
+  outline-offset: 1px;
 }
 
 /* The step's own clock and outcome as one hover target. A step reports *its
@@ -18925,7 +19050,7 @@ pre,
 
 .agent-flow-structure__json {
   min-width: 0;
-  max-height: 160px;
+  max-height: 200px;
   margin: 0;
   padding: 6px 8px;
   overflow: auto;

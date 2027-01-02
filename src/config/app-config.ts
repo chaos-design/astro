@@ -387,7 +387,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.1.2-2027-01-02_14:42:29";
+export const appVersion = "0.1.2-2027-01-02_15:47:37";
 
 /**
  * Timing values shared by live UI effects.
@@ -442,6 +442,8 @@ export const storageKeys = {
    */
   agentSplitWidth: "ASTROX_AGENT_SPLIT_WIDTH",
   agentSplitCollapsed: "ASTROX_AGENT_SPLIT_COLLAPSED",
+  /** AGENT RECORD's event rail (the message chain): collapsed strip flag. */
+  payloadRailCollapsed: "ASTROX_PAYLOAD_RAIL_COLLAPSED",
   /** Footer Agent button's expanded / collapsed state (todos + sub-agent tray). */
   agentTrayOpen: "ASTROX_AGENT_TRAY_OPEN",
   /**
@@ -527,6 +529,13 @@ export function resolveAgentSplitCollapsed(
   storage: Pick<Storage, "getItem">,
 ): boolean {
   return storage.getItem(storageKeys.agentSplitCollapsed) === "true";
+}
+
+/** Whether the reader last left the event rail folded to its slim strip. */
+export function resolveAgentRailCollapsed(
+  storage: Pick<Storage, "getItem">,
+): boolean {
+  return storage.getItem(storageKeys.payloadRailCollapsed) === "true";
 }
 
 /**

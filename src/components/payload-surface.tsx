@@ -5,6 +5,8 @@ import {
   ChevronUp,
   Crosshair,
   GitFork,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Radio,
@@ -31,6 +33,7 @@ import type { AgentView } from "@/lib/agent-view";
 import { buildAgentView } from "@/lib/agent-view";
 import {
   agentSplitBounds,
+  resolveAgentRailCollapsed,
   resolveAgentSplitCollapsed,
   resolveAgentSplitWidth,
   storageKeys,
@@ -1014,6 +1017,20 @@ export function PayloadSurface({
     resolveAgentSplitCollapsed(window.localStorage),
   );
   const [splitDragging, setSplitDragging] = useState(false);
+  // The rail (the LOG-standard event chain) folds to a slim strip so a narrow
+  // window — especially with the counterpart pane open — hands its width back
+  // to the reading surface. Persisted like the split geometry.
+  const [railCollapsed, setRailCollapsed] = useState(() =>
+    resolveAgentRailCollapsed(window.localStorage),
+  );
+  const setRailCollapsedPersisted = useCallback((collapsed: boolean) => {
+    setRailCollapsed(collapsed);
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.payloadRailCollapsed,
+      collapsed,
+    );
+  }, []);
   const splitWidthRef = useRef(splitWidth);
   splitWidthRef.current = splitWidth;
   const splitRef = useRef<HTMLDivElement | null>(null);
@@ -1399,7 +1416,29 @@ export function PayloadSurface({
           live in the one canvas toolbar above; the reading surface starts at
           its chain, with no second header of its own. */}
       <div className="payload-surface__main">
-        <nav aria-label="运行的消息链路" className="payload-surface__rail">
+        <nav
+          aria-label="运行的消息链路"
+          className={cn(
+            "payload-surface__rail",
+            railCollapsed && "is-collapsed",
+          )}
+        >
+            {/* Collapsed: a slim strip that hands the width back to the
+                reading surface (and the split pane). The head and the chain
+                stay mounted — CSS hides them, so the rail's scroll position
+                survives a fold/unfold round-trip. */}
+            <div className="payload-surface__rail-collapsed">
+              <button
+                aria-expanded={false}
+                aria-label="展开事件栏"
+                className="payload-surface__rail-toggle"
+                onClick={() => setRailCollapsedPersisted(false)}
+                title="展开事件栏"
+                type="button"
+              >
+                <PanelLeftOpen aria-hidden="true" />
+              </button>
+            </div>
             <header className="payload-surface__rail-head">
               <InputGroup
                 className="payload-surface__rail-search"
@@ -1482,6 +1521,16 @@ export function PayloadSurface({
                   Live
                 </button>
               ) : null}
+              <button
+                aria-expanded={true}
+                aria-label="折叠事件栏"
+                className="payload-surface__rail-toggle"
+                onClick={() => setRailCollapsedPersisted(true)}
+                title="折叠事件栏"
+                type="button"
+              >
+                <PanelLeftClose aria-hidden="true" />
+              </button>
             </header>
             <ul
               className="payload-surface__atom-list"

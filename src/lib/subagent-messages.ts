@@ -989,21 +989,49 @@ export function eventAgentMark(
 }
 
 /** Relationship summary for one session: identity, parent, fan-out / fan-in. */
+const sessionSummaryCaches = new WeakMap<
+  SubagentMessageGraph,
+  Map<string, SessionAgentSummary | null>
+>();
+
 export function sessionAgentSummary(
   sessionKey: string,
   graph: SubagentMessageGraph,
 ): SessionAgentSummary | null {
-  const identity = graph.identityBySessionKey.get(sessionKey);
-  if (!identity) {
-    return null;
+  // One summary object per (graph, session): the toolbar, the header, the
+  // communication panel and the split-pane model all ask for the same
+  // session during one render pass, and a per-second clock re-asks while
+  // nothing changed. Returning the same object keeps those consumers'
+  // memo comparisons honest instead of busting them with a fresh wrapper
+  // every tick. The cache dies with its graph (WeakMap), so a new batch
+  // naturally rebuilds.
+  let cache = sessionSummaryCaches.get(graph);
+  if (!cache) {
+    cache = new Map();
+    sessionSummaryCaches.set(graph, cache);
   }
-  const parent = identity.parentSessionKey
-    ? graph.identityBySessionKey.get(identity.parentSessionKey) ?? null
-    : null;
-  const link = graph.byChildSessionKey.get(sessionKey) ?? null;
-  const fanout = graph.byParentSessionKey.get(sessionKey) ?? [];
-  const fanin = fanout.filter((item) => item.returned);
-  return { identity, parent, link, fanout, fanin };
+  const cached = cache.get(sessionKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const identity = graph.identityBySessionKey.get(sessionKey);
+  let summary: SessionAgentSummary | null = null;
+  if (identity) {
+    const parent = identity.parentSessionKey
+      ? graph.identityBySessionKey.get(identity.parentSessionKey) ?? null
+      : null;
+    const link = graph.byChildSessionKey.get(sessionKey) ?? null;
+    const fanout = graph.byParentSessionKey.get(sessionKey) ?? [];
+    summary = {
+      identity,
+      parent,
+      link,
+      fanout,
+      fanin: fanout.filter((item) => item.returned),
+    };
+  }
+  cache.set(sessionKey, summary);
+  return summary;
 }
 
 /** Fan-out / fan-in links triggered by one parent prompt run (message). */

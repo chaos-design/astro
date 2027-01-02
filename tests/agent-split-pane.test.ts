@@ -10,6 +10,10 @@ const surface = readFileSync(
   new URL("../src/components/payload-surface.tsx", import.meta.url),
   "utf8",
 );
+const transcript = readFileSync(
+  new URL("../src/components/agent-transcript.tsx", import.meta.url),
+  "utf8",
+);
 const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
 const config = readFileSync(
   new URL("../src/config/app-config.ts", import.meta.url),
@@ -124,4 +128,110 @@ test("the split keeps its geometry and affordances readable in CSS", () => {
     styles,
     /\.payload-surface__agent-pane-badge\[data-agent-role="main"\] \{/,
   );
+});
+
+test("the event rail folds to a persisted slim strip", () => {
+  // The rail carries a collapse toggle in its head and a slim strip when
+  // folded; the choice persists like the split geometry.
+  assert.match(surface, /payload-surface__rail-toggle/);
+  assert.match(surface, /aria-label="折叠事件栏"/);
+  assert.match(surface, /aria-label="展开事件栏"/);
+  assert.match(surface, /resolveAgentRailCollapsed\(window\.localStorage\)/);
+  assert.match(
+    surface,
+    /writeStorageValue\(\s*\n\s*window\.localStorage,\s*\n\s*storageKeys\.payloadRailCollapsed,/,
+  );
+  assert.match(config, /payloadRailCollapsed: "ASTROX_PAYLOAD_RAIL_COLLAPSED"/);
+  assert.match(config, /export function resolveAgentRailCollapsed/);
+  assert.match(styles, /\.payload-surface__rail\.is-collapsed \{/);
+  // The list and controls stay mounted while folded — only hidden.
+  assert.match(
+    styles,
+    /\.payload-surface__rail\.is-collapsed \.payload-surface__atom-list \{[\s\S]*?display: none;/,
+  );
+});
+
+test("the SUB AGENT mark on a step opens the child session", () => {
+  // When the child session exists the badge is a real button wired to
+  // onOpenSession; without one it stays the passive annotated span.
+  assert.match(
+    transcript,
+    /subagentLink\?\.childSessionKey && onOpenSession \? \(\s*\n\s*\/\* A real button/,
+  );
+  assert.match(
+    transcript,
+    /onClick=\{\(\) => onOpenSession\(subagentLink\.childSessionKey!\)\}/,
+  );
+  assert.match(transcript, /"agent-step__subagent is-actionable"/);
+  assert.match(styles, /button\.agent-step__subagent\.is-actionable \{/);
+  // The passive span branch still exists for the no-session fallback.
+  assert.match(transcript, /className="agent-step__subagent"/);
+});
+
+test("the flow block reads as a stable two-column form, not an auto-fit scatter", () => {
+  // Wide rows (trigger / correlation) span both columns; the four data cells
+  // pair off; the sibling lists render as wrapped chips with position, and
+  // the JSON payload boxes scroll instead of being clipped.
+  assert.match(transcript, /agent-flow-block__cell is-wide/);
+  assert.match(transcript, /agent-flow-block__chips/);
+  assert.match(transcript, /agent-flow-block__chip is-count/);
+  assert.match(transcript, /agent-flow-block__chip is-returned/);
+  assert.match(styles, /\.agent-flow-block__grid \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(styles, /\.agent-flow-block__grid > div\.is-wide \{[\s\S]*?grid-column: 1 \/ -1;/);
+  assert.match(styles, /\.agent-flow-block__chips \{[\s\S]*?max-height: 132px;/);
+  assert.match(styles, /\.agent-flow-block__chip \{/);
+  // No more side-label squeezing: the label sits above its value.
+  assert.doesNotMatch(styles, /\.agent-flow-block__grid dt \{[\s\S]*?width: 88px/);
+  assert.match(styles, /\.agent-flow-structure__json \{[\s\S]*?max-height: 200px;/);
+});
+
+test("sessionAgentSummary returns one stable object per graph+session", async () => {
+  const { buildSubagentMessageGraph, sessionAgentSummary } = await import(
+    "../src/lib/subagent-messages.ts"
+  );
+  const { buildSubagentRunIndex } = await import(
+    "../src/lib/subagent-runs.ts"
+  );
+  const { buildSessionPromptRuns, buildSessions } = await import(
+    "../src/lib/trace-model.ts"
+  );
+  const { createDemoEvents } = await import("./helpers/demo-fixture.ts");
+  const now = 2_000_000_000_000;
+  const base = createDemoEvents(now)[0];
+  const attribution = {
+    parentSessionId: "main-1",
+    subagentAgent: "researcher",
+    subagentHandle: "fork-1",
+    subagentSessionId: "child-1",
+  };
+  const mk = (id: string, sessionId: string, eventName: string, at: number, payload: Record<string, unknown>) => ({
+    ...base,
+    id,
+    sessionId,
+    eventName,
+    nativeEventName: eventName,
+    capturedAt: new Date(now + at).toISOString(),
+    payload,
+  });
+  const events = [
+    mk("prompt", "main-1", "UserPromptSubmit", 0, { prompt: "go" }),
+    mk("spawn", "main-1", "SubagentStart", 1_000, attribution),
+    mk("stop", "main-1", "SubagentStop", 5_000, attribution),
+    mk("child-prompt", "child-1", "UserPromptSubmit", 1_100, { ...attribution, prompt: "Find the callers" }),
+    mk("child-reply", "child-1", "AgentMessage", 4_000, { ...attribution, message: "Found two callers" }),
+  ];
+  const sessions = buildSessions(events);
+  const runs = new Map(
+    sessions.map((session) => [session.key, buildSessionPromptRuns(session)]),
+  );
+  const index = buildSubagentRunIndex(sessions, runs);
+  const graph = buildSubagentMessageGraph(sessions, index, runs);
+  const mainKey = sessions.find((session) => session.id === "main-1")!.key;
+  const first = sessionAgentSummary(mainKey, graph);
+  const second = sessionAgentSummary(mainKey, graph);
+  assert.ok(first);
+  assert.equal(first, second);
+  // A miss is cached too — repeated misses return the same null without
+  // rebuilding.
+  assert.equal(sessionAgentSummary("missing", graph), sessionAgentSummary("missing", graph));
 });
