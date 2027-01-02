@@ -857,7 +857,6 @@ export function AgentCommunicationPanel({
               type="button"
             >
               <GitFork aria-hidden="true" />
-              <span>SUB AGENT</span>
               <span className="agent-transcript__subagent-count">
                 FAN-OUT {outboundRounds} · FAN-IN {inboundRounds}
               </span>
@@ -865,26 +864,24 @@ export function AgentCommunicationPanel({
           </PopoverTrigger>
           <PopoverContent
             align="center"
-            className="agent-comm-menu"
+            className="agent-comm-menu is-detail"
             side="top"
             sideOffset={10}
           >
-            <div className="agent-flow">
-              <SubagentDetail
-                focusSibling={(sibling) => {
-                  if (sibling.childSessionKey) {
-                    onOpenSession?.(sibling.childSessionKey);
-                  }
-                }}
-                item={link}
-                onClose={() => setOpen(false)}
-                onOpenSession={onOpenSession}
-                onTabChange={setChildTab}
-                siblings={siblings}
-                statusBySessionKey={statusBySessionKey}
-                tab={childTab}
-              />
-            </div>
+            <SubagentDetail
+              focusSibling={(sibling) => {
+                if (sibling.childSessionKey) {
+                  onOpenSession?.(sibling.childSessionKey);
+                }
+              }}
+              item={link}
+              onClose={() => setOpen(false)}
+              onOpenSession={onOpenSession}
+              onTabChange={setChildTab}
+              siblings={siblings}
+              statusBySessionKey={statusBySessionKey}
+              tab={childTab}
+            />
           </PopoverContent>
         </Popover>
       </div>

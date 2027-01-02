@@ -208,35 +208,39 @@ test("the SUB AGENT mark on a step opens the child in the split content area", (
   assert.doesNotMatch(styles, /\.agent-step__subagent \{[\s\S]*?max-width: 132px/);
 });
 
-test("the flow block uses highlighted JSON, structured correlation and annotated flow rows", () => {
+test("the flow block groups each direction with its data and annotates labels", () => {
   assert.match(transcript, /agent-flow-block__cell is-wide/);
   assert.match(transcript, /agent-flow-block__correlation-row/);
   assert.match(transcript, /<JsonViewer compact value=\{structure\} \/>/);
   assert.match(jsonViewer, /compact = false/);
   assert.match(jsonViewer, /cn\("json-viewer", compact && "is-compact"\)/);
-  // FAN-OUT / FAN-IN are full-width labeled rows with icons + plain meaning.
+  // Outbound group = FAN-OUT + DATA TO CHILD; inbound = FAN-IN + DATA FROM CHILD.
+  assert.match(transcript, /agent-flow-block__group is-outbound/);
+  assert.match(transcript, /agent-flow-block__group is-inbound/);
+  const outboundStart = transcript.indexOf("agent-flow-block__group is-outbound");
+  const inboundStart = transcript.indexOf("agent-flow-block__group is-inbound");
+  const toChild = transcript.indexOf("DATA TO CHILD", outboundStart);
+  const fromChild = transcript.indexOf("DATA FROM CHILD", inboundStart);
+  assert.ok(outboundStart < toChild && toChild < inboundStart && inboundStart < fromChild);
+  // Labels carry icon + Chinese meaning.
   assert.match(transcript, /GitFork aria-hidden="true" \/>/);
   assert.match(transcript, /GitMerge aria-hidden="true" \/>/);
-  assert.match(transcript, /<span>FAN-OUT<\/span>\s*\n\s*<em>派发 · 主 → 子<\/em>/);
-  assert.match(transcript, /<span>FAN-IN<\/span>\s*\n\s*<em>回收 · 子 → 主<\/em>/);
-  assert.match(transcript, /className="agent-flow-block__chip-index"/);
-  // Both rows number children by the same fan-out position, with state glyphs.
-  assert.match(transcript, /<b className="agent-flow-block__chip-index">\s*\n\s*\{item\.fanout\.index\}/);
-  assert.match(transcript, /agent-flow-block__chip-note">待返回<\/span>/);
-  assert.match(transcript, /Hourglass/);
-  // DATA TO / FROM CHILD carry an icon + meaning annotation.
-  assert.match(transcript, /ArrowDownToLine aria-hidden="true" \/>/);
-  assert.match(transcript, /ArrowUpFromLine aria-hidden="true" \/>/);
   assert.match(transcript, /<span>DATA TO CHILD<\/span>\s*\n\s*<em>下发数据 · 主 → 子<\/em>/);
   assert.match(transcript, /<span>DATA FROM CHILD<\/span>\s*\n\s*<em>回传数据 · 子 → 主<\/em>/);
-  assert.match(styles, /\.agent-flow-block__correlation \{/);
-  assert.match(styles, /\.agent-flow-block__correlation-row \{/);
-  assert.match(styles, /\.agent-flow-block__label \{/);
-  assert.match(styles, /\.agent-flow-block__count \{/);
+  // Leading ordinal + "/total" removed from chips; status/role icons instead.
+  assert.doesNotMatch(transcript, /agent-flow-block__chip-index/);
+  assert.doesNotMatch(transcript, /agent-flow-block__chip-total/);
+  assert.match(transcript, /className="agent-flow-block__chip-state"/);
+  assert.match(transcript, /agent-flow-block__chip-note">待返回<\/span>/);
+  assert.match(styles, /\.agent-flow-block__grid > \.agent-flow-block__group \{/);
+  assert.match(styles, /\.agent-flow-block__group\.is-outbound \{/);
+  assert.match(styles, /\.agent-flow-block__group\.is-inbound \{/);
   assert.match(styles, /\.agent-flow-block__chips \{[\s\S]*?flex-wrap: wrap;/);
   assert.match(styles, /\.agent-flow-block__chip\.is-flow-chip \{/);
-  assert.match(styles, /\.agent-flow-structure__json \{[\s\S]*?max-height: 260px;/);
-  assert.match(styles, /\.agent-flow-structure__json \.json-viewer__rows \{/);
+  // JSON copy button stays pinned: frame doesn't scroll, rows do.
+  assert.match(styles, /\.agent-flow-structure__json \{[\s\S]*?overflow: hidden;/);
+  assert.match(styles, /\.agent-flow-structure__json \.json-viewer__rows \{[\s\S]*?max-height: 240px;[\s\S]*?overflow: auto;/);
+  assert.match(styles, /\.json-viewer__copy \{[\s\S]*?position: absolute;/);
   // Event step labels use the step tone, not a flat muted grey.
   assert.match(styles, /\.agent-step--event \{[\s\S]*?--type-accent: var\(--log-tone\);/);
 });
@@ -332,12 +336,20 @@ test("sub agent cards are left-aligned with roomier spacing and wrapping chips",
 });
 
 test("a child pane keeps a bottom pill that expands its FAN-OUT / FAN-IN detail", () => {
-  assert.match(communication, /<span>SUB AGENT<\/span>/);
+  // Pill shows only the fan counts — no "SUB AGENT" label text.
+  assert.doesNotMatch(communication, /<span>SUB AGENT<\/span>/);
   assert.match(communication, /FAN-OUT \{outboundRounds\} · FAN-IN \{inboundRounds\}/);
   assert.match(communication, /const outboundRounds =\s*\n\s*link\.outboundRounds\.length \|\| \(link\.outbound \? 1 : 0\);/);
+  // The popover is the only shell: no nested .agent-flow wrapper / inner border.
+  assert.match(communication, /className="agent-comm-menu is-detail"/);
+  assert.doesNotMatch(
+    communication,
+    /className="agent-comm-menu is-detail"[\s\S]*?<div className="agent-flow">/,
+  );
   assert.match(communication, /<SubagentDetail/);
   assert.match(communication, /onTabChange=\{setChildTab\}/);
   assert.match(communication, /const \[childTab, setChildTab\] = useState<PassKind>\("out"\)/);
+  assert.match(styles, /\.agent-comm-menu\.is-detail \.agent-flow__detail \{[\s\S]*?border: 0;[\s\S]*?background: transparent;/);
 });
 
 test("a function is only offered when the message has data for it", () => {

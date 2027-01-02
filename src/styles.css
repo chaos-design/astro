@@ -14783,6 +14783,27 @@ pre,
   box-shadow: 0 18px 46px rgb(0 0 0 / 48%);
 }
 
+/* Standalone detail panel (child pill): the popover already is the shell, so
+   the inner detail drops its nested border, background and left offset. */
+.agent-comm-menu.is-detail {
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.agent-comm-menu.is-detail .agent-flow__detail {
+  flex: 1 1 auto;
+  margin-left: 0;
+  max-height: min(78vh, 700px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.agent-comm-menu.is-detail .agent-flow__detail-body {
+  padding: 10px;
+}
+
 /* AGENT FLOW panel: the MAIN card is the header, aligned to the same left /
    right edges as the card list below; the list scrolls with a flush scrollbar. */
 .agent-flow {
@@ -15875,14 +15896,17 @@ pre,
 }
 
 .agent-flow-structure__json .json-viewer__rows {
-  padding: 4px 26px 4px 4px;
+  max-height: 240px;
+  padding: 6px 26px 6px 6px;
+  overflow: auto;
   font-size: 9px;
   line-height: 1.6;
+  scrollbar-width: thin;
 }
 
 .agent-flow-structure__json .json-viewer__copy {
-  top: 3px;
-  right: 3px;
+  top: 4px;
+  right: 4px;
 }
 
 /* Child lists read as wrapped chips, not a 、-joined blob: each sibling is
@@ -15938,6 +15962,38 @@ pre,
   letter-spacing: 0;
 }
 
+.agent-flow-block__grid > .agent-flow-block__group {
+  display: flex;
+  grid-column: 1 / -1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 74%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--panel-raised) 28%, transparent);
+}
+
+.agent-flow-block__group.is-outbound {
+  border-left: 2px solid color-mix(in srgb, var(--amber) 52%, var(--line));
+}
+
+.agent-flow-block__group.is-inbound {
+  border-left: 2px solid color-mix(in srgb, var(--cyan) 52%, var(--line));
+}
+
+.agent-flow-block__group > .agent-flow-block__cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.agent-flow-block__group .agent-flow-block__cell.is-data {
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 64%, transparent);
+}
+
 .agent-flow-block__chip.is-flow-chip {
   gap: 4px;
   padding: 2px 7px;
@@ -15945,19 +16001,9 @@ pre,
   font-size: 9px;
 }
 
-.agent-flow-block__chip-index {
-  color: color-mix(in srgb, var(--violet) 82%, var(--text));
-  font-weight: 700;
-}
-
 .agent-flow-block__chip-name {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.agent-flow-block__chip-total {
-  color: var(--muted-soft);
-  font-style: normal;
 }
 
 .agent-flow-block__chip-state {
@@ -19537,13 +19583,15 @@ button.agent-step__subagent.is-actionable:focus-visible {
   line-height: 1.6;
 }
 
+/* The frame does not scroll: the rows scroll inside it, so the copy button
+   (absolute in `.json-viewer`) stays pinned top-right while the JSON moves. */
 .agent-flow-structure__json {
+  position: relative;
   min-width: 0;
   width: 100%;
-  max-height: 260px;
   margin: 0;
-  padding: 4px 6px;
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--violet) 30%, var(--line));
   border-radius: 5px;
   background: color-mix(in srgb, var(--panel-raised) 50%, transparent);
@@ -19551,5 +19599,4 @@ button.agent-step__subagent.is-actionable:focus-visible {
   font-family: var(--font-mono, monospace);
   font-size: 9px;
   line-height: 1.6;
-  scrollbar-width: thin;
 }
