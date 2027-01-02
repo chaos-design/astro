@@ -110,17 +110,24 @@ test("the divider drags to resize and the width persists", () => {
   assert.match(config, /resolveAgentSplitCollapsed/);
 });
 
-test("the workspace collapses to a slim rail and folds itself when no tab remains", () => {
-  assert.match(surface, /payload-surface__agent-collapsed-rail/);
-  assert.match(surface, /aria-label="展开 SUB AGENT 分栏"/);
-  assert.match(surface, /setSplitPaneCollapsed\(false\)/);
-  assert.match(surface, /setSplitPaneCollapsed\(true\)/);
+test("the workspace collapses to zero width via the header toggle and folds itself when no tab remains", () => {
+  assert.doesNotMatch(surface, /payload-surface__agent-collapsed-rail/);
+  assert.match(surface, /style=\{\{ width: splitCollapsed \? 0 : splitWidth \}\}/);
   assert.match(surface, /if \(tabStateRef\.current\.open\.length <= 1\)/);
   assert.match(surface, /visibleTabs\.length === 0 &&\s*\n\s*!splitCollapsed/);
   assert.match(
-    surface,
+    app,
+    /aria-label=\{\s*\n?\s*agentSplitCollapsed \? "展开右侧分栏" : "收起右侧分栏"/,
+  );
+  assert.match(app, /onClick=\{toggleAgentSplit\}/);
+  assert.match(
+    app,
     /writeStorageValue\(\s*\n\s*window\.localStorage,\s*\n\s*storageKeys\.agentSplitCollapsed,/,
   );
+  assert.match(payloadViewBinding, /splitCollapsed=\{agentSplitCollapsed\}/);
+  assert.match(payloadViewBinding, /onSplitCollapsedChange=\{setAgentSplitCollapsedPersisted\}/);
+  // The split toggle carries an aria-label only — no native hover title.
+  assert.doesNotMatch(app, /title="展开 SUB AGENT 分栏"/);
 });
 
 test("the split and its tab bar keep their geometry readable in CSS", () => {
@@ -132,7 +139,7 @@ test("the split and its tab bar keep their geometry readable in CSS", () => {
     styles,
     /\.payload-surface__agent-split\.is-dragging \{[\s\S]*?user-select: none;/,
   );
-  assert.match(styles, /\.payload-surface__agent-collapsed-rail \{/);
+  assert.match(styles, /\.payload-surface__agent-pane--secondary\.is-collapsed \{[\s\S]*?max-width: 0;/);
   assert.match(styles, /\.payload-surface__agent-tabbar \{/);
   assert.match(styles, /\.payload-surface__agent-tab\.is-active \{/);
   assert.match(styles, /\.payload-surface__agent-menu \{/);
@@ -170,12 +177,16 @@ test("the event rail fold toggle lives in the top header, not a lower strip", ()
   assert.match(surface, /onDoubleClick=\{resetRailWidth\}/);
   assert.match(config, /payloadRailWidth: "ASTROX_PAYLOAD_RAIL_WIDTH"/);
   assert.match(config, /export const payloadRailBounds = \{/);
+  assert.match(config, /min: 300,/);
   assert.match(config, /export function resolveAgentRailWidth/);
   assert.match(styles, /\.payload-surface__rail-divider \{/);
   // Right-hand functions live in the top header, not in the Tab bar.
   assert.match(app, /aria-label="打开右侧功能"/);
   assert.match(app, /payload-surface__header-functions/);
   assert.match(app, /setPendingFunctionTab\(\{/);
+  assert.match(app, /payload-surface__agent-menu is-portal is-header/);
+  assert.match(app, /createPortal\(/);
+  assert.match(app, /headerFunctionAnchor/);
   assert.match(payloadViewBinding, /pendingFunctionTab=\{pendingFunctionTab\}/);
   assert.match(surface, /pendingFunctionTab = null/);
 });
@@ -313,4 +324,21 @@ test("a child pane shows SUB AGENTS only when that child spawned its own sub age
   assert.match(communication, /const ownChildren = summaryForMessage\.fanout;/);
   assert.match(communication, /if \(ownChildren\.length === 0\) \{\s*\n\s*return null;/);
   assert.match(communication, /summary=\{summaryForMessage\}/);
+});
+
+test("a function is only offered when the message has data for it", () => {
+  assert.match(app, /const messageTodos = latestTodoList\(activeEvents\);/);
+  assert.match(app, /if \(messageTodos && messageTodos\.length > 0\) \{\s*\n\s*next\.push\(\{\s*\n\s*id: "function:todos"/);
+  assert.match(app, /if \(messageLinks\.length > 0\) \{\s*\n\s*next\.push\(\{\s*\n\s*id: "function:subagents"/);
+});
+
+test("定位 jumps to the exact event inside the split tab and closes the popover", () => {
+  assert.match(surface, /const focusTabEvent = useCallback/);
+  assert.match(surface, /focusTabEvent\(id, eventId\)/);
+  assert.match(surface, /const atom = atoms\.find\(\(item\) => item\.id === eventId\)/);
+  assert.match(surface, /locateRequest=\{locateRequest\}/);
+  assert.match(surface, /setLocateRequest\(\(current\) => current \+ 1\)/);
+  assert.match(surface, /locateTargets\[activePane\.id\]/);
+  assert.match(communication, /onClose\?\.\(\);/);
+  assert.match(communication, /onClose=\{onClose\}/);
 });

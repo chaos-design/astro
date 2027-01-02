@@ -8,8 +8,6 @@ import {
   GitFork,
   ListTodo,
   Plus,
-  PanelRightClose,
-  PanelRightOpen,
   Radio,
   Search,
   X,
@@ -37,7 +35,6 @@ import {
   agentSplitBounds,
   payloadRailBounds,
   resolveAgentRailWidth,
-  resolveAgentSplitCollapsed,
   resolveAgentSplitWidth,
   storageKeys,
 } from "@/config/app-config";
@@ -436,13 +433,15 @@ const AgentSplitTranscriptPane = memo(function AgentSplitTranscriptPane({
   subagentGraph,
   statusBySessionKey,
   onOpenSubagentTab,
+  locateTarget = null,
 }: {
   pane: AgentSplitPaneModel;
   platform: string;
   apiBase: string;
   subagentGraph: SubagentMessageGraph | null;
   statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
-  onOpenSubagentTab: (sessionKey: string) => void;
+  onOpenSubagentTab: (sessionKey: string, eventId?: string) => void;
+  locateTarget?: { eventId: string; seq: number } | null;
 }) {
   const view = useMemo<AgentView | null>(
     () => (pane.events.length ? buildAgentView(pane.events, platform) : null),
@@ -455,9 +454,22 @@ const AgentSplitTranscriptPane = memo(function AgentSplitTranscriptPane({
     [pane.id, pane.events],
   );
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [locateRequest, setLocateRequest] = useState(0);
+  const lastLocateSeqRef = useRef(0);
   useEffect(() => {
     setSelectedEventId(null);
+    lastLocateSeqRef.current = 0;
   }, [pane.id]);
+  // A 定位 click names one event: select it and bump the locate token so the
+  // transcript scrolls that exact step into view and marks it as reading.
+  useEffect(() => {
+    if (!locateTarget || locateTarget.seq === lastLocateSeqRef.current) {
+      return;
+    }
+    lastLocateSeqRef.current = locateTarget.seq;
+    setSelectedEventId(locateTarget.eventId);
+    setLocateRequest((current) => current + 1);
+  }, [locateTarget]);
   if (!view) {
     return <div className="payload-surface__agent-empty">当前消息无事件</div>;
   }
@@ -470,7 +482,7 @@ const AgentSplitTranscriptPane = memo(function AgentSplitTranscriptPane({
       questionEventId={null}
       live={pane.live}
       apiBase={apiBase}
-      locateRequest={0}
+      locateRequest={locateRequest}
       runDurationMs={pane.runDurationMs}
       runState={pane.runState}
       todos={todos}
@@ -492,14 +504,16 @@ const AgentSplitTabBody = memo(function AgentSplitTabBody({
   statusBySessionKey,
   onOpenSubagentTab,
   codeValue,
+  locateTarget = null,
 }: {
   pane: AgentSplitPaneModel;
   platform: string;
   apiBase: string;
   subagentGraph: SubagentMessageGraph | null;
   statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
-  onOpenSubagentTab: (sessionKey: string) => void;
+  onOpenSubagentTab: (sessionKey: string, eventId?: string) => void;
   codeValue: unknown;
+  locateTarget?: { eventId: string; seq: number } | null;
 }) {
   if (pane.kind === "subagent" || pane.kind === "main") {
     return (
@@ -510,6 +524,7 @@ const AgentSplitTabBody = memo(function AgentSplitTabBody({
         subagentGraph={subagentGraph}
         statusBySessionKey={statusBySessionKey}
         onOpenSubagentTab={onOpenSubagentTab}
+        locateTarget={locateTarget}
       />
     );
   }
@@ -665,6 +680,9 @@ export type PayloadSurfaceProps = {
   messageKey?: string | null;
   /** Left event rail fold, controlled by the top header toggle. */
   railCollapsed?: boolean;
+  /** Right split pane collapsed flag, controlled by the header's right toggle. */
+  splitCollapsed?: boolean;
+  onSplitCollapsedChange?: (collapsed: boolean) => void;
   /** Header-launched function tab (待办 / SUB AGENTS / JSON). */
   pendingFunctionTab?: { id: string; seq: number } | null;
 };
@@ -695,6 +713,8 @@ export function PayloadSurface({
   agentSplitDefaultPaneId = null,
   messageKey = null,
   railCollapsed = false,
+  splitCollapsed = false,
+  onSplitCollapsedChange,
   pendingFunctionTab = null,
 }: PayloadSurfaceProps) {
   const {
@@ -1230,10 +1250,27 @@ export function PayloadSurface({
   const [splitWidth, setSplitWidth] = useState(() =>
     resolveAgentSplitWidth(window.localStorage),
   );
-  const [splitCollapsed, setSplitCollapsed] = useState(() =>
-    resolveAgentSplitCollapsed(window.localStorage),
-  );
   const [splitDragging, setSplitDragging] = useState(false);
+  // One-shot locate target per tab: clicking 定位 on a communication record
+  // opens the target session's tab AND scrolls its transcript to that exact
+  // event, instead of merely switching tabs.
+  const [locateTargets, setLocateTargets] = useState<
+    Record<string, { eventId: string; seq: number }>
+  >({});
+  const locateSeqRef = useRef(0);
+  const focusTabEvent = useCallback((tabId: string, eventId: string) => {
+    locateSeqRef.current += 1;
+    setLocateTargets((previous) => ({
+      ...previous,
+      [tabId]: { eventId, seq: locateSeqRef.current },
+    }));
+  }, []);
+  const setSplitPaneCollapsed = useCallback(
+    (collapsed: boolean) => {
+      onSplitCollapsedChange?.(collapsed);
+    },
+    [onSplitCollapsedChange],
+  );
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -1338,12 +1375,12 @@ export function PayloadSurface({
       closed: base.closed,
       active: fresh[fresh.length - 1] ?? base.active,
     });
-    setSplitCollapsed(false);
+    setSplitPaneCollapsed(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paneIdsKey, workspaceKey]);
 
   const openTab = useCallback(
-    (id: string) => {
+    (id: string, eventId?: string) => {
       setTabState((previous) => {
         const base =
           previous.workspaceKey === workspaceKey
@@ -1356,27 +1393,20 @@ export function PayloadSurface({
           active: id,
         };
       });
-      setSplitCollapsed(false);
-      writeStorageValue(
-        window.localStorage,
-        storageKeys.agentSplitCollapsed,
-        false,
-      );
+      setSplitPaneCollapsed(false);
       setMenuAnchor(null);
+      if (eventId) {
+        focusTabEvent(id, eventId);
+      }
     },
-    [workspaceKey],
+    [workspaceKey, setSplitPaneCollapsed, focusTabEvent],
   );
   const closeTab = useCallback(
     (id: string) => {
       // With no tab left selected the split content area has nothing to show:
       // fold the pane away instead of leaving an empty workbench behind.
       if (tabStateRef.current.open.length <= 1) {
-        setSplitCollapsed(true);
-        writeStorageValue(
-          window.localStorage,
-          storageKeys.agentSplitCollapsed,
-          true,
-        );
+        setSplitPaneCollapsed(true);
       }
       setTabState((previous) => {
         const base =
@@ -1394,7 +1424,7 @@ export function PayloadSurface({
         };
       });
     },
-    [workspaceKey],
+    [workspaceKey, setSplitPaneCollapsed],
   );
   const selectTab = useCallback(
     (id: string) => {
@@ -1410,19 +1440,29 @@ export function PayloadSurface({
     [workspaceKey],
   );
   const openSubagentTab = useCallback(
-    (sessionKey: string) => {
+    (sessionKey: string, eventId?: string) => {
       const match = agentSplitPanes.find(
         (pane) =>
           (pane.kind === "subagent" || pane.kind === "main") &&
           pane.key === sessionKey,
       );
       if (match) {
-        openTab(match.id);
-      } else {
-        onOpenSession?.(sessionKey);
+        openTab(match.id, eventId);
+        return;
       }
+      // A communication record whose event lives in the primary reading (for
+      // example the parent's SubagentStart): locate it there rather than
+      // navigating the console away.
+      if (eventId) {
+        const atom = atoms.find((item) => item.id === eventId);
+        if (atom) {
+          selectAtom(atom.atomId, eventId);
+          return;
+        }
+      }
+      onOpenSession?.(sessionKey, eventId);
     },
-    [agentSplitPanes, onOpenSession, openTab],
+    [agentSplitPanes, atoms, onOpenSession, openTab, selectAtom],
   );
   const activePane =
     agentSplitPanes.find((pane) => pane.id === currentTabState.active) ?? null;
@@ -1555,14 +1595,6 @@ export function PayloadSurface({
     setSplitWidth(next);
     persistSplitWidth(next);
   }, [clampSplitWidth, persistSplitWidth]);
-  const setSplitPaneCollapsed = useCallback((collapsed: boolean) => {
-    setSplitCollapsed(collapsed);
-    writeStorageValue(
-      window.localStorage,
-      storageKeys.agentSplitCollapsed,
-      collapsed,
-    );
-  }, []);
   useEffect(() => {
     if (
       viewMode === "agent" &&
@@ -2109,22 +2141,9 @@ export function PayloadSurface({
                         "payload-surface__agent-pane payload-surface__agent-pane--secondary",
                         splitCollapsed && "is-collapsed",
                       )}
-                      style={{ width: splitCollapsed ? 26 : splitWidth }}
+                      style={{ width: splitCollapsed ? 0 : splitWidth }}
                     >
-                      {splitCollapsed ? (
-                        <div className="payload-surface__agent-collapsed-rail">
-                          <button
-                            aria-expanded={false}
-                            aria-label="展开 SUB AGENT 分栏"
-                            className="payload-surface__agent-rail-toggle"
-                            onClick={() => setSplitPaneCollapsed(false)}
-                            title="展开 SUB AGENT 分栏"
-                            type="button"
-                          >
-                            <PanelRightOpen aria-hidden="true" />
-                          </button>
-                        </div>
-                      ) : (
+                      {splitCollapsed ? null : (
                         <>
                       <header className="payload-surface__agent-tabbar">
                         <div
@@ -2196,24 +2215,11 @@ export function PayloadSurface({
                                   setMenuAnchor({ x: rect.left, y: rect.bottom + 4 });
                                 }
                               }}
-                              title="新增标签页（Sub Agent 或功能）"
                               type="button"
                             >
                               <Plus aria-hidden="true" />
                             </button>
                           </div>
-                        </div>
-                        <div className="payload-surface__agent-tabbar-actions">
-                          <button
-                            aria-expanded={true}
-                            aria-label="收起分栏"
-                            className="payload-surface__agent-rail-toggle"
-                            onClick={() => setSplitPaneCollapsed(true)}
-                            title="收起分栏"
-                            type="button"
-                          >
-                            <PanelRightClose aria-hidden="true" />
-                          </button>
                         </div>
                       </header>
                       <div
@@ -2230,6 +2236,11 @@ export function PayloadSurface({
                             statusBySessionKey={statusBySessionKey}
                             onOpenSubagentTab={openSubagentTab}
                             codeValue={selectedCodeValue}
+                            locateTarget={
+                              activePane
+                                ? locateTargets[activePane.id] ?? null
+                                : null
+                            }
                           />
                         ) : (
                           <div className="payload-surface__agent-empty">

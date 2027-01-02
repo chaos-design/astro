@@ -197,6 +197,7 @@ function SubagentDetail({
   focusSibling,
   onTabChange,
   onOpenSession,
+  onClose,
 }: {
   item: SubagentMessageLink;
   tab: PassKind;
@@ -205,6 +206,7 @@ function SubagentDetail({
   focusSibling: (link: SubagentMessageLink, tab: PassKind) => void;
   onTabChange: (tab: PassKind) => void;
   onOpenSession?: (sessionKey: string, eventId?: string) => void;
+  onClose?: () => void;
 }) {
   const primaryPass = tab === "out" ? item.outbound : item.inbound;
   const heading = tab === "out" ? "下发 · 主 → 子" : "回传 · 子 → 主";
@@ -353,9 +355,12 @@ function SubagentDetail({
                     {onOpenSession && round.eventId && locateKey ? (
                       <button
                         className="agent-flow__record-locate"
-                        onClick={() =>
-                          onOpenSession(locateKey, round.eventId ?? undefined)
-                        }
+                        onClick={() => {
+                          onOpenSession(locateKey, round.eventId ?? undefined);
+                          // The jump already selects/scrolls the target step;
+                          // leaving the popover over it would hide where it landed.
+                          onClose?.();
+                        }}
                         title="定位到该通信消息"
                         type="button"
                       >
@@ -591,6 +596,7 @@ const SubagentCard = memo(function SubagentCard({
           <SubagentDetail
             focusSibling={onDetailTabChange}
             item={item}
+            onClose={onClose}
             onOpenSession={onOpenSession}
             onTabChange={(tab) => onDetailTabChange(item, tab)}
             siblings={siblings}

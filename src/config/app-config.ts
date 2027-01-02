@@ -387,7 +387,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.1.2-2027-01-02_18:55:30";
+export const appVersion = "0.1.2-2027-01-02_19:54:49";
 
 /**
  * Timing values shared by live UI effects.
@@ -535,8 +535,10 @@ export function resolveAgentSplitCollapsed(
 /** Event rail width bounds: narrower than the old fixed clamp's minimum so
  *  the reader can hand more room to the transcript and split workspace. */
 export const payloadRailBounds = {
-  min: 180,
-  default: 288,
+  /** Narrow enough to hand width to the reading, wide enough that a row's
+   *  header line still reads without wrapping. */
+  min: 300,
+  default: 320,
   max: 520,
 } as const;
 

@@ -534,7 +534,7 @@ test("the rail stays readable: wider grid, larger type, wrapping names", () => {
   // The rail is wide enough for a full event key — no more `trajectory.pr…`.
   assert.match(
     stylesForOverlay,
-    /\.payload-surface__rail \{[\s\S]*?width: clamp\(236px, 26%, 384px\)/,
+    /\.payload-surface__rail \{[\s\S]*?width: clamp\(300px, 26%, 384px\)/,
   );
   assert.match(
     stylesForOverlay,

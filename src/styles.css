@@ -9183,7 +9183,7 @@ pre,
 .payload-surface__rail {
   display: flex;
   flex: none;
-  width: clamp(236px, 26%, 384px);
+  width: clamp(300px, 26%, 384px);
   min-height: 0;
   flex-direction: column;
   border-right: 1px solid var(--chrome-line);
@@ -9798,9 +9798,9 @@ pre,
 }
 
 .payload-surface__agent-pane--secondary.is-collapsed {
-  max-width: 26px;
-  border-left: 1px solid var(--chrome-line);
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  max-width: 0;
+  border-left: 0;
+  background: transparent;
 }
 
 /* Tab bar: one row of open sub agents / functions, a "+"

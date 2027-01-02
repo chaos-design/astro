@@ -30,6 +30,8 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   SlidersHorizontal,
   Network,
   Pause,
@@ -47,6 +49,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import {
   lazy,
   memo,
@@ -188,6 +191,7 @@ import {
   resolvePerfHudInitial,
   resolveRetentionPreference,
   resolveAgentRailCollapsed,
+  resolveAgentSplitCollapsed,
   resolvePayloadViewMode,
   resolveSubagentViewPreference,
   activeViewEyebrows,
@@ -5720,14 +5724,59 @@ export default function App() {
   const [payloadRailCollapsed, setPayloadRailCollapsed] = useState(() =>
     resolveAgentRailCollapsed(window.localStorage),
   );
+  // The right-hand split pane's collapsed flag also lives in the top header
+  // (its toggle sits on the header's right): collapsed means zero width below.
+  const [agentSplitCollapsed, setAgentSplitCollapsed] = useState(() =>
+    resolveAgentSplitCollapsed(window.localStorage),
+  );
+  const setAgentSplitCollapsedPersisted = useCallback((collapsed: boolean) => {
+    setAgentSplitCollapsed(collapsed);
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.agentSplitCollapsed,
+      collapsed,
+    );
+  }, []);
+  const toggleAgentSplit = useCallback(() => {
+    setAgentSplitCollapsedPersisted(!agentSplitCollapsed);
+  }, [agentSplitCollapsed, setAgentSplitCollapsedPersisted]);
   // The right-hand workbench's functions (待办 / SUB AGENTS / JSON) open from
   // the top header, leaving the Tab bar to tabs plus the "+" launcher.
-  const [headerFunctionMenuOpen, setHeaderFunctionMenuOpen] = useState(false);
+  const [headerFunctionAnchor, setHeaderFunctionAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const [pendingFunctionTab, setPendingFunctionTab] = useState<{
     id: string;
     seq: number;
   } | null>(null);
   const functionTabSeqRef = useRef(0);
+  useEffect(() => {
+    if (!headerFunctionAnchor) {
+      return undefined;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        !target?.closest(
+          ".payload-surface__agent-menu.is-header, .payload-surface__header-functions",
+        )
+      ) {
+        setHeaderFunctionAnchor(null);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setHeaderFunctionAnchor(null);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [headerFunctionAnchor]);
   const togglePayloadRail = useCallback(() => {
     setPayloadRailCollapsed((current) => {
       const next = !current;
@@ -8146,34 +8195,42 @@ export default function App() {
         next.push(pane);
       }
     }
-    next.push({
-      id: "function:todos",
-      kind: "todos",
-      key: "",
-      role: null,
-      title: "待办",
-      name: "待办 · 当前消息",
-      events: [],
-      summary: null,
-      live: false,
-      runDurationMs: null,
-      runState: null,
-      todos: latestTodoList(activeEvents),
-    });
-    next.push({
-      id: "function:subagents",
-      kind: "subagents",
-      key: "",
-      role: null,
-      title: "SUB AGENTS",
-      name: "SUB AGENTS · 当前消息",
-      events: [],
-      summary: null,
-      live: false,
-      runDurationMs: null,
-      runState: null,
-      links: messageLinks,
-    });
+    // Functions only exist when the message actually has data for them: a
+    // message with no captured todos must not offer an empty 待办 tab, and a
+    // message with no spawned children must not offer SUB AGENTS.
+    const messageTodos = latestTodoList(activeEvents);
+    if (messageTodos && messageTodos.length > 0) {
+      next.push({
+        id: "function:todos",
+        kind: "todos",
+        key: "",
+        role: null,
+        title: "待办",
+        name: "待办 · 当前消息",
+        events: [],
+        summary: null,
+        live: false,
+        runDurationMs: null,
+        runState: null,
+        todos: messageTodos,
+      });
+    }
+    if (messageLinks.length > 0) {
+      next.push({
+        id: "function:subagents",
+        kind: "subagents",
+        key: "",
+        role: null,
+        title: "SUB AGENTS",
+        name: "SUB AGENTS · 当前消息",
+        events: [],
+        summary: null,
+        live: false,
+        runDurationMs: null,
+        runState: null,
+        links: messageLinks,
+      });
+    }
     next.push({
       id: "function:code",
       kind: "code",
@@ -9754,61 +9811,29 @@ export default function App() {
                   {payloadViewMode === "agent" && agentSplitPanes.length > 0 ? (
                     <div className="payload-surface__header-functions">
                       <button
-                        aria-expanded={headerFunctionMenuOpen}
+                        aria-expanded={Boolean(headerFunctionAnchor)}
                         aria-label="打开右侧功能"
                         className={cn(
                           "payload-surface__rail-toggle is-header-function",
-                          headerFunctionMenuOpen && "is-active",
+                          headerFunctionAnchor && "is-active",
                         )}
-                        onClick={() =>
-                          setHeaderFunctionMenuOpen((current) => !current)
-                        }
-                        title="打开待办 / SUB AGENTS / JSON"
+                        onClick={(event) => {
+                          if (headerFunctionAnchor) {
+                            setHeaderFunctionAnchor(null);
+                          } else {
+                            const rect =
+                              event.currentTarget.getBoundingClientRect();
+                            setHeaderFunctionAnchor({
+                              x: rect.left,
+                              y: rect.bottom + 6,
+                            });
+                          }
+                        }}
                         type="button"
                       >
                         <ListTodo aria-hidden="true" />
                         <span>功能</span>
                       </button>
-                      {headerFunctionMenuOpen ? (
-                        <div className="payload-surface__agent-menu is-header">
-                          <div className="payload-surface__agent-menu-title">
-                            打开功能
-                          </div>
-                          {agentSplitPanes
-                            .filter(
-                              (pane) =>
-                                pane.kind === "todos" ||
-                                pane.kind === "subagents" ||
-                                pane.kind === "code",
-                            )
-                            .map((pane) => (
-                              <button
-                                className="payload-surface__agent-menu-item"
-                                key={pane.id}
-                                onClick={() => {
-                                  functionTabSeqRef.current += 1;
-                                  setPendingFunctionTab({
-                                    id: pane.id,
-                                    seq: functionTabSeqRef.current,
-                                  });
-                                  setHeaderFunctionMenuOpen(false);
-                                }}
-                                title={pane.name}
-                                type="button"
-                              >
-                                {pane.kind === "todos" ? (
-                                  <ListTodo aria-hidden="true" />
-                                ) : pane.kind === "subagents" ? (
-                                  <GitFork aria-hidden="true" />
-                                ) : (
-                                  <Code2 aria-hidden="true" />
-                                )}
-                                <span>{pane.title}</span>
-                                <em>{pane.name}</em>
-                              </button>
-                            ))}
-                        </div>
-                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -9824,7 +9849,77 @@ export default function App() {
                     <Sparkles />
                   </IconAction>
                 ) : null}
+                {payloadView &&
+                payloadViewMode === "agent" &&
+                agentSplitPanes.length > 0 ? (
+                  <button
+                    aria-expanded={!agentSplitCollapsed}
+                    aria-label={
+                      agentSplitCollapsed ? "展开右侧分栏" : "收起右侧分栏"
+                    }
+                    className="payload-surface__rail-toggle is-header-split-toggle"
+                    onClick={toggleAgentSplit}
+                    type="button"
+                  >
+                    {agentSplitCollapsed ? (
+                      <PanelRightOpen aria-hidden="true" />
+                    ) : (
+                      <PanelRightClose aria-hidden="true" />
+                    )}
+                  </button>
+                ) : null}
               </div>
+              {headerFunctionAnchor
+                ? createPortal(
+                    <div
+                      className="payload-surface__agent-menu is-portal is-header"
+                      style={{
+                        top: headerFunctionAnchor.y,
+                        left: Math.max(
+                          8,
+                          Math.min(headerFunctionAnchor.x, window.innerWidth - 232),
+                        ),
+                      }}
+                    >
+                      <div className="payload-surface__agent-menu-title">
+                        打开功能
+                      </div>
+                      {agentSplitPanes
+                        .filter(
+                          (pane) =>
+                            pane.kind === "todos" ||
+                            pane.kind === "subagents" ||
+                            pane.kind === "code",
+                        )
+                        .map((pane) => (
+                          <button
+                            className="payload-surface__agent-menu-item"
+                            key={pane.id}
+                            onClick={() => {
+                              functionTabSeqRef.current += 1;
+                              setPendingFunctionTab({
+                                id: pane.id,
+                                seq: functionTabSeqRef.current,
+                              });
+                              setHeaderFunctionAnchor(null);
+                            }}
+                            type="button"
+                          >
+                            {pane.kind === "todos" ? (
+                              <ListTodo aria-hidden="true" />
+                            ) : pane.kind === "subagents" ? (
+                              <GitFork aria-hidden="true" />
+                            ) : (
+                              <Code2 aria-hidden="true" />
+                            )}
+                            <span>{pane.title}</span>
+                            <em>{pane.name}</em>
+                          </button>
+                        ))}
+                    </div>,
+                    document.body,
+                  )
+                : null}
             </div>
           </div>
           )}
@@ -9952,6 +10047,8 @@ export default function App() {
                   agentSplitDefaultPaneId={agentSplitDefaultPaneId}
                   messageKey={activePromptRun?.key ?? null}
                   railCollapsed={payloadRailCollapsed}
+                  splitCollapsed={agentSplitCollapsed}
+                  onSplitCollapsedChange={setAgentSplitCollapsedPersisted}
                   pendingFunctionTab={pendingFunctionTab}
                 />
               ) : null}
