@@ -29,11 +29,14 @@ import {
   type RefObject,
   type UIEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { AgentTranscript, stepRelatedFieldsOf } from "@/components/agent-transcript";
 import type { AgentView } from "@/lib/agent-view";
 import { buildAgentView } from "@/lib/agent-view";
 import {
   agentSplitBounds,
+  payloadRailBounds,
+  resolveAgentRailWidth,
   resolveAgentSplitCollapsed,
   resolveAgentSplitWidth,
   storageKeys,
@@ -662,7 +665,8 @@ export type PayloadSurfaceProps = {
   messageKey?: string | null;
   /** Left event rail fold, controlled by the top header toggle. */
   railCollapsed?: boolean;
-  onRailCollapsedChange?: (collapsed: boolean) => void;
+  /** Header-launched function tab (待办 / SUB AGENTS / JSON). */
+  pendingFunctionTab?: { id: string; seq: number } | null;
 };
 
 export function PayloadSurface({
@@ -691,7 +695,7 @@ export function PayloadSurface({
   agentSplitDefaultPaneId = null,
   messageKey = null,
   railCollapsed = false,
-  onRailCollapsedChange,
+  pendingFunctionTab = null,
 }: PayloadSurfaceProps) {
   const {
     atoms,
@@ -1230,10 +1234,54 @@ export function PayloadSurface({
     resolveAgentSplitCollapsed(window.localStorage),
   );
   const [splitDragging, setSplitDragging] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  // The add-tab menu is portaled to the body: the Tab strip scrolls
+  // horizontally and the transcript's progress strip paints at z-index 30,
+  // so an in-flow dropdown would be clipped / crossed by that hairline.
+  useEffect(() => {
+    if (!menuAnchor) {
+      return undefined;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        !target?.closest(
+          ".payload-surface__agent-menu, .payload-surface__agent-tab-add",
+        )
+      ) {
+        setMenuAnchor(null);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuAnchor(null);
+      }
+    };
+    globalThis.document.addEventListener("pointerdown", onPointerDown);
+    globalThis.document.addEventListener("keydown", onKeyDown);
+    return () => {
+      globalThis.document.removeEventListener("pointerdown", onPointerDown);
+      globalThis.document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuAnchor]);
+  // The left event rail is also user-resizable: dragging its right edge hands
+  // width to the transcript (and the split workspace) and persists the choice.
+  const [railWidth, setRailWidth] = useState<number | null>(() =>
+    resolveAgentRailWidth(window.localStorage),
+  );
+  const [railDragging, setRailDragging] = useState(false);
+  const railDragRef = useRef<{
+    startX: number;
+    startWidth: number;
+    maxWidth: number;
+    latest: number;
+  } | null>(null);
   const splitWidthRef = useRef(splitWidth);
   splitWidthRef.current = splitWidth;
   const splitRef = useRef<HTMLDivElement | null>(null);
+  const mainRef = useRef<HTMLDivElement | null>(null);
   const dividerDragRef = useRef<{
     startX: number;
     startWidth: number;
@@ -1314,12 +1362,22 @@ export function PayloadSurface({
         storageKeys.agentSplitCollapsed,
         false,
       );
-      setMenuOpen(false);
+      setMenuAnchor(null);
     },
     [workspaceKey],
   );
   const closeTab = useCallback(
     (id: string) => {
+      // With no tab left selected the split content area has nothing to show:
+      // fold the pane away instead of leaving an empty workbench behind.
+      if (tabStateRef.current.open.length <= 1) {
+        setSplitCollapsed(true);
+        writeStorageValue(
+          window.localStorage,
+          storageKeys.agentSplitCollapsed,
+          true,
+        );
+      }
       setTabState((previous) => {
         const base =
           previous.workspaceKey === workspaceKey
@@ -1347,7 +1405,7 @@ export function PayloadSurface({
             : tabStateRef.current;
         return { ...base, workspaceKey, active: id };
       });
-      setMenuOpen(false);
+      setMenuAnchor(null);
     },
     [workspaceKey],
   );
@@ -1504,6 +1562,125 @@ export function PayloadSurface({
       storageKeys.agentSplitCollapsed,
       collapsed,
     );
+  }, []);
+  useEffect(() => {
+    if (
+      viewMode === "agent" &&
+      agentSplitPanes.length > 0 &&
+      visibleTabs.length === 0 &&
+      !splitCollapsed
+    ) {
+      setSplitPaneCollapsed(true);
+    }
+  }, [
+    viewMode,
+    agentSplitPanes.length,
+    visibleTabs.length,
+    splitCollapsed,
+    setSplitPaneCollapsed,
+  ]);
+  const lastFunctionSeqRef = useRef(0);
+  useEffect(() => {
+    if (
+      !pendingFunctionTab ||
+      pendingFunctionTab.seq === lastFunctionSeqRef.current
+    ) {
+      return;
+    }
+    lastFunctionSeqRef.current = pendingFunctionTab.seq;
+    openTab(pendingFunctionTab.id);
+  }, [pendingFunctionTab, openTab]);
+
+  // ── Left event rail width drag ─────────────────────────────────────────
+  const persistRailWidth = useCallback((width: number) => {
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.payloadRailWidth,
+      String(width),
+    );
+  }, []);
+  const handleRailDividerPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) {
+        return;
+      }
+      const rail = mainRef.current?.querySelector<HTMLElement>(
+        ".payload-surface__rail",
+      );
+      const container = mainRef.current;
+      if (!rail || !container) {
+        return;
+      }
+      const startWidth = rail.getBoundingClientRect().width;
+      const available = container.getBoundingClientRect().width;
+      const reserved = splitCollapsed ? 0 : splitWidthRef.current;
+      railDragRef.current = {
+        startX: event.clientX,
+        startWidth,
+        maxWidth: Math.max(
+          payloadRailBounds.min,
+          Math.min(payloadRailBounds.max, available - reserved - 360),
+        ),
+        latest: Math.round(startWidth),
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setRailDragging(true);
+    },
+    [splitCollapsed],
+  );
+  const handleRailDividerPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = railDragRef.current;
+      if (!drag) {
+        return;
+      }
+      drag.latest = Math.min(
+        drag.maxWidth,
+        Math.max(payloadRailBounds.min, Math.round(drag.startWidth + event.clientX - drag.startX)),
+      );
+      setRailWidth(drag.latest);
+    },
+    [],
+  );
+  const handleRailDividerPointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = railDragRef.current;
+      if (!drag) {
+        return;
+      }
+      railDragRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      setRailDragging(false);
+      persistRailWidth(drag.latest);
+    },
+    [persistRailWidth],
+  );
+  const handleRailDividerKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      const step =
+        event.key === "ArrowRight"
+          ? 24
+          : event.key === "ArrowLeft"
+            ? -24
+            : 0;
+      if (!step) {
+        return;
+      }
+      event.preventDefault();
+      const next = Math.min(
+        payloadRailBounds.max,
+        Math.max(payloadRailBounds.min, (railWidth ?? payloadRailBounds.default) + step),
+      );
+      setRailWidth(next);
+      persistRailWidth(next);
+    },
+    [persistRailWidth, railWidth],
+  );
+  const resetRailWidth = useCallback(() => {
+    setRailWidth(null);
+    writeStorageValue(window.localStorage, storageKeys.payloadRailWidth, "");
   }, []);
 
   // Switching from the Agent pane into Preview / Code must carry the atom the
@@ -1729,13 +1906,24 @@ export function PayloadSurface({
       {/* The agent badge, message stepper and Agent / Preview / Code switch all
           live in the one canvas toolbar above; the reading surface starts at
           its chain, with no second header of its own. */}
-      <div className="payload-surface__main">
+      <div
+        className={cn(
+          "payload-surface__main",
+          railDragging && "is-rail-dragging",
+        )}
+        ref={mainRef}
+      >
         <nav
           aria-label="运行的消息链路"
           className={cn(
             "payload-surface__rail",
             railCollapsed && "is-collapsed",
           )}
+          style={
+            railCollapsed || railWidth === null
+              ? undefined
+              : { width: railWidth }
+          }
         >
             {/* Folded via the top header's toggle. The head and chain stay
                 mounted — CSS hides them — so the rail's scroll position
@@ -1836,6 +2024,25 @@ export function PayloadSurface({
               {railRows}
             </ul>
         </nav>
+        {railCollapsed ? null : (
+          <div
+            aria-label="拖拽调整事件栏宽度"
+            aria-orientation="vertical"
+            aria-valuenow={Math.round(railWidth ?? payloadRailBounds.default)}
+            aria-valuemin={payloadRailBounds.min}
+            className="payload-surface__rail-divider"
+            onDoubleClick={resetRailWidth}
+            onKeyDown={handleRailDividerKeyDown}
+            onPointerDown={handleRailDividerPointerDown}
+            onPointerMove={handleRailDividerPointerMove}
+            onPointerUp={handleRailDividerPointerUp}
+            role="separator"
+            tabIndex={0}
+            title="拖拽调整事件栏宽度 · 双击复位"
+          >
+            <i aria-hidden="true" />
+          </div>
+        )}
         <div
           className={cn(
             "payload-surface__content",
@@ -1875,42 +2082,50 @@ export function PayloadSurface({
                 />
               </div>
               {agentSplitPanes.length > 0 ? (
-                splitCollapsed ? (
-                  <div className="payload-surface__agent-collapsed-rail">
-                    <button
-                      aria-expanded={false}
-                      aria-label="展开 SUB AGENT 分栏"
-                      className="payload-surface__agent-rail-toggle"
-                      onClick={() => setSplitPaneCollapsed(false)}
-                      title="展开 SUB AGENT 分栏"
-                      type="button"
-                    >
-                      <PanelRightOpen aria-hidden="true" />
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <div
-                      aria-label="拖拽调整分栏宽度"
-                      aria-orientation="vertical"
-                      aria-valuenow={Math.round(splitWidth)}
-                      aria-valuemin={agentSplitBounds.min}
-                      className="payload-surface__agent-divider"
-                      onDoubleClick={resetSplitWidth}
-                      onKeyDown={handleDividerKeyDown}
-                      onPointerDown={handleDividerPointerDown}
-                      onPointerMove={handleDividerPointerMove}
-                      onPointerUp={handleDividerPointerUp}
-                      role="separator"
-                      tabIndex={0}
-                      title="拖拽调整宽度 · 双击复位"
-                    >
-                      <i aria-hidden="true" />
-                    </div>
+                <>
+                    {splitCollapsed ? null : (
+                      <div
+                        aria-label="拖拽调整分栏宽度"
+                        aria-orientation="vertical"
+                        aria-valuenow={Math.round(splitWidth)}
+                        aria-valuemin={agentSplitBounds.min}
+                        className="payload-surface__agent-divider"
+                        onDoubleClick={resetSplitWidth}
+                        onKeyDown={handleDividerKeyDown}
+                        onPointerDown={handleDividerPointerDown}
+                        onPointerMove={handleDividerPointerMove}
+                        onPointerUp={handleDividerPointerUp}
+                        role="separator"
+                        tabIndex={0}
+                        title="拖拽调整宽度 · 双击复位"
+                      >
+                        <i aria-hidden="true" />
+                      </div>
+                    )}
+                    {/* One persistent element across collapse / expand so the
+                        width transition animates instead of swapping nodes. */}
                     <aside
-                      className="payload-surface__agent-pane payload-surface__agent-pane--secondary"
-                      style={{ width: splitWidth }}
+                      className={cn(
+                        "payload-surface__agent-pane payload-surface__agent-pane--secondary",
+                        splitCollapsed && "is-collapsed",
+                      )}
+                      style={{ width: splitCollapsed ? 26 : splitWidth }}
                     >
+                      {splitCollapsed ? (
+                        <div className="payload-surface__agent-collapsed-rail">
+                          <button
+                            aria-expanded={false}
+                            aria-label="展开 SUB AGENT 分栏"
+                            className="payload-surface__agent-rail-toggle"
+                            onClick={() => setSplitPaneCollapsed(false)}
+                            title="展开 SUB AGENT 分栏"
+                            type="button"
+                          >
+                            <PanelRightOpen aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
                       <header className="payload-surface__agent-tabbar">
                         <div
                           aria-label="分栏内容 Tab"
@@ -1961,62 +2176,34 @@ export function PayloadSurface({
                               </div>
                             );
                           })}
+                          {/* The "+" sits immediately after the last tab, not
+                              pinned to the far right. `position: sticky; right: 0`
+                              inside the scroll container keeps it reachable at
+                              the end when the tabs overflow the split width. */}
+                          <div className="payload-surface__agent-tab-add">
+                            <button
+                              aria-expanded={Boolean(menuAnchor)}
+                              aria-label="新增标签页"
+                              className={cn(
+                                "payload-surface__agent-rail-toggle",
+                                menuAnchor && "is-active",
+                              )}
+                              onClick={(event) => {
+                                if (menuAnchor) {
+                                  setMenuAnchor(null);
+                                } else {
+                                  const rect = event.currentTarget.getBoundingClientRect();
+                                  setMenuAnchor({ x: rect.left, y: rect.bottom + 4 });
+                                }
+                              }}
+                              title="新增标签页（Sub Agent 或功能）"
+                              type="button"
+                            >
+                              <Plus aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
                         <div className="payload-surface__agent-tabbar-actions">
-                          <button
-                            aria-expanded={menuOpen}
-                            aria-label="打开更多 Sub Agent 或功能"
-                            className={cn(
-                              "payload-surface__agent-rail-toggle",
-                              menuOpen && "is-active",
-                            )}
-                            onClick={() => setMenuOpen((current) => !current)}
-                            title="打开 Sub Agent 或其他功能"
-                            type="button"
-                          >
-                            <Plus aria-hidden="true" />
-                          </button>
-                          {menuOpen ? (
-                            <div className="payload-surface__agent-menu">
-                              <div className="payload-surface__agent-menu-title">
-                                打开 Sub Agent / 功能
-                              </div>
-                              {agentSplitPanes
-                                .filter(
-                                  (pane) =>
-                                    !currentTabState.open.includes(pane.id),
-                                )
-                                .map((pane) => (
-                                  <button
-                                    className="payload-surface__agent-menu-item"
-                                    key={pane.id}
-                                    onClick={() => openTab(pane.id)}
-                                    title={pane.name}
-                                    type="button"
-                                  >
-                                    {pane.kind === "subagent" ? (
-                                      <GitFork aria-hidden="true" />
-                                    ) : pane.kind === "todos" ? (
-                                      <ListTodo aria-hidden="true" />
-                                    ) : pane.kind === "subagents" ? (
-                                      <BotMessageSquare aria-hidden="true" />
-                                    ) : (
-                                      <Code2 aria-hidden="true" />
-                                    )}
-                                    <span>{pane.title}</span>
-                                    {pane.name && pane.name !== pane.title ? (
-                                      <em>{pane.name}</em>
-                                    ) : null}
-                                  </button>
-                                ))}
-                              {currentTabState.open.length >=
-                              agentSplitPanes.length ? (
-                                <div className="payload-surface__agent-menu-empty">
-                                  全部已打开
-                                </div>
-                              ) : null}
-                            </div>
-                          ) : null}
                           <button
                             aria-expanded={true}
                             aria-label="收起分栏"
@@ -2050,9 +2237,10 @@ export function PayloadSurface({
                           </div>
                         )}
                       </div>
+                        </>
+                      )}
                     </aside>
-                  </>
-                )
+                </>
               ) : null}
             </div>
           ) : viewMode === "preview" ? (
@@ -2186,6 +2374,55 @@ export function PayloadSurface({
         onCardPointerLeave={closeAtomHover}
         onSelectAtom={onSelectAtom}
       />
+      {menuAnchor
+        ? createPortal(
+            <div
+              className="payload-surface__agent-menu is-portal"
+              style={{
+                top: menuAnchor.y,
+                left: Math.max(
+                  8,
+                  Math.min(menuAnchor.x, window.innerWidth - 230),
+                ),
+              }}
+            >
+              <div className="payload-surface__agent-menu-title">
+                新增标签页
+              </div>
+              {agentSplitPanes
+                .filter((pane) => !currentTabState.open.includes(pane.id))
+                .map((pane) => (
+                  <button
+                    className="payload-surface__agent-menu-item"
+                    key={pane.id}
+                    onClick={() => openTab(pane.id)}
+                    title={pane.name}
+                    type="button"
+                  >
+                    {pane.kind === "subagent" ? (
+                      <GitFork aria-hidden="true" />
+                    ) : pane.kind === "todos" ? (
+                      <ListTodo aria-hidden="true" />
+                    ) : pane.kind === "subagents" ? (
+                      <BotMessageSquare aria-hidden="true" />
+                    ) : (
+                      <Code2 aria-hidden="true" />
+                    )}
+                    <span>{pane.title}</span>
+                    {pane.name && pane.name !== pane.title ? (
+                      <em>{pane.name}</em>
+                    ) : null}
+                  </button>
+                ))}
+              {currentTabState.open.length >= agentSplitPanes.length ? (
+                <div className="payload-surface__agent-menu-empty">
+                  全部已打开
+                </div>
+              ) : null}
+            </div>,
+            globalThis.document.body,
+          )
+        : null}
     </section>
   );
 }

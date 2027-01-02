@@ -387,7 +387,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.1.2-2027-01-02_17:33:38";
+export const appVersion = "0.1.2-2027-01-02_18:55:30";
 
 /**
  * Timing values shared by live UI effects.
@@ -442,8 +442,9 @@ export const storageKeys = {
    */
   agentSplitWidth: "ASTROX_AGENT_SPLIT_WIDTH",
   agentSplitCollapsed: "ASTROX_AGENT_SPLIT_COLLAPSED",
-  /** AGENT RECORD's event rail (the message chain): collapsed strip flag. */
+  /** AGENT RECORD's event rail (the message chain): collapsed flag + width. */
   payloadRailCollapsed: "ASTROX_PAYLOAD_RAIL_COLLAPSED",
+  payloadRailWidth: "ASTROX_PAYLOAD_RAIL_WIDTH",
   /** Footer Agent button's expanded / collapsed state (todos + sub-agent tray). */
   agentTrayOpen: "ASTROX_AGENT_TRAY_OPEN",
   /**
@@ -531,11 +532,34 @@ export function resolveAgentSplitCollapsed(
   return storage.getItem(storageKeys.agentSplitCollapsed) === "true";
 }
 
-/** Whether the reader last left the event rail folded to its slim strip. */
+/** Event rail width bounds: narrower than the old fixed clamp's minimum so
+ *  the reader can hand more room to the transcript and split workspace. */
+export const payloadRailBounds = {
+  min: 180,
+  default: 288,
+  max: 520,
+} as const;
+
+/** Whether the reader last left the event rail folded away. */
 export function resolveAgentRailCollapsed(
   storage: Pick<Storage, "getItem">,
 ): boolean {
   return storage.getItem(storageKeys.payloadRailCollapsed) === "true";
+}
+
+/** The persisted event rail width, or `null` until the reader drags it (the
+ *  CSS responsive clamp owns the initial width). */
+export function resolveAgentRailWidth(
+  storage: Pick<Storage, "getItem">,
+): number | null {
+  const raw = Number(storage.getItem(storageKeys.payloadRailWidth));
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return null;
+  }
+  return Math.min(
+    payloadRailBounds.max,
+    Math.max(payloadRailBounds.min, Math.round(raw)),
+  );
 }
 
 /**

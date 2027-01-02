@@ -5720,6 +5720,14 @@ export default function App() {
   const [payloadRailCollapsed, setPayloadRailCollapsed] = useState(() =>
     resolveAgentRailCollapsed(window.localStorage),
   );
+  // The right-hand workbench's functions (待办 / SUB AGENTS / JSON) open from
+  // the top header, leaving the Tab bar to tabs plus the "+" launcher.
+  const [headerFunctionMenuOpen, setHeaderFunctionMenuOpen] = useState(false);
+  const [pendingFunctionTab, setPendingFunctionTab] = useState<{
+    id: string;
+    seq: number;
+  } | null>(null);
+  const functionTabSeqRef = useRef(0);
   const togglePayloadRail = useCallback(() => {
     setPayloadRailCollapsed((current) => {
       const next = !current;
@@ -9743,6 +9751,66 @@ export default function App() {
                       <span className="prompt-input__mode-label">Code</span>
                     </ToggleGroupItem>
                   </ToggleGroup>
+                  {payloadViewMode === "agent" && agentSplitPanes.length > 0 ? (
+                    <div className="payload-surface__header-functions">
+                      <button
+                        aria-expanded={headerFunctionMenuOpen}
+                        aria-label="打开右侧功能"
+                        className={cn(
+                          "payload-surface__rail-toggle is-header-function",
+                          headerFunctionMenuOpen && "is-active",
+                        )}
+                        onClick={() =>
+                          setHeaderFunctionMenuOpen((current) => !current)
+                        }
+                        title="打开待办 / SUB AGENTS / JSON"
+                        type="button"
+                      >
+                        <ListTodo aria-hidden="true" />
+                        <span>功能</span>
+                      </button>
+                      {headerFunctionMenuOpen ? (
+                        <div className="payload-surface__agent-menu is-header">
+                          <div className="payload-surface__agent-menu-title">
+                            打开功能
+                          </div>
+                          {agentSplitPanes
+                            .filter(
+                              (pane) =>
+                                pane.kind === "todos" ||
+                                pane.kind === "subagents" ||
+                                pane.kind === "code",
+                            )
+                            .map((pane) => (
+                              <button
+                                className="payload-surface__agent-menu-item"
+                                key={pane.id}
+                                onClick={() => {
+                                  functionTabSeqRef.current += 1;
+                                  setPendingFunctionTab({
+                                    id: pane.id,
+                                    seq: functionTabSeqRef.current,
+                                  });
+                                  setHeaderFunctionMenuOpen(false);
+                                }}
+                                title={pane.name}
+                                type="button"
+                              >
+                                {pane.kind === "todos" ? (
+                                  <ListTodo aria-hidden="true" />
+                                ) : pane.kind === "subagents" ? (
+                                  <GitFork aria-hidden="true" />
+                                ) : (
+                                  <Code2 aria-hidden="true" />
+                                )}
+                                <span>{pane.title}</span>
+                                <em>{pane.name}</em>
+                              </button>
+                            ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
               <div className="toolbar-actions ml-auto flex flex-none items-center gap-1.5">
@@ -9884,6 +9952,7 @@ export default function App() {
                   agentSplitDefaultPaneId={agentSplitDefaultPaneId}
                   messageKey={activePromptRun?.key ?? null}
                   railCollapsed={payloadRailCollapsed}
+                  pendingFunctionTab={pendingFunctionTab}
                 />
               ) : null}
             </div>

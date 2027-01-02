@@ -65,8 +65,10 @@ test("the workspace supports multiple tabs, plus a launcher for other functions"
   assert.match(surface, /role="tab"/);
   assert.match(surface, /role="tabpanel"/);
   assert.match(surface, /aria-label=\{`关闭 \$\{pane\.title\}`\}/);
-  assert.match(surface, /aria-label="打开更多 Sub Agent 或功能"/);
-  assert.match(surface, /payload-surface__agent-menu/);
+  assert.match(surface, /aria-label="新增标签页"/);
+  assert.match(surface, /payload-surface__agent-tab-add/);
+  assert.match(surface, /createPortal\(/);
+  assert.match(surface, /payload-surface__agent-menu is-portal/);
   assert.match(surface, /openTab\(pane\.id\)/);
   assert.match(surface, /closeTab\(pane\.id\)/);
   assert.match(surface, /selectTab\(pane\.id\)/);
@@ -108,11 +110,13 @@ test("the divider drags to resize and the width persists", () => {
   assert.match(config, /resolveAgentSplitCollapsed/);
 });
 
-test("the workspace collapses to a slim rail with the expand affordance", () => {
+test("the workspace collapses to a slim rail and folds itself when no tab remains", () => {
   assert.match(surface, /payload-surface__agent-collapsed-rail/);
   assert.match(surface, /aria-label="展开 SUB AGENT 分栏"/);
   assert.match(surface, /setSplitPaneCollapsed\(false\)/);
   assert.match(surface, /setSplitPaneCollapsed\(true\)/);
+  assert.match(surface, /if \(tabStateRef\.current\.open\.length <= 1\)/);
+  assert.match(surface, /visibleTabs\.length === 0 &&\s*\n\s*!splitCollapsed/);
   assert.match(
     surface,
     /writeStorageValue\(\s*\n\s*window\.localStorage,\s*\n\s*storageKeys\.agentSplitCollapsed,/,
@@ -132,7 +136,13 @@ test("the split and its tab bar keep their geometry readable in CSS", () => {
   assert.match(styles, /\.payload-surface__agent-tabbar \{/);
   assert.match(styles, /\.payload-surface__agent-tab\.is-active \{/);
   assert.match(styles, /\.payload-surface__agent-menu \{/);
+  assert.match(styles, /\.payload-surface__agent-menu\.is-portal \{[\s\S]*?position: fixed;/);
+  assert.match(styles, /\.payload-surface__agent-tab-add \{[\s\S]*?position: sticky;\s*\n\s*right: 0;/);
   assert.match(styles, /\.payload-surface__agent-pane--secondary \{[\s\S]*?max-width: calc\(100% - 360px\);/);
+  // Smooth width transitions on both sides, disabled while dragging.
+  assert.match(styles, /\.payload-surface__rail \{[\s\S]*?transition: width 240ms/);
+  assert.match(styles, /\.payload-surface__agent-pane--secondary \{[\s\S]*?transition: width 240ms/);
+  assert.match(styles, /\.payload-surface__main\.is-rail-dragging \.payload-surface__rail,/);
 });
 
 test("the event rail fold toggle lives in the top header, not a lower strip", () => {
@@ -151,6 +161,23 @@ test("the event rail fold toggle lives in the top header, not a lower strip", ()
     styles,
     /\.payload-surface__rail\.is-collapsed \.payload-surface__atom-list \{[\s\S]*?visibility: hidden;/,
   );
+  // The rail's right edge is a draggable, persisted divider.
+  assert.match(surface, /payload-surface__rail-divider/);
+  assert.match(surface, /onPointerDown=\{handleRailDividerPointerDown\}/);
+  assert.match(surface, /onPointerMove=\{handleRailDividerPointerMove\}/);
+  assert.match(surface, /onPointerUp=\{handleRailDividerPointerUp\}/);
+  assert.match(surface, /persistRailWidth\(drag\.latest\)/);
+  assert.match(surface, /onDoubleClick=\{resetRailWidth\}/);
+  assert.match(config, /payloadRailWidth: "ASTROX_PAYLOAD_RAIL_WIDTH"/);
+  assert.match(config, /export const payloadRailBounds = \{/);
+  assert.match(config, /export function resolveAgentRailWidth/);
+  assert.match(styles, /\.payload-surface__rail-divider \{/);
+  // Right-hand functions live in the top header, not in the Tab bar.
+  assert.match(app, /aria-label="打开右侧功能"/);
+  assert.match(app, /payload-surface__header-functions/);
+  assert.match(app, /setPendingFunctionTab\(\{/);
+  assert.match(payloadViewBinding, /pendingFunctionTab=\{pendingFunctionTab\}/);
+  assert.match(surface, /pendingFunctionTab = null/);
 });
 
 test("the SUB AGENT mark on a step opens the child in the split content area", () => {
@@ -272,4 +299,18 @@ test("todos and Sub Agents are scoped to the displayed message", async () => {
   const otherMessage = filterSummaryToMessage(summary, "nonexistent-message");
   assert.equal(otherMessage.fanout.length, 0);
   assert.equal(otherMessage.fanin.length, 0);
+});
+
+test("sub agent cards are left-aligned with roomier spacing and wrapping chips", () => {
+  assert.match(styles, /\.agent-comm-card \{[\s\S]*?gap: 10px;\s*\n\s*padding: 10px 11px;/);
+  assert.match(styles, /\.agent-comm-card__body \{[\s\S]*?align-items: flex-start;\s*\n\s*gap: 6px;/);
+  assert.match(styles, /\.agent-comm-card__meta \{[\s\S]*?flex-wrap: wrap;/);
+  assert.match(styles, /\.agent-comm-card__data \{[\s\S]*?gap: 4px;/);
+});
+
+test("a child pane shows SUB AGENTS only when that child spawned its own sub agents", () => {
+  assert.match(communication, /A sub agent's own SUB AGENTS pill/);
+  assert.match(communication, /const ownChildren = summaryForMessage\.fanout;/);
+  assert.match(communication, /if \(ownChildren\.length === 0\) \{\s*\n\s*return null;/);
+  assert.match(communication, /summary=\{summaryForMessage\}/);
 });
