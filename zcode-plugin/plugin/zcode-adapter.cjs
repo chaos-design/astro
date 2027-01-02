@@ -4,7 +4,10 @@ const {
   formatRuntimeConfigDiagnostic,
   loadRuntimeConfig,
 } = require("./runtime-config.cjs");
-const { recoverZcodeRollout } = require("./zcode-rollout.cjs");
+const {
+  recoverZcodeRollout,
+  recoverZcodeSubagents,
+} = require("./zcode-rollout.cjs");
 
 // ZCode fires exactly seven hook events; anything else on stdin is not a
 // traceable ZCode lifecycle moment.
@@ -131,19 +134,43 @@ async function run() {
       source,
       stateDirectory,
     });
+    // ZCode spawns each delegated agent in its own child session recorded
+    // under ~/.zcode/cli/agents/<parent>/agent_*/metadata.json with its own
+    // rollout file. Recover the child sessions + parent SubagentStart/Stop
+    // mirrors so subagent messages land in the console like other hosts.
+    const subagents = recoverZcodeSubagents({
+      sessionId,
+      environment: runtimeConfig.environment,
+      source,
+      stateDirectory,
+      cwd: payload.cwd || payload.payload?.cwd || null,
+    });
     const allRecovered = [...recovered, ...rollout];
-    let events = [];
-    if (allRecovered.length > 0) {
-      events = recorder.appendTraceEvents(allRecovered, runtimeConfig.environment, {
-        source,
-        // The recovered rollout was written while the agent worked in other
-        // directories; pin every recovered step to the host hook's workspace
-        // so one sessionId stays one RUN HISTORY row when resumed days later.
-        cwd: payload.cwd || payload.payload?.cwd || null,
-        workspaceId:
-          payload.workspaceId || payload.workspace_id || undefined,
-      });
-    }
+    const recoveredEvents =
+      allRecovered.length > 0
+        ? recorder.appendTraceEvents(
+            allRecovered,
+            runtimeConfig.environment,
+            {
+              source,
+              // The recovered rollout was written while the agent worked in other
+              // directories; pin every recovered step to the host hook's workspace
+              // so one sessionId stays one RUN HISTORY row when resumed days later.
+              cwd: payload.cwd || payload.payload?.cwd || null,
+              workspaceId:
+                payload.workspaceId || payload.workspace_id || undefined,
+            },
+          )
+        : [];
+    const subagentEvents =
+      subagents.length > 0
+        ? recorder.appendTraceEvents(
+            subagents,
+            runtimeConfig.environment,
+            { source },
+          )
+        : [];
+    let events = [...subagentEvents, ...recoveredEvents];
     if (payloads.length) {
       events = [
         ...events,

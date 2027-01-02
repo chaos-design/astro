@@ -86,6 +86,16 @@ test("the history search dialog is a lazily loaded, preloaded chunk", () => {
 test("action feedback uses console notices, never window.alert", () => {
   assert.doesNotMatch(app, /window\.alert\(/);
   assert.match(app, /<ConsoleNotices notices=\{notices\}/);
+  // The restart confirmation is the in-app modal, never a native confirm():
+  // the ask opens `restartConfirmOpen`, the modal carries the copy and the
+  // actual restart only runs from its 重启 button.
+  const restartFn = app.slice(
+    app.indexOf("const restartDashboard"),
+    app.indexOf("const restartDashboard") + 1400,
+  );
+  assert.doesNotMatch(restartFn, /window\.confirm\(/);
+  assert.match(app, /restartConfirmOpen/);
+  assert.match(app, /className="restart-dialog"/);
   assert.match(notices, /role=\{notice\.tone === "error" \? "alert" : "status"\}/);
   assert.match(notices, /aria-label="关闭提示"/);
   assert.match(

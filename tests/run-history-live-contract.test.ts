@@ -330,7 +330,9 @@ test("LOAD EARLIER shows a busy state while the deeper snapshot is in flight", (
   const loading = cssRule(".run-history__load-earlier.is-loading");
   assert.match(loading, /display:\s*inline-flex/);
   assert.match(loading, /justify-content:\s*center/);
-  assert.match(loading, /cursor:\s*progress/);
+  // The busy state uses the normal arrow cursor; the spinner + label carry
+  // the loading read.
+  assert.match(loading, /cursor:\s*default/);
   assert.match(
     styles,
     /\.run-history__load-spinner \{[\s\S]*?animation:\s*run-history-reload-spin/,

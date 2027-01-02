@@ -2,12 +2,17 @@ import {
   Activity,
   AlertCircle,
   ArrowDown,
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Bot,
   CheckCircle2,
   ChevronsDown,
   ChevronRight,
   CircleStop,
+  GitFork,
+  GitMerge,
   HelpCircle,
+  Hourglass,
   Layers,
   Lightbulb,
   ListTodo,
@@ -29,12 +34,14 @@ import {
   type RefObject,
 } from "react";
 
+import { AgentCommunicationPanel } from "@/components/agent-communication";
 import { MarkdownView } from "@/components/markdown-view";
 import { ZoomableImage } from "@/components/image-zoom";
 import { AnswerRows } from "@/components/answer-rows";
 import { PairLinkMarker } from "@/components/pair-link-marker";
 import { QuestionContent, QuestionPreview, type QuestionAnswerBinding } from "@/components/question-content";
 import { RelatedFields, TodoChecklist } from "@/components/related-fields";
+import { JsonViewer } from "@/components/json-viewer";
 import { extractTodoList, type TodoItem } from "@/lib/todo-list";
 import {
   AGENT_SCROLL_HIDDEN_STEP_THRESHOLD,
@@ -89,6 +96,17 @@ import { markdownWithEmbeddedImages } from "@/lib/embedded-image";
 import { classifyCapturedResource } from "@/lib/captured-image";
 import { hookPhaseOf } from "@/lib/trace-event-kind";
 import { findPayloadFilePath } from "@/lib/numbered-code";
+import {
+  describeMessageDataPass,
+  describeSubagentFanin,
+  describeSubagentFanout,
+  describeSubagentTrigger,
+  linkCorrelationFields,
+  type MessageDataPass,
+  type SessionAgentSummary,
+  type SubagentMessageGraph,
+  type SubagentMessageLink,
+} from "@/lib/subagent-messages";
 import {
   type ToolCallInputs,
   type ToolInputField,
@@ -1346,6 +1364,12 @@ function AgentTranscriptView({
   onActiveEventChange,
   onReturnToBottom,
   todos = null,
+  agentSummary = null,
+  subagentGraph = null,
+  statusBySessionKey,
+  onOpenSession,
+  onOpenSubagentTab,
+  messageKey = null,
 }: {
   view: AgentView;
   /** Latest captured checklist, appended after the execution steps. */
@@ -1373,6 +1397,20 @@ function AgentTranscriptView({
     reason: RunTerminalReason | null;
     detail: string | null;
   } | null;
+  /** This session's main / child identity, trigger, fan-out and fan-in. */
+  agentSummary?: SessionAgentSummary | null;
+  /** The one message graph used for step badges and fan-out/fan-in blocks. */
+  subagentGraph?: SubagentMessageGraph | null;
+  /** Switch to another session (child card / sibling links). */
+  onOpenSession?: (sessionKey: string, eventId?: string) => void;
+  /** Open a child session in the split content area's Tab instead of
+   *  navigating the whole console. Falls back to `onOpenSession`. */
+  onOpenSubagentTab?: (sessionKey: string, eventId?: string) => void;
+  /** Active message key: scopes the status bar's Sub Agents pill to this
+   *  message's spawned children. */
+  messageKey?: string | null;
+  /** Display status of each session, shared with the Sub Agents panel. */
+  statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   /** The event whose card is currently at the reading line. The caller marks
    * the matching rail atom so the reader can see which atom produced what
    * they are reading. Reported only when it changes — never on every tick. */
@@ -1396,6 +1434,11 @@ function AgentTranscriptView({
   const stepCountRef = useRef(view.steps.length);
   const chainId = view.steps[0]?.id ?? "";
   const initializedChainRef = useRef<string | null>(null);
+  // The chain whose anchor has already been revealed. A message / run switch
+  // reveals its anchor instantly (the whole chain is new — animating across
+  // the old position is a long pointless tween); later picks in the same chain
+  // keep the smooth locate.
+  const locatedChainRef = useRef<string | null>(null);
   const lastLocateRef = useRef(locateRequest);
   const scrollFrameRef = useRef<number | null>(null);
   // The last *user-observed* follow posture: the scrollTop and the follow
@@ -1410,6 +1453,13 @@ function AgentTranscriptView({
   // never from a batch's re-check (which would pollute it with the very
   // geometry the guard is meant to discount).
   const followSnapshotRef = useRef({ scrollTop: 0, following: true });
+  // Steps use `content-visibility: auto` with an intrinsic-size estimate; the
+  // real heights only land over the frames after a message switch. One pin
+  // reads the estimate and the view drifts above the tail (or leaves the
+  // quick-scroll pill stuck), so a short settle loop keeps the tail pinned
+  // while the reader has not taken over, then re-reads the pill.
+  const settleFrameRef = useRef<number | null>(null);
+  const settlingRef = useRef(false);
   // Rising-edge detector for the *gesture* of returning to the tail. Unlike a
   // cached at-bottom flag this never drives a scroll decision — it only reports
   // "the reader just came back", so the parent can re-arm its Live toggle. Starts
@@ -1598,6 +1648,12 @@ function AgentTranscriptView({
     // down past the tail and a wheel up past it all arrive at the same state.
     // Measuring the step (not the scroll distance) keeps a tall live reply's
     // reader from being offered a jump away from the text they are reading.
+    if (settlingRef.current) {
+      // A chain-switch pin is still settling layout: keep the pill out of the
+      // way until the settle loop re-reads the final geometry.
+      setShowJump(false);
+      return;
+    }
     const scrollable = container.scrollHeight > container.clientHeight + 40;
     const hidden = stepRect ? latestStepHiddenOutside(viewport, stepRect) : 0;
     setShowJump(
@@ -1605,6 +1661,57 @@ function AgentTranscriptView({
         (liveRef.current || scrollable),
     );
   }, [armProgress, disarmProgress, onActiveEventChange]);
+
+  // Keep the tail pinned across the frames where content-visibility cards
+  // swap their estimated height for the real one. One pin reads the estimate;
+  // the browser would leave the newest step below the fold (or, with scroll
+  // anchoring, even drift to the top). The loop stops as soon as the reader
+  // scrolls (gesture), an explicit locate runs, or the height is stable for a
+  // few frames — then the pill is re-evaluated from the final geometry.
+  const settleTail = useCallback(() => {
+    if (settleFrameRef.current !== null) {
+      window.cancelAnimationFrame(settleFrameRef.current);
+    }
+    settlingRef.current = true;
+    let frame = 0;
+    let stable = 0;
+    let lastHeight = -1;
+    const tick = () => {
+      settleFrameRef.current = null;
+      const container = scrollRef.current;
+      if (!container) {
+        settlingRef.current = false;
+        return;
+      }
+      if (explicitLocateTargetRef.current !== null || !gestureQuiet()) {
+        settlingRef.current = false;
+        syncScrollState();
+        return;
+      }
+      const height = container.scrollHeight;
+      if (height === lastHeight) {
+        stable += 1;
+      } else {
+        stable = 0;
+        lastHeight = height;
+      }
+      if (
+        followSnapshotRef.current.following &&
+        height - container.scrollTop - container.clientHeight > 1
+      ) {
+        scrollToTop(container, height);
+        recordPinnedFollow(true);
+      }
+      frame += 1;
+      if (stable >= 6 || frame >= 90) {
+        settlingRef.current = false;
+        syncScrollState();
+        return;
+      }
+      settleFrameRef.current = window.requestAnimationFrame(tick);
+    };
+    settleFrameRef.current = window.requestAnimationFrame(tick);
+  }, [gestureQuiet, recordPinnedFollow, scrollToTop, syncScrollState]);
 
   // One stable registration callback for every card: an inline closure per
   // row would defeat the memo above on every render.
@@ -1641,6 +1748,11 @@ function AgentTranscriptView({
       if (scrollFrameRef.current !== null) {
         window.cancelAnimationFrame(scrollFrameRef.current);
       }
+      if (settleFrameRef.current !== null) {
+        window.cancelAnimationFrame(settleFrameRef.current);
+        settleFrameRef.current = null;
+      }
+      settlingRef.current = false;
     },
     [],
   );
@@ -1683,7 +1795,10 @@ function AgentTranscriptView({
     armProgress();
     setShowJump(false);
     setPendingCount(0);
-  }, [armProgress, chainId, scrollToTop, recordPinnedFollow]);
+    // The first pin reads estimated card heights; keep the tail pinned while
+    // the new chain lays out, then decide the quick-scroll pill from reality.
+    settleTail();
+  }, [armProgress, chainId, scrollToTop, recordPinnedFollow, settleTail]);
 
   // New steps while reading history are counted, never inserted under the
   // reader's scroll position. At the bottom the view stays pinned to the end.
@@ -1836,7 +1951,9 @@ function AgentTranscriptView({
         armProgress();
       }
       explicitLocateTargetRef.current = null;
-      scrollToTop(container, container.scrollHeight, explicit);
+      const instant = locatedChainRef.current !== chainId;
+      locatedChainRef.current = chainId;
+      scrollToTop(container, container.scrollHeight, explicit && !instant);
       recordPinnedFollow(true);
       if (!explicit) {
         syncScrollState();
@@ -1855,7 +1972,9 @@ function AgentTranscriptView({
     // Hold the detached posture until this animated target is reached: a
     // streamed batch during the tween must not be read as "still following".
     explicitLocateTargetRef.current = target;
-    scrollToTop(container, target, explicit);
+    const instant = locatedChainRef.current !== chainId;
+    locatedChainRef.current = chainId;
+    scrollToTop(container, target, explicit && !instant);
     recordPinnedFollow(false);
     if (!explicit) {
       syncScrollState();
@@ -1864,6 +1983,7 @@ function AgentTranscriptView({
     selectedEventId,
     targetStep?.id,
     view.steps,
+    chainId,
     locateRequest,
     scrollToTop,
     syncScrollState,
@@ -1955,11 +2075,14 @@ function AgentTranscriptView({
     }
     armProgress();
     explicitLocateTargetRef.current = null;
+    // An explicit jump owns the tail even if a wheel gesture just happened.
+    lastGestureAtRef.current = 0;
     scrollToTop(container, container.scrollHeight);
     recordPinnedFollow(true);
     setShowJump(false);
     setPendingCount(0);
-  }, [armProgress, scrollToTop, recordPinnedFollow]);
+    settleTail();
+  }, [armProgress, scrollToTop, recordPinnedFollow, settleTail]);
 
   // The transcript renders one card per run event — with a 20k-event run the
   // per-second root re-render used to re-diff the whole list while nothing
@@ -1967,6 +2090,11 @@ function AgentTranscriptView({
   // tick's re-render then reuses identical child elements and React bails
   // out per card (each card's content is recorded data; the advancing clock
   // lives in the head's RunClockChip, outside this list).
+  // Message cards are not stamped with their own agent role; only a step
+  // that crosses agents (a delegated child message or a SubagentStart/Stop
+  // handoff inside the main timeline) carries the communicating-agent mark.
+  const readingAsMain = (agentSummary?.identity.role ?? "main") === "main";
+  const openChild = onOpenSubagentTab ?? onOpenSession;
   const stepCards = useMemo(
     () =>
       view.steps.map((step) => (
@@ -1982,6 +2110,9 @@ function AgentTranscriptView({
             step.kind === "question" && step.eventId === questionEventId
           }
           registerStep={registerStep}
+          showCrossAgentMarks={readingAsMain}
+          subagentGraph={subagentGraph}
+          onOpenSession={openChild}
         />
       )),
     [
@@ -1992,6 +2123,9 @@ function AgentTranscriptView({
       questionBinding,
       questionEventId,
       registerStep,
+      readingAsMain,
+      subagentGraph,
+      openChild,
     ],
   );
 
@@ -2225,6 +2359,15 @@ function AgentTranscriptView({
           </div>
           <div className="agent-transcript__status-bar-row">
             <AgentTodoPanel items={todos} executing={live} />
+            {agentSummary && subagentGraph ? (
+              <AgentCommunicationPanel
+                graph={subagentGraph}
+                messageKey={messageKey}
+                onOpenSession={openChild}
+                statusBySessionKey={statusBySessionKey}
+                summary={agentSummary}
+              />
+            ) : null}
           </div>
         </div>
       </div>
@@ -2274,6 +2417,31 @@ function StopSummaryBlock({
  * closes it; scrolling the page never does. The button text follows the todo
  * execution state (待办 / 处理中 / 已完成) and stays on historical messages too.
  */
+/**
+ * The TODOS popover body: sticky header with the completion count plus the
+ * checklist. Shared by the AGENT RECORD status-bar pill and the bottom Agent
+ * tray popover so both surfaces read and behave identically.
+ */
+export function TodoPopoverBody({
+  items,
+}: {
+  items: readonly TodoItem[];
+}) {
+  const total = items.length;
+  const completed = items.filter((item) => item.status === "completed").length;
+  return (
+    <>
+      <div className="agent-transcript__todos-head">
+        <span className="agent-transcript__todos-title">TODOS</span>
+        <span className="agent-transcript__todos-count">
+          {completed}/{total} 已完成
+        </span>
+      </div>
+      <TodoChecklist items={items} />
+    </>
+  );
+}
+
 function AgentTodoPanel({
   items,
   executing,
@@ -2338,13 +2506,7 @@ function AgentTodoPanel({
       </button>
       {open ? (
         <section className="agent-transcript__todos-popover" aria-label="当前任务清单">
-          <div className="agent-transcript__todos-head">
-            <span className="agent-transcript__todos-title">TODOS</span>
-            <span className="agent-transcript__todos-count">
-              {completed}/{total} 已完成
-            </span>
-          </div>
-          <TodoChecklist items={items} />
+          <TodoPopoverBody items={items} />
         </section>
       ) : null}
     </div>
@@ -2359,6 +2521,305 @@ function AgentTodoPanel({
  */
 export const AgentTranscript = memo(AgentTranscriptView);
 
+function MessagePassView({
+  pass,
+  pending = false,
+}: {
+  pass: MessageDataPass | null;
+  pending?: boolean;
+}) {
+  if (!pass) {
+    return (
+      <span className="agent-flow-pass is-empty">
+        {pending ? "等待返回（未捕获 SubagentStop）" : "未捕获"}
+      </span>
+    );
+  }
+  return (
+    <span className="agent-flow-pass" data-pass-source={pass.source}>
+      {pass.text ? (
+        <span className="agent-flow-pass__text">{pass.text}</span>
+      ) : null}
+      {pass.fields.map((field) => (
+        <span className="agent-flow-pass__field" key={field.label}>
+          <em>{field.label}</em>
+          <span>{field.value}</span>
+        </span>
+      ))}
+      {!pass.text && pass.fields.length === 0 ? (
+        <span>仅捕获到归因键</span>
+      ) : null}
+      <span className="agent-flow-pass__source">{pass.source}</span>
+    </span>
+  );
+}
+
+/** The communication data as a structured JSON payload — what was actually
+ *  handed between main and child, keys and values, not a prose summary. */
+function MessageStructureView({
+  link,
+  pass,
+  rounds,
+  pending = false,
+}: {
+  link: SubagentMessageLink;
+  pass: MessageDataPass | null;
+  rounds: readonly MessageDataPass[];
+  pending?: boolean;
+}) {
+  const list = rounds.length > 0 ? rounds : pass ? [pass] : [];
+  if (list.length === 0) {
+    return (
+      <span className="agent-flow-pass is-empty">
+        {pending ? "等待返回（未捕获 SubagentStop）" : "未捕获"}
+      </span>
+    );
+  }
+  return (
+    <span className="agent-flow-structure-list">
+      {list.map((item, index) => {
+        const structure: Record<string, string> = {};
+        if (link.parentSessionId) {
+          structure.parentSessionId = link.parentSessionId;
+        }
+        if (link.childSessionId) {
+          structure.subagentSessionId = link.childSessionId;
+        }
+        if (link.name) {
+          structure.subagentAgent = link.name;
+        }
+        if (link.handle) {
+          structure.subagentHandle = link.handle;
+        }
+        if (item.text) {
+          const key =
+            item.source === "spawn" || item.source === "child-prompt"
+              ? "prompt"
+              : "result";
+          structure[key] = item.text;
+        }
+        for (const field of item.fields) {
+          structure[field.label] = field.value;
+        }
+        return (
+          <span className="agent-flow-structure" key={item.eventId ?? index}>
+            {list.length > 1 ? (
+              <em className="agent-flow-structure__index">#{index + 1}</em>
+            ) : null}
+            <div className="agent-flow-structure__json">
+              <JsonViewer compact value={structure} />
+            </div>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function SubagentFlowBlock({
+  graph,
+  kind,
+  link,
+  onOpenSession,
+}: {
+  graph: SubagentMessageGraph;
+  kind: "fanout" | "fanin";
+  link: SubagentMessageLink;
+  onOpenSession: ((sessionKey: string, eventId?: string) => void) | undefined;
+}) {
+  const siblings = (
+    link.parentMessageKey
+      ? graph.byParentMessageKey.get(link.parentMessageKey)?.outbound
+      : graph.byParentSessionKey.get(link.parentSessionKey ?? "")
+  ) ?? [link];
+  const returned = siblings.filter((item) => item.returned);
+  const correlationFields = linkCorrelationFields(link);
+  const childKey = link.childSessionKey;
+  return (
+    <section
+      aria-label={kind === "fanout" ? "FAN-OUT 派发关系" : "FAN-IN 回收关系"}
+      className={cn("agent-flow-block", `is-${kind}`)}
+      data-flow-kind={kind}
+    >
+      <header className="agent-flow-block__head">
+        <span className="agent-flow-block__badge">
+          {kind === "fanout"
+            ? `FAN-OUT ${describeSubagentFanout(link)}`
+            : `FAN-IN ${describeSubagentFanin(link)}`}
+        </span>
+        <span className="agent-flow-block__route">
+          <b>MAIN · {link.parentName ?? "主 Agent"}</b>
+          <span aria-hidden="true">{kind === "fanout" ? "→" : "←"}</span>
+          <b>
+            SUB AGENT · {link.name}
+            {link.handle ? ` · ${link.handle}` : ""}
+          </b>
+        </span>
+        {childKey && onOpenSession ? (
+          <button
+            className="agent-flow-block__open"
+            onClick={() => onOpenSession(childKey)}
+            type="button"
+          >
+            打开子会话
+          </button>
+        ) : null}
+      </header>
+      <dl className="agent-flow-block__grid">
+        {/* Wide rows first: the trigger and the identity correlation read as
+            sentences; the four data cells then pair off in stable two-column
+            rows (never the old auto-fit layout that scattered the tall JSON
+            cells into whatever column was left over). */}
+        <div className="agent-flow-block__cell is-wide">
+          <dt>TRIGGERED BY</dt>
+          <dd>{describeSubagentTrigger(link)}</dd>
+        </div>
+        <div className="agent-flow-block__cell is-wide">
+          <dt>CORRELATION</dt>
+          <dd>
+            {correlationFields.length ? (
+              <dl className="agent-flow-block__correlation">
+                {correlationFields.map((field) => (
+                  <div className="agent-flow-block__correlation-row" key={field.label}>
+                    <dt>{field.label}</dt>
+                    <dd>{field.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <span className="agent-flow-pass is-empty">未记录</span>
+            )}
+          </dd>
+        </div>
+        {/* Each direction is one group: FAN-OUT + DATA TO CHILD (outbound)
+            then FAN-IN + DATA FROM CHILD (inbound). Chips no longer carry a
+            meaningless ordinal or "/total": a leading glyph states the role. */}
+        <div className="agent-flow-block__group is-outbound">
+          <div className="agent-flow-block__cell is-flow">
+            <dt
+              className="agent-flow-block__label"
+              title="FAN-OUT：主 Agent 派发给子 Agent 的子任务"
+            >
+              <GitFork aria-hidden="true" />
+              <span>FAN-OUT</span>
+              <em>派发 · 主 → 子</em>
+              <b className="agent-flow-block__count">
+                {siblings.length} 个子 Agent
+              </b>
+            </dt>
+            <dd className="agent-flow-block__chips">
+              {siblings.map((item) => (
+                <span
+                  className={cn(
+                    "agent-flow-block__chip is-flow-chip",
+                    item.returned ? "is-returned" : "is-pending",
+                  )}
+                  key={item.key}
+                  title={`${item.description || item.name} · ${item.name}${
+                    item.handle ? ` · ${item.handle}` : ""
+                  }`}
+                >
+                  <GitFork
+                    aria-hidden="true"
+                    className="agent-flow-block__chip-state"
+                  />
+                  <span className="agent-flow-block__chip-name">
+                    {item.name}
+                  </span>
+                </span>
+              ))}
+            </dd>
+          </div>
+          <div className="agent-flow-block__cell is-data">
+            <dt
+              className="agent-flow-block__label"
+              title="DATA TO CHILD：主 Agent 下发给子 Agent 的输入数据（prompt / 触发载荷）"
+            >
+              <ArrowDownToLine aria-hidden="true" />
+              <span>DATA TO CHILD</span>
+              <em>下发数据 · 主 → 子</em>
+            </dt>
+            <dd>
+              <MessageStructureView
+                link={link}
+                pass={link.outbound}
+                rounds={link.outboundRounds}
+              />
+            </dd>
+          </div>
+        </div>
+        <div className="agent-flow-block__group is-inbound">
+          <div className="agent-flow-block__cell is-flow">
+            <dt
+              className="agent-flow-block__label"
+              title="FAN-IN：子 Agent 回传结果的回收情况（已返回 / 待返回）"
+            >
+              <GitMerge aria-hidden="true" />
+              <span>FAN-IN</span>
+              <em>回收 · 子 → 主</em>
+              <b className="agent-flow-block__count">
+                {returned.length}/{siblings.length} 已返回
+              </b>
+            </dt>
+            <dd className="agent-flow-block__chips">
+              {siblings.map((item) =>
+                item.returned ? (
+                  <span
+                    className="agent-flow-block__chip is-returned is-flow-chip"
+                    key={item.key}
+                    title={`${item.description || item.name} · FAN-IN ${describeSubagentFanin(item)}`}
+                  >
+                    <CheckCircle2
+                      aria-hidden="true"
+                      className="agent-flow-block__chip-state"
+                    />
+                    <span className="agent-flow-block__chip-name">
+                      {item.name}
+                    </span>
+                  </span>
+                ) : (
+                  <span
+                    className="agent-flow-block__chip is-pending is-flow-chip"
+                    key={item.key}
+                    title={`${item.description || item.name} · 未捕获 SubagentStop（待返回）`}
+                  >
+                    <Hourglass
+                      aria-hidden="true"
+                      className="agent-flow-block__chip-state"
+                    />
+                    <span className="agent-flow-block__chip-name">
+                      {item.name}
+                    </span>
+                    <span className="agent-flow-block__chip-note">待返回</span>
+                  </span>
+                ),
+              )}
+            </dd>
+          </div>
+          <div className="agent-flow-block__cell is-data">
+            <dt
+              className="agent-flow-block__label"
+              title="DATA FROM CHILD：子 Agent 回传给主 Agent 的输出数据（result）"
+            >
+              <ArrowUpFromLine aria-hidden="true" />
+              <span>DATA FROM CHILD</span>
+              <em>回传数据 · 子 → 主</em>
+            </dt>
+            <dd>
+              <MessageStructureView
+                link={link}
+                pass={link.inbound}
+                pending={!link.returned}
+                rounds={link.inboundRounds}
+              />
+            </dd>
+          </div>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
 const StepCard = memo(function StepCard({
   step,
   selected,
@@ -2368,6 +2829,9 @@ const StepCard = memo(function StepCard({
   questionBinding,
   questionIsCurrent,
   registerStep,
+  showCrossAgentMarks,
+  subagentGraph,
+  onOpenSession,
 }: {
   step: AgentStep;
   selected: boolean;
@@ -2377,10 +2841,49 @@ const StepCard = memo(function StepCard({
   questionBinding: QuestionAnswerBinding | null;
   questionIsCurrent: boolean;
   registerStep: (stepId: string, element: HTMLElement | null) => void;
+  /** Reading the main timeline: cross-agent messages carry the child mark. */
+  showCrossAgentMarks: boolean;
+  subagentGraph: SubagentMessageGraph | null;
+  onOpenSession: ((sessionKey: string, eventId?: string) => void) | undefined;
 }) {
   const onSelect = () => onSelectEvent(step.eventId);
   const register = (element: HTMLElement | null) =>
     registerStep(step.id, element);
+  const subagentLink =
+    step.subagent && subagentGraph
+      ? subagentGraph.byOrigin.get(step.subagent.origin) ??
+        (step.subagent.subagentSessionId
+          ? subagentGraph.byOrigin.get(step.subagent.subagentSessionId)
+          : undefined) ??
+        (step.subagent.handle
+          ? subagentGraph.byOrigin.get(step.subagent.handle)
+          : undefined) ??
+        null
+      : null;
+  const toolName =
+    step.kind === "tool-result"
+      ? step.toolName
+      : step.kind === "event"
+        ? step.toolName
+        : null;
+  const isAgentTool =
+    toolName != null && /^(agent|task)$/i.test(toolName.trim());
+  const flowKind =
+    step.kind === "event" && step.eventName === "SubagentStart"
+      ? "fanout"
+      : step.kind === "event" && step.eventName === "SubagentStop"
+        ? "fanin"
+        : null;
+  // Only agent-to-agent communication inside the main timeline is marked:
+  // a delegated child's message (reply) or a SubagentStart/Stop handoff.
+  // Ordinary main steps and a child session's own steps stay unmarked.
+  const showsChildMessage =
+    Boolean(step.subagent) &&
+    showCrossAgentMarks &&
+    (step.kind === "reply" ||
+      (step.kind === "event" &&
+        (step.eventName === "SubagentStart" ||
+          step.eventName === "SubagentStop")));
   const header = (() => {
     switch (step.kind) {
       case "thinking":
@@ -2429,6 +2932,7 @@ const StepCard = memo(function StepCard({
         `agent-step--${step.kind}`,
         `tone-${step.tone}`,
         hookPhase && `hook-${hookPhase}`,
+        isAgentTool && "agent-step--agent-tool",
         selected && "is-selected",
       )}
       data-step-id={step.id}
@@ -2466,14 +2970,44 @@ const StepCard = memo(function StepCard({
           {step.kind === "tool-result" && step.pairLink ? (
             <PairLinkMarker link={step.pairLink} onLocate={onLocate} />
           ) : null}
-          {step.subagent ? (
-            <span
-              aria-label={`来自子 Agent${step.subagent.name ? `：${step.subagent.name}` : ""}`}
-              className="agent-step__subagent"
-            >
-              SUB AGENT
-              {step.subagent.name ? ` · ${step.subagent.name}` : ""}
-            </span>
+          {showsChildMessage && step.subagent ? (
+            subagentLink?.childSessionKey && onOpenSession ? (
+              /* A real button: the mark is the one affordance on the card
+                 that answers "whose message is this" — clicking it lands in
+                 the child session instead of requiring the hunt for the flow
+                 block's 打开子会话 or a RUN HISTORY row. */
+              <button
+                aria-label={`打开子 Agent 会话${step.subagent.name ? `：${step.subagent.name}` : ""}`}
+                className="agent-step__subagent is-actionable"
+                data-agent-role="subagent"
+                onClick={() => onOpenSession(subagentLink.childSessionKey!)}
+                title={
+                  subagentLink
+                    ? `打开子会话 · Agent to Agent · ${subagentLink.name}${subagentLink.handle ? ` · handle ${subagentLink.handle}` : ""} · 触发：${describeSubagentTrigger(subagentLink)} · FAN-OUT ${describeSubagentFanout(subagentLink)} · FAN-IN ${describeSubagentFanin(subagentLink)}`
+                    : undefined
+                }
+                type="button"
+              >
+                SUB AGENT
+                {step.subagent.name ? ` · ${step.subagent.name}` : ""}
+              </button>
+            ) : (
+              <span
+                aria-label={`Agent to Agent 消息 · 来自子 Agent${step.subagent.name ? `：${step.subagent.name}` : ""}`}
+                className="agent-step__subagent"
+                data-agent-role="subagent"
+                title={
+                  subagentLink
+                    ? `Agent to Agent · 子 Agent · ${subagentLink.name}${subagentLink.handle ? ` · handle ${subagentLink.handle}` : ""} · 触发：${describeSubagentTrigger(subagentLink)} · FAN-OUT ${describeSubagentFanout(subagentLink)} · FAN-IN ${describeSubagentFanin(subagentLink)} · ${linkCorrelationFields(subagentLink)
+                        .map((field) => `${field.label}=${field.value}`)
+                        .join(" · ")}`
+                    : `Agent to Agent · 子 Agent${step.subagent.name ? ` · ${step.subagent.name}` : ""}`
+                }
+              >
+                SUB AGENT
+                {step.subagent.name ? ` · ${step.subagent.name}` : ""}
+              </span>
+            )
           ) : null}
           {/* The sequence / turn is the card's anchor and always sits at the
              row's far right, so it never jumps between a mid-row slot and the
@@ -2487,6 +3021,14 @@ const StepCard = memo(function StepCard({
           <StopSummaryBlock
             showResponse={step.kind !== "reply"}
             stop={step.stop}
+          />
+        ) : null}
+        {flowKind && subagentLink && subagentGraph ? (
+          <SubagentFlowBlock
+            graph={subagentGraph}
+            kind={flowKind}
+            link={subagentLink}
+            onOpenSession={onOpenSession}
           />
         ) : null}
         {step.kind === "thinking" ? (
@@ -2525,6 +3067,9 @@ function stepCardPropsEqual(
     registerStep: (stepId: string, element: HTMLElement | null) => void;
     questionBinding: QuestionAnswerBinding | null;
     questionIsCurrent: boolean;
+    showCrossAgentMarks: boolean;
+    subagentGraph: SubagentMessageGraph | null;
+    onOpenSession: ((sessionKey: string, eventId?: string) => void) | undefined;
   },
   next: {
     step: AgentStep;
@@ -2533,6 +3078,9 @@ function stepCardPropsEqual(
     registerStep: (stepId: string, element: HTMLElement | null) => void;
     questionBinding: QuestionAnswerBinding | null;
     questionIsCurrent: boolean;
+    showCrossAgentMarks: boolean;
+    subagentGraph: SubagentMessageGraph | null;
+    onOpenSession: ((sessionKey: string, eventId?: string) => void) | undefined;
   },
 ) {
   return (
@@ -2541,6 +3089,9 @@ function stepCardPropsEqual(
     previous.onSelectEvent === next.onSelectEvent &&
     previous.registerStep === next.registerStep &&
     previous.questionIsCurrent === next.questionIsCurrent &&
+    previous.showCrossAgentMarks === next.showCrossAgentMarks &&
+    previous.subagentGraph === next.subagentGraph &&
+    previous.onOpenSession === next.onOpenSession &&
     (previous.questionBinding === next.questionBinding ||
       !next.questionIsCurrent)
   );

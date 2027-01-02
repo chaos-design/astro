@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 function parseJsonString(value: unknown): unknown {
   if (typeof value !== "string") {
@@ -154,9 +155,13 @@ function buildRows(
 export function JsonViewer({
   value,
   emptyLabel = "No structured data.",
+  compact = false,
 }: {
   value: unknown;
   emptyLabel?: string;
+  /** Inline reading (e.g. the flow block's data pass): drop the line-number
+   *  gutter so the highlighted tokens own the available width. */
+  compact?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const [collapsed, setCollapsed] = useState<string[]>([]);
@@ -200,7 +205,7 @@ export function JsonViewer({
   };
 
   return (
-    <div className="json-viewer">
+    <div className={cn("json-viewer", compact && "is-compact")}>
       {/* The glyph already is the action, and the button switches to a check
           once the copy lands, so the hover card was repeating the aria-label. */}
       <Button
@@ -217,9 +222,11 @@ export function JsonViewer({
         {showTree ? (
           rows.map((row, index) => (
             <div className="json-line" key={`${row.key ?? "leaf"}-${index}`}>
-              <span className="json-line__no" aria-hidden="true">
-                {index + 1}
-              </span>
+              {compact ? null : (
+                <span className="json-line__no" aria-hidden="true">
+                  {index + 1}
+                </span>
+              )}
               <div
                 className="json-line__body"
                 style={{ paddingLeft: `${row.indent * 14}px` }}
@@ -263,9 +270,11 @@ export function JsonViewer({
           <span className="json-viewer__empty">{emptyLabel}</span>
         ) : (
           <div className="json-line">
-            <span className="json-line__no" aria-hidden="true">
-              1
-            </span>
+            {compact ? null : (
+              <span className="json-line__no" aria-hidden="true">
+                1
+              </span>
+            )}
             <div className="json-line__body">
               <div className="json-line__tokens">
                 {leafTokens(normalizedValue).map((token, tokenIndex) => (

@@ -19,13 +19,19 @@ import {
   FileInput,
   Focus,
   Folder,
+  GitFork,
   Grid2X2,
   History,
+  ListTodo,
   ListTree,
   LocateFixed,
   Loader2,
   Maximize2,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   SlidersHorizontal,
   Network,
   Pause,
@@ -43,6 +49,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import {
   lazy,
   memo,
@@ -68,6 +75,20 @@ import type {
 } from "react";
 import { JsonViewer } from "./components/json-viewer";
 import { AgentSelect } from "./components/agent-select";
+import { AgentFlowPopoverBody } from "./components/agent-communication";
+import { TodoPopoverBody } from "./components/agent-transcript";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AgentContextBar,
+  AgentScopeSelect,
+  agentReturnState,
+} from "./components/agent-scope-switcher";
 import {
   ConsoleNotices,
   type Notice,
@@ -80,7 +101,11 @@ import {
 } from "./components/question-content";
 import { InteractionPanel } from "./components/interaction-panel";
 import { PairLinkMarker } from "./components/pair-link-marker";
-import { PayloadSurface, preparePreview } from "./components/payload-surface";
+import {
+  PayloadSurface,
+  preparePreview,
+  type AgentSplitPaneModel,
+} from "./components/payload-surface";
 import { MarkdownView } from "./components/markdown-view";
 import { MessageStepper } from "./components/message-stepper";
 import { RepositoryLink } from "./components/repo-link";
@@ -165,7 +190,10 @@ import {
   retiredStorageKeys,
   resolvePerfHudInitial,
   resolveRetentionPreference,
+  resolveAgentRailCollapsed,
+  resolveAgentSplitCollapsed,
   resolvePayloadViewMode,
+  resolveSubagentViewPreference,
   activeViewEyebrows,
   isActiveView,
   isDemoGateOpen,
@@ -248,10 +276,35 @@ import {
 } from "./lib/duration-label";
 import { buildAgentView, type AgentView } from "./lib/agent-view";
 import {
+  buildSubagentRunIndex,
+  focusForSession,
+  getSubagentRunsForParent,
+  getSubagentSessionParent,
+  type MessageAgentFocus,
+} from "./lib/subagent-runs";
+import {
+  agentSwitchTargets,
+  buildSubagentMessageGraph,
+  describeMessageDataPass,
+  describeSubagentFanin,
+  describeSubagentFanout,
+  describeSubagentTrigger,
+  linkCorrelationFields,
+  messageCorrelationForRun,
+  sessionAgentSummary,
+  type MessageCorrelation,
+  type MessageDataPass,
+  type SessionAgentSummary,
+  type SubagentMessageGraph,
+  type SubagentMessageLink,
+} from "./lib/subagent-messages";
+import {
   buildPayloadAtoms,
   buildPayloadDocument,
   type PayloadDocument,
+  type TodoItem,
 } from "./lib/payload-document";
+import { latestTodoList } from "./lib/todo-list";
 import {
   OTHERS_AGENT_ID,
   canLoadMoreRunHistory,
@@ -1415,6 +1468,20 @@ type RunHistoryRowDetails = {
   title: string;
   /** LLM model the prompt ran on, when a client recorded one. */
   model?: string;
+  /** True when this row comes from a subagent session (#36 single reader). */
+  subagent?: boolean;
+  /** Parent session key, for the one-click jump back to the main Agent. */
+  parentKey?: string | null;
+  /** Stable selection callback used by the parent jump button. */
+  onSelectParent?: (key: string) => void;
+  /** Message-level role marker, explicit for both main and child rows. */
+  agentRole?: "main" | "subagent";
+  /** Display name of the producing agent (main source or child name). */
+  agentName?: string;
+  /** Child run correlation link when this row is a child message. */
+  agentLink?: SubagentMessageLink | null;
+  /** Fan-out / fan-in links of this message (or of the whole session row). */
+  flow?: MessageCorrelation | null;
 };
 
 /**
@@ -1508,14 +1575,20 @@ function RunHistoryPath({
 }
 
 function RunHistoryRowContent({
+  agentLink,
+  agentName,
+  agentRole,
   code,
   cwd,
   duration,
   extraLabel,
   extraValue,
+  flow,
   git,
   live = false,
   model,
+  onSelectParent,
+  parentKey,
   reason,
   resumedFromFailure,
   runningStatus,
@@ -1523,10 +1596,18 @@ function RunHistoryRowContent({
   source,
   start,
   status,
+  subagent,
   tone,
   title,
 }: RunHistoryRowDetails) {
   const presentedStatus = runningStatus ?? status;
+  const role = agentRole ?? (subagent ? "subagent" : "main");
+  const fanoutCount = flow?.outbound.length ?? 0;
+  const faninCount = flow?.inbound.length ?? 0;
+  const link = agentLink ?? null;
+  const shownName = agentName ?? link?.name ?? source;
+  const hostDiffers =
+    shownName.trim().toLowerCase() !== source.trim().toLowerCase();
   return (
     <>
       <StatusIcon tone={tone} />
@@ -1554,9 +1635,93 @@ function RunHistoryRowContent({
               {RUN_RESUMED_MARKER}
             </span>
           ) : null}
-          <span>
-            AGENT <b>{source}</b>
-          </span>
+          {role === "subagent" ? (
+            <span
+              className="run-history__subagent-tag"
+              data-agent-role="subagent"
+              title={
+                link
+                  ? `子 Agent ${agentName ?? link.name}${link.handle ? ` · handle ${link.handle}` : ""} · 触发：${describeSubagentTrigger(link)}`
+                  : `子 Agent ${agentName ?? source}`
+              }
+            >
+              SUB AGENT · {shownName}
+            </span>
+          ) : (
+            <span
+              className="run-history__main-tag"
+              data-agent-role="main"
+              title={`主 Agent · ${shownName}`}
+            >
+              MAIN · {shownName}
+            </span>
+          )}
+          {role === "subagent" && hostDiffers ? (
+            <span>
+              AGENT <b>{source}</b>
+            </span>
+          ) : null}
+          {role === "subagent" && link && parentKey && onSelectParent ? (
+            <button
+              type="button"
+              className="run-history__parent-link"
+              title={`跳转到主 Agent 会话${link.parentName ? ` · ${link.parentName}` : ""}${
+                link.parentSessionId
+                  ? ` · parent session_id ${link.parentSessionId}`
+                  : ""
+              }`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectParent(parentKey);
+              }}
+            >
+              PARENT{link.parentName ? ` · ${link.parentName}` : ""}
+              {link.parentSessionId ? (
+                <b className="run-history__parent-session">
+                  {getShortId(link.parentSessionId)}
+                </b>
+              ) : null}
+            </button>
+          ) : null}
+          {role === "subagent" && link ? (
+            <>
+              <span
+                className="run-history__flow-tag"
+                data-flow="fanout"
+                title={`FAN-OUT ${describeSubagentFanout(link)}`}
+              >
+                FAN-OUT <b>{link.fanout.index}/{link.fanout.total}</b>
+              </span>
+              <span
+                className="run-history__flow-tag"
+                data-flow="fanin"
+                data-returned={link.returned ? "true" : "false"}
+                title={`FAN-IN ${describeSubagentFanin(link)}`}
+              >
+                FAN-IN <b>{link.fanin ? `${link.fanin.index}/${link.fanin.total}` : "PENDING"}</b>
+              </span>
+            </>
+          ) : fanoutCount > 0 ? (
+            <>
+              <span
+                className="run-history__flow-tag"
+                data-flow="fanout"
+                title={`本消息 FAN-OUT ${fanoutCount} 个子 Agent：${flow?.outbound
+                  .map((item) => item.name)
+                  .join("、")}`}
+              >
+                FAN-OUT <b>{fanoutCount}</b>
+              </span>
+              <span
+                className="run-history__flow-tag"
+                data-flow="fanin"
+                data-returned={faninCount === fanoutCount ? "true" : "false"}
+                title={`本消息 FAN-IN ${faninCount}/${fanoutCount} 个已返回`}
+              >
+                FAN-IN <b>{faninCount}/{fanoutCount}</b>
+              </span>
+            </>
+          ) : null}
           {model ? (
             <span>
               MODEL <b>{model}</b>
@@ -1580,10 +1745,14 @@ function RunHistoryRowContent({
 }
 
 function RunHistoryDetailsCard({
+  agentLink,
+  agentName,
+  agentRole,
   cwd,
   duration,
   extraLabel,
   extraValue,
+  flow,
   fullCode,
   git,
   model,
@@ -1594,6 +1763,7 @@ function RunHistoryDetailsCard({
   staleFor,
   start,
   status,
+  subagent,
   title,
 }: RunHistoryRowDetails) {
   const path = useMemo(() => describeWorkspacePath(cwd), [cwd]);
@@ -1611,28 +1781,75 @@ function RunHistoryDetailsCard({
   }, [title, titleExpanded]);
   const toggleable = titleOverflows || titleExpanded;
   const presentedStatus = runningStatus ?? status;
+  const role = agentRole ?? (subagent ? "subagent" : "main");
+  const link = agentLink ?? null;
+  const shownName = agentName ?? link?.name ?? source;
+  const hostDiffers =
+    shownName.trim().toLowerCase() !== source.trim().toLowerCase();
   const lines: Array<[string, string]> = [
-    ["AGENT", source],
+    [
+      "ROLE",
+      role === "subagent"
+        ? `SUB AGENT · ${shownName}`
+        : `MAIN · ${shownName}`,
+    ],
+  ];
+  // The role line already names the producing agent; only echo the host
+  // source when it differs (a child named after another agent), never twice.
+  if (role === "subagent" && hostDiffers) {
+    lines.push(["AGENT", source]);
+  }
+  if (model) {
+    lines.push(["MODEL", model]);
+  }
+  lines.push(
     ["STATUS", reason ? `${presentedStatus} · ${reason}` : presentedStatus],
-    ...(resumedFromFailure
-      ? ([["NOTE", RUN_RESUMED_MARKER_TITLE]] as Array<[string, string]>)
-      : []),
-    ["DURATION", formatDuration(duration)],
+  );
+  if (staleFor) {
+    lines.push(["SILENT FOR", `${formatDuration(staleFor)} · 无新事件`]);
+  }
+  if (resumedFromFailure) {
+    lines.push(["NOTE", RUN_RESUMED_MARKER_TITLE]);
+  }
+  lines.push(["DURATION", formatDuration(duration)]);
+  if (git?.branch) {
+    lines.push(["BRANCH", git.branch]);
+  }
+  lines.push(
     [extraLabel, String(extraValue)],
     ["WORKING DIR", path.full || "not recorded"],
-  ];
-  if (staleFor) {
-    lines.splice(2, 0, [
-      "SILENT FOR",
-      `${formatDuration(staleFor)} · 无新事件`,
-    ]);
-  }
-  if (git?.branch) {
-    lines.splice(4, 0, ["BRANCH", git.branch]);
-  }
-  // After the other splices: MODEL sits right below AGENT in every case.
-  if (model) {
-    lines.splice(1, 0, ["MODEL", model]);
+  );
+  if (link) {
+    lines.push(
+      ["TRIGGERED BY", describeSubagentTrigger(link)],
+      [
+        "CORRELATION",
+        linkCorrelationFields(link)
+          .map((field) => `${field.label}=${field.value}`)
+          .join(" · ") || "未记录",
+      ],
+      ["FAN-OUT", describeSubagentFanout(link)],
+      ["FAN-IN", describeSubagentFanin(link)],
+      ["DATA TO CHILD", describeMessageDataPass(link.outbound)],
+      ["DATA FROM CHILD", describeMessageDataPass(link.inbound)],
+    );
+  } else if (flow && flow.outbound.length > 0) {
+    lines.push(
+      [
+        "FAN-OUT",
+        `${flow.outbound.length} 个子 Agent · ${flow.outbound
+          .map((item) => `${item.name}(${item.fanout.index}/${item.fanout.total})`)
+          .join("、")}`,
+      ],
+      [
+        "FAN-IN",
+        `${flow.inbound.length}/${flow.outbound.length} 个已返回${
+          flow.inbound.length
+            ? ` · ${flow.inbound.map((item) => item.name).join("、")}`
+            : ""
+        }`,
+      ],
+    );
   }
   return (
     <div className="run-history__tooltip">
@@ -1836,10 +2053,14 @@ const RunHistoryItem = memo(function RunHistoryItem({
   now,
   onHoverRow,
   onSelect,
+  onSelectParent,
   onToggleRun,
   promptRuns,
   session,
+  sessionFlow,
   status,
+  subagentGraph,
+  subagentLink,
 }: {
   activeKey: string;
   activePromptRunKey: string;
@@ -1858,10 +2079,16 @@ const RunHistoryItem = memo(function RunHistoryItem({
     details: RunHistoryRowDetails,
   ) => void;
   onSelect: (sessionKey: string, promptRunKey?: string) => void;
+  onSelectParent: (sessionKey: string) => void;
   onToggleRun: (key: string) => void;
   promptRuns: TracePromptRun[];
   session: TraceSession;
+  /** Fan-out / fan-in of the whole session row. */
+  sessionFlow: MessageCorrelation;
   status: TraceRunStatus;
+  subagentGraph: SubagentMessageGraph;
+  /** Child-session link when this row is an independent child session. */
+  subagentLink: SubagentMessageLink | null;
 }) {
   // Newest prompt on top: the thread renders in reverse chronological
   // order while selection, live marking, and labels keep using the
@@ -1981,6 +2208,13 @@ const RunHistoryItem = memo(function RunHistoryItem({
     // The session row is the only row for single-prompt runs, so it carries
     // the newest prompt's model; multi-prompt rows show it per sub-row.
     model: lastPromptRun?.model,
+    subagent: Boolean(subagentLink),
+    parentKey: subagentLink?.parentSessionKey ?? null,
+    onSelectParent,
+    agentRole: subagentLink ? "subagent" : "main",
+    agentName: subagentLink?.name ?? session.source,
+    agentLink: subagentLink,
+    flow: sessionFlow,
   };
 
   return (
@@ -2112,6 +2346,13 @@ const RunHistoryItem = memo(function RunHistoryItem({
                     ),
                 title: promptRun.title,
                 model: promptRun.model,
+                subagent: Boolean(subagentLink),
+                parentKey: subagentLink?.parentSessionKey ?? null,
+                onSelectParent,
+                agentRole: subagentLink ? "subagent" : "main",
+                agentName: subagentLink?.name ?? promptRun.source,
+                agentLink: subagentLink,
+                flow: messageCorrelationForRun(promptRun.key, subagentGraph),
               };
               return (
                 <li key={promptRun.key}>
@@ -2177,6 +2418,7 @@ const RunHistoryRows = memo(function RunHistoryRows({
   onToggleRun,
   promptRunsBySession,
   sessions,
+  subagentMessageGraph,
 }: {
   activeKey: string;
   activePromptRunKey: string;
@@ -2197,6 +2439,7 @@ const RunHistoryRows = memo(function RunHistoryRows({
   onToggleRun: (key: string) => void;
   promptRunsBySession: ReadonlyMap<string, TracePromptRun[]>;
   sessions: TraceSession[];
+  subagentMessageGraph: SubagentMessageGraph;
 }) {
   // Finished rows re-render from a coarse clock; only live rows get the 1s one.
   const coarseNow = quantizeTimestamp(now, RUN_HISTORY_COARSE_REFRESH_MS);
@@ -2219,6 +2462,12 @@ const RunHistoryRows = memo(function RunHistoryRows({
           now,
           appTimings.activeRunTimeoutMs,
         );
+        const childLinks =
+          subagentMessageGraph.byParentSessionKey.get(session.key) ?? [];
+        const sessionFlow: MessageCorrelation = {
+          outbound: childLinks,
+          inbound: childLinks.filter((link) => link.returned),
+        };
         return (
           <RunHistoryItem
             activeKey={activeKey}
@@ -2234,10 +2483,16 @@ const RunHistoryRows = memo(function RunHistoryRows({
             now={!isDemo && isLiveRunStatus(status) ? now : coarseNow}
             onHoverRow={onHoverRow}
             onSelect={onSelect}
+            onSelectParent={onSelect}
             onToggleRun={onToggleRun}
             promptRuns={promptRuns}
             session={session}
+            sessionFlow={sessionFlow}
             status={status}
+            subagentGraph={subagentMessageGraph}
+            subagentLink={
+              subagentMessageGraph.byChildSessionKey.get(session.key) ?? null
+            }
           />
         );
       })}
@@ -2264,6 +2519,7 @@ const RunHistory = memo(function RunHistory({
   onToggleLiveFilter,
   reloading,
   onSelect,
+  subagentMessageGraph,
 }: {
   sessions: TraceSession[];
   activeKey: string;
@@ -2298,6 +2554,7 @@ const RunHistory = memo(function RunHistory({
   /** Human label of the configured default range, for the empty state. */
   rangeLabel: string;
   onSelect: (sessionKey: string, promptRunKey?: string) => void;
+  subagentMessageGraph: SubagentMessageGraph;
 }) {
   const [expandedRuns, setExpandedRuns] = useState<Set<string>>(
     () => new Set(),
@@ -2790,6 +3047,7 @@ const RunHistory = memo(function RunHistory({
           gitInfo={gitInfo}
           promptRunsBySession={promptRunsBySession}
           sessions={sessions}
+          subagentMessageGraph={subagentMessageGraph}
         />
         {initialLoading ? (
           // A skeleton carries the shape of the list that is about to land, so
@@ -2833,10 +3091,13 @@ const RunHistory = memo(function RunHistory({
             )}
           </output>
         ) : null}
-        {/* Loading earlier messages only makes sense against the windowed
-            list: the armed Live filter already reads the agent's whole history,
-            so a wider window could not add a row. */}
-        {canLoadMore && !liveFiltering && !initialLoading && sessions.length > 0 ? (
+        {/* Loading earlier messages is meaningful against the windowed list
+            even when the window is empty: with no rows the session-derived
+            check has nothing to compare, but the service still has room to
+            widen. The armed Live filter already reads the whole history, so
+            a wider window could not add a row there. `initialLoading` keeps
+            the button out while the skeleton is still on screen. */}
+        {canLoadMore && !liveFiltering && !initialLoading ? (
           <>
             <div
               aria-hidden="true"
@@ -2929,6 +3190,7 @@ const AtomicLogRow = memo(function AtomicLogRow({
   partnerSelected,
   running,
   selected,
+  subagentGraph,
 }: {
   atomType: EventAtomType | null;
   event: TraceEvent;
@@ -2940,6 +3202,7 @@ const AtomicLogRow = memo(function AtomicLogRow({
   partnerSelected: boolean;
   running: boolean;
   selected: boolean;
+  subagentGraph: SubagentMessageGraph;
 }) {
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -3028,7 +3291,8 @@ const AtomicLogRow = memo(function AtomicLogRow({
   isSamePairLink(before.pairLink, after.pairLink) &&
   before.partnerSelected === after.partnerSelected &&
   before.running === after.running &&
-  before.selected === after.selected,
+  before.selected === after.selected &&
+  before.subagentGraph === after.subagentGraph,
 );
 
 /**
@@ -3048,6 +3312,7 @@ const AtomicLog = memo(function AtomicLog({
   onLocateSelectedAtom,
   canLocateSelectedAtom,
   live,
+  subagentMessageGraph,
 }: {
   events: TraceEvent[];
   platformId: string;
@@ -3061,6 +3326,7 @@ const AtomicLog = memo(function AtomicLog({
   onLocateSelectedAtom: () => void;
   canLocateSelectedAtom: boolean;
   live: boolean;
+  subagentMessageGraph: SubagentMessageGraph;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const locateRequestRef = useRef(locateRequest);
@@ -3427,6 +3693,7 @@ const AtomicLog = memo(function AtomicLog({
                       }
                       running={event.id === runningEventId}
                       selected={event.id === selectedEventId}
+                      subagentGraph={subagentMessageGraph}
                     />
                   );
                 })}
@@ -4037,6 +4304,8 @@ const TrajectoryView = memo(function TrajectoryView({
   onLocateSelection,
   onLocatePartner,
   onSelect,
+  agentLine,
+  agentInfo,
 }: {
   atomNodes: HarnessNode[];
   atomicEvents: ReturnType<typeof projectTraceEvents>["events"];
@@ -4050,6 +4319,10 @@ const TrajectoryView = memo(function TrajectoryView({
   onLocateSelection: () => void;
   onLocatePartner: (eventId: string) => void;
   onSelect: (eventId: string, atomId?: string) => void;
+  /** "icon AgentName n events" caption shown under the header's title. */
+  agentLine?: ReactNode;
+  /** Sub-agent / main-agent marker and switcher shown on the right. */
+  agentInfo?: ReactNode;
 }) {
   const model = useMemo(
     () => buildTrajectoryModel(events, atomicEvents, atomNodes),
@@ -4271,22 +4544,28 @@ const TrajectoryView = memo(function TrajectoryView({
   return (
     <section className="trajectory-view">
       <header className="trajectory-header">
-        <hgroup>
-          <span className="eyebrow">RUN TRAJECTORY</span>
-          <strong>
-            {cursorNode
-              ? `ATOM ${cursorIndex + 1}/${nodes.length} · ${cursorNode.data.label}`
-              : "Loop-aware atomic execution"}
-          </strong>
-        </hgroup>
-        <IconAction
-          label="定位选中或正在执行的原子"
-          className="trajectory-locate"
-          disabled={!canLocateSelection}
-          onClick={onLocateSelection}
-        >
-          <LocateFixed />
-        </IconAction>
+        <div className="trajectory-header__lead">
+          <hgroup>
+            <span className="eyebrow">RUN TRAJECTORY</span>
+            <strong>
+              {cursorNode
+                ? `ATOM ${cursorIndex + 1}/${nodes.length} · ${cursorNode.data.label}`
+                : "Loop-aware atomic execution"}
+            </strong>
+            <IconAction
+              label="定位选中或正在执行的原子"
+              className="trajectory-locate"
+              disabled={!canLocateSelection}
+              onClick={onLocateSelection}
+            >
+              <LocateFixed />
+            </IconAction>
+          </hgroup>
+          {agentLine}
+        </div>
+        {agentInfo ? (
+          <div className="trajectory-header__agent">{agentInfo}</div>
+        ) : null}
         <ul className="trajectory-summary" aria-label="轨迹统计">
           <li>{model.turns.length || 1} TURNS</li>
           <li>{allAtoms.length} ATOMS</li>
@@ -4504,8 +4783,11 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay,
   onSpeedChange,
   onExit,
-  canOpenPayload,
-  onOpenPayload,
+  todos,
+  agentFlowSummary,
+  activeAgentSummary,
+  subagentStatusByKey,
+  onOpenAgentSession,
 }: {
   events: TraceEvent[];
   cursor: number;
@@ -4519,16 +4801,74 @@ const ReplayFooter = memo(function ReplayFooter({
   onTogglePlay: () => void;
   onSpeedChange: (speed: number) => void;
   onExit: () => void;
-  /** Whether a message is selected — the payload affordance is pointless without one. */
-  canOpenPayload: boolean;
-  /** Switch the canvas to AGENT RECORD for the selected message. */
-  onOpenPayload: () => void;
+  /** The current todo list (null when the run has none) — drives the TODOS button. */
+  todos: readonly TodoItem[] | null;
+  /** Main-agent flow summary (fan-out / fan-in) — drives the Sub Agent tray popover. */
+  agentFlowSummary: SessionAgentSummary | null;
+  /** The currently open session summary — highlights the main card / active
+   *  child card in the flow popover. */
+  activeAgentSummary: SessionAgentSummary | null;
+  /** Switch to the session behind the main card or a child card. */
+  onOpenAgentSession: (sessionKey: string, eventId?: string) => void;
+  /** Display status of each session, shared with the Agent view's status. */
+  subagentStatusByKey?: ReadonlyMap<string, TraceRunStatus>;
 }) {
+  // The tray's expanded / collapsed state survives reloads and view switches —
+  // the same way other console preferences persist, so the Agent button keeps
+  // the state the reader left it in.
+  const [agentTrayOpen, setAgentTrayOpen] = useState<boolean>(() =>
+    readStorageBoolean(window.localStorage, storageKeys.agentTrayOpen, false),
+  );
+  useEffect(() => {
+    writeStorageValue(window.localStorage, storageKeys.agentTrayOpen, agentTrayOpen);
+  }, [agentTrayOpen]);
+  const [trayPanel, setTrayPanel] = useState<"todos" | "subagent" | null>(null);
+  const agentMenuRef = useRef<HTMLDivElement>(null);
   const move = (nextCursor: number) => {
     onSeek(Math.max(0, Math.min(events.length - 1, nextCursor)));
   };
   const progress =
     events.length > 1 ? (cursor / (events.length - 1)) * 100 : events.length ? 100 : 0;
+  const hasTodos = (todos?.length ?? 0) > 0;
+  const hasSubagents = (agentFlowSummary?.fanout.length ?? 0) > 0;
+  const hasAgentData = hasTodos || hasSubagents;
+  // The Agent button is the ONLY owner of the tray: it is the one control
+  // that raises / lowers the tray, and lowering it drops the open panel with
+  // it. Everything INSIDE the tray — picking the todos panel, picking the
+  // sub-agent panel, opening a row, clicking away — only swaps or dismisses
+  // the panel; the raised tray and the Agent button's highlight stay exactly
+  // as the reader left them.
+  const closeTrayPanel = () => setTrayPanel(null);
+  // Click-away / Escape dismisses the open panel but keeps the tray raised:
+  // the tray belongs to the Agent button, not to the panel.
+  useEffect(() => {
+    if (!trayPanel) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      // Switching between topology and trajectory must keep the tray (and its
+      // open panel) exactly as the reader left it: the view switch is a view
+      // change, not a dismissal.
+      if (target?.closest(".canvas-view-switch")) {
+        return;
+      }
+      if (!agentMenuRef.current?.contains(event.target as Node)) {
+        closeTrayPanel();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeTrayPanel();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [trayPanel]);
 
   return (
     <footer className="timeline-footer grid min-w-0 grid-cols-[max-content_minmax(100px,1fr)] items-center gap-5 border-t border-[var(--line)] px-3 py-2">
@@ -4597,9 +4937,6 @@ const ReplayFooter = memo(function ReplayFooter({
           variant="playback"
           size="playback"
           className={cn("live-button", live && "is-live")}
-          // The footer mirrors the run state: live only while the open run is
-          // executing, and otherwise a jump to the run that *is* — which is
-          // what makes the control usable after a resumed run appears.
           aria-label={
             live
               ? "跟随实时事件"
@@ -4620,33 +4957,158 @@ const ReplayFooter = memo(function ReplayFooter({
           <Radio data-icon="inline-start" />
           Live
         </Button>
-        {canOpenPayload ? (
-          <IconAction
-            label="在画布中查看 Agent 记录"
-            variant="playback"
-            size="playback-icon"
-            side="top"
-            onClick={onOpenPayload}
-          >
-            <Bot />
-          </IconAction>
-        ) : null}
+        {/* Compact Agent button beside Live: raises the TODOS + Sub Agent
+            pills above the strip; each pill opens its own upward popover in
+            place — the same interaction as AGENT RECORD's status-bar pills,
+            never a view jump. The button itself is PERMANENT chrome: it
+            always renders, breathes when the run carries agent data, and is
+            click-locked when there is nothing to show. */}
+        <div className="timeline-footer__agent-menu" ref={agentMenuRef}>
+          {hasAgentData ? (
+            <div
+              aria-hidden={!agentTrayOpen}
+              className={cn(
+                "timeline-footer__agent-tray",
+                agentTrayOpen && "is-open",
+              )}
+            >
+              <div
+                aria-label="Agent 功能"
+                className="timeline-footer__fn-group"
+                role="group"
+              >
+                {hasTodos ? (
+                  <button
+                    aria-expanded={trayPanel === "todos"}
+                    className={cn(
+                      "timeline-footer__fn-btn",
+                      "is-todos",
+                      "has-items",
+                    )}
+                    onClick={() =>
+                      setTrayPanel((current) =>
+                        current === "todos" ? null : "todos",
+                      )
+                    }
+                    type="button"
+                  >
+                    <ListTodo />
+                    <span>待办</span>
+                    {todos ? (
+                      <span className="timeline-footer__fn-badge">
+                        {todos.filter((item) => item.status === "completed").length}/
+                        {todos.length}
+                      </span>
+                    ) : null}
+                  </button>
+                ) : null}
+                {hasSubagents ? (
+                  <button
+                    aria-expanded={trayPanel === "subagent"}
+                    className={cn(
+                      "timeline-footer__fn-btn",
+                      "is-subagent",
+                      "has-items",
+                    )}
+                    onClick={() =>
+                      setTrayPanel((current) =>
+                        current === "subagent" ? null : "subagent",
+                      )
+                    }
+                    type="button"
+                  >
+                    <GitFork />
+                    <span>SUB AGENTS</span>
+                  </button>
+                ) : null}
+              </div>
+              {/* Upward pull-up panels anchored above the pills. */}
+              {trayPanel === "todos" && hasTodos && todos ? (
+                <section
+                  aria-label="当前任务清单"
+                  className="agent-transcript__todos-popover"
+                >
+                  <TodoPopoverBody items={todos} />
+                </section>
+              ) : null}
+              {trayPanel === "subagent" &&
+              hasSubagents &&
+              agentFlowSummary ? (
+                <div
+                  aria-label="Sub Agents"
+                  className="agent-comm-menu timeline-footer__agent-popover"
+                  role="dialog"
+                >
+                  <AgentFlowPopoverBody
+                    active={activeAgentSummary}
+                    onClose={closeTrayPanel}
+                    onOpenSession={onOpenAgentSession}
+                    statusBySessionKey={subagentStatusByKey}
+                    summary={agentFlowSummary}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                aria-expanded={agentTrayOpen}
+                aria-label="Agent"
+                className={cn(
+                  "timeline-footer__fn-btn",
+                  "is-agent",
+                  agentTrayOpen && "is-open",
+                )}
+                disabled={!hasAgentData}
+                type="button"
+                onClick={() => {
+                  // The one and only close control for the tray: it lowers
+                  // the raised pills and drops the open panel with them.
+                  if (agentTrayOpen) {
+                    setTrayPanel(null);
+                    setAgentTrayOpen(false);
+                    return;
+                  }
+                  setAgentTrayOpen(true);
+                }}
+              >
+                <Bot />
+                {/* The breathing dot is the "there is agent data" signal: it
+                    only breathes while the tray carries something to open. */}
+                {!agentTrayOpen && hasAgentData ? (
+                  <span
+                    aria-hidden="true"
+                    className="timeline-footer__fn-dot"
+                  />
+                ) : null}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {hasAgentData ? "Agent" : "Agent（暂无待办 / 子 Agent 数据）"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
       </div>
-      <label className="replay-timeline">
-        <output>
-          Event {events.length ? cursor + 1 : 0} / {events.length}
-        </output>
-        <input
-          type="range"
-          disabled={!events.length}
-          min="0"
-          max={Math.max(0, events.length - 1)}
-          value={cursor}
-          onChange={(event) => onSeek(Number(event.target.value))}
-          aria-label="回放位置"
-        />
-        <i style={{ width: `${progress}%` }} />
-      </label>
+      <div className="timeline-footer__middle flex min-w-0 flex-1 items-center gap-3">
+        <div className="timeline-footer__timeline-group flex min-w-0 flex-1 items-center gap-3">
+          <label className="replay-timeline min-w-0 flex-1">
+            <output>
+              Event {events.length ? cursor + 1 : 0} / {events.length}
+            </output>
+            <input
+              type="range"
+              disabled={!events.length}
+              min="0"
+              max={Math.max(0, events.length - 1)}
+              value={cursor}
+              onChange={(event) => onSeek(Number(event.target.value))}
+              aria-label="回放位置"
+            />
+            <i style={{ width: `${progress}%` }} />
+          </label>
+        </div>
+      </div>
     </footer>
   );
 });
@@ -5227,6 +5689,9 @@ export default function App() {
   const [service, setService] = useState<ServiceHealth | null>(null);
   const [serviceError, setServiceError] = useState("");
   const [restarting, setRestarting] = useState(false);
+  // The restart confirmation is a styled modal (the in-app dialog), never a
+  // native alert / confirm: the console's dismissals are all in-app chrome.
+  const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
   // The LOG search box owns its text inside AtomicLog: a keystroke must not
   // re-render the whole studio. Flows that need an empty box (selection jumps,
   // history search) bump this token instead of holding the string here.
@@ -5237,6 +5702,16 @@ export default function App() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedAtomId, setSelectedAtomId] =
     useState<AtomSelection>(undefined);
+  /**
+   * The message list's agent focus: one field, one write per switch. Only the
+   * *preference* (`ASTROX_SUBAGENT_VIEW`) is persisted; focus itself resets
+   * when the session changes. No second selection state or second view.
+   */
+  const [messageAgentFocus, setMessageAgentFocus] =
+    useState<MessageAgentFocus>({ kind: "main" });
+  const [subagentView, setSubagentView] = useState(() =>
+    resolveSubagentViewPreference(window.localStorage),
+  );
   // AGENT RECORD's Agent / Preview / Code reading. A browser preference:
   // it persists across reloads so the payload view reopens the way it was left,
   // and an invalid stored value falls back to the default without a legacy key
@@ -5244,6 +5719,75 @@ export default function App() {
   const [payloadViewMode, setPayloadViewMode] = useState<PayloadViewMode>(
     () => resolvePayloadViewMode(window.localStorage),
   );
+  // AGENT RECORD's left event rail fold lives in the top toolbar (the header),
+  // not as a standalone strip below it. Persisted like the other reading prefs.
+  const [payloadRailCollapsed, setPayloadRailCollapsed] = useState(() =>
+    resolveAgentRailCollapsed(window.localStorage),
+  );
+  // The right-hand split pane's collapsed flag also lives in the top header
+  // (its toggle sits on the header's right): collapsed means zero width below.
+  const [agentSplitCollapsed, setAgentSplitCollapsed] = useState(() =>
+    resolveAgentSplitCollapsed(window.localStorage),
+  );
+  const setAgentSplitCollapsedPersisted = useCallback((collapsed: boolean) => {
+    setAgentSplitCollapsed(collapsed);
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.agentSplitCollapsed,
+      collapsed,
+    );
+  }, []);
+  const toggleAgentSplit = useCallback(() => {
+    setAgentSplitCollapsedPersisted(!agentSplitCollapsed);
+  }, [agentSplitCollapsed, setAgentSplitCollapsedPersisted]);
+  // The right-hand workbench's functions (待办 / SUB AGENTS / JSON) open from
+  // the top header, leaving the Tab bar to tabs plus the "+" launcher.
+  const [headerFunctionAnchor, setHeaderFunctionAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const [pendingFunctionTab, setPendingFunctionTab] = useState<{
+    id: string;
+    seq: number;
+  } | null>(null);
+  const functionTabSeqRef = useRef(0);
+  useEffect(() => {
+    if (!headerFunctionAnchor) {
+      return undefined;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        !target?.closest(
+          ".payload-surface__agent-menu.is-header, .payload-surface__header-functions",
+        )
+      ) {
+        setHeaderFunctionAnchor(null);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setHeaderFunctionAnchor(null);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [headerFunctionAnchor]);
+  const togglePayloadRail = useCallback(() => {
+    setPayloadRailCollapsed((current) => {
+      const next = !current;
+      writeStorageValue(
+        window.localStorage,
+        storageKeys.payloadRailCollapsed,
+        next,
+      );
+      return next;
+    });
+  }, []);
   // The canvas view and the runtime-atom filter are user preferences, not
   // session state: both survive a reload through localStorage so the studio
   // reopens the way it was left.
@@ -6390,6 +6934,27 @@ export default function App() {
       ),
     [sessions],
   );
+  // One child-session index for every presentation surface (RUN HISTORY
+  // marker + parent jump, main/sub focus, topology, Agent view). Derivation
+  // reads only `getSubagentAttribution` and is memoized on `sessions`, so a
+  // per-second `now` tick never rebuilds it.
+  const subagentRunIndex = useMemo(
+    () => buildSubagentRunIndex(sessions, promptRunsBySession),
+    [promptRunsBySession, sessions],
+  );
+  // One message-level projection for the toolbar switcher and every message
+  // marker (RUN HISTORY / LOG / AGENT RECORD): role + name, triggering main
+  // message, fan-out / fan-in groups and passed data. Memoized on sessions so
+  // a streaming batch rebuilds it once and a clock tick never does.
+  const subagentMessageGraph = useMemo(
+    () =>
+      buildSubagentMessageGraph(
+        sessions,
+        subagentRunIndex,
+        promptRunsBySession,
+      ),
+    [promptRunsBySession, sessions, subagentRunIndex],
+  );
   // Terminal-transition bookkeeping for the optional completion chime. Kept in
   // refs, not state: a streamed event batch must not re-render the studio just
   // to record that a run finished. The set is seeded once from the first real
@@ -6548,11 +7113,19 @@ export default function App() {
   // The Live filter reads the whole history, so there is no window to widen.
   // `historyTruncated` comes from the service: the snapshot only contains the
   // requested window, so an older session cannot prove that more exists.
+  //
+  // Empty-window rule: when the list has no rows at all the session-derived
+  // check has nothing to compare against, so the button would never surface —
+  // the reader is stuck at "0 runs" with no way to reach an older window.
+  // Treat an empty window as loadable whenever the service still has room to
+  // widen (below the cap): the click doubles the range and the next snapshot
+  // answers with either more runs or the same empty state at the wider range.
   const canLoadMoreHistory =
     !(liveFilter && !isDemo) &&
     runHistoryHours < maxStreamWindowHours &&
     (historyTruncated ||
-      canLoadMoreRunHistory(filteredSessions, now, runHistoryHours));
+      canLoadMoreRunHistory(filteredSessions, now, runHistoryHours) ||
+      filteredSessions.length === 0);
   // Recomputed only when the inputs change instead of on every parent render.
   const hasAdvancingRun = useMemo(
     () =>
@@ -6684,7 +7257,16 @@ export default function App() {
         return;
       }
     }
-    const promptRuns = promptRunsBySession.get(nextSession.key) ?? [];
+    // A stored `subagent` preference opens a main session on its newest child
+    // run; explicit deep links and session switches otherwise reset to main.
+    const preferredChild =
+      !currentSession && !deepLinkedSession && subagentView === "subagent"
+        ? subagentRunIndex.byParent.get(nextSession.key)?.[0]
+        : undefined;
+    const openedSession = preferredChild
+      ? sessionsByKey.get(preferredChild.sessionKey) ?? nextSession
+      : nextSession;
+    const promptRuns = promptRunsBySession.get(openedSession.key) ?? [];
     const linkedPromptRun = requested?.eventId
       ? promptRuns.find((run) =>
           run.events.some((event) => event.id === requested.eventId),
@@ -6696,9 +7278,10 @@ export default function App() {
     const nextPromptRun =
       linkedPromptRun || currentPromptRun || promptRuns.at(-1);
 
-    if (nextSession.key !== activeSessionKey) {
-      setActiveSessionKey(nextSession.key);
+    if (openedSession.key !== activeSessionKey) {
+      setActiveSessionKey(openedSession.key);
     }
+    setMessageAgentFocus(focusForSession(openedSession.key, subagentRunIndex));
     if ((nextPromptRun?.key || "") !== activePromptRunKey) {
       setActivePromptRunKey(nextPromptRun?.key || "");
     }
@@ -6725,6 +7308,9 @@ export default function App() {
     promptRunsBySession,
     runHistoryHours,
     sessions,
+    sessionsByKey,
+    subagentRunIndex,
+    subagentView,
   ]);
 
   // The open run resolves inside the agent's scope: arriving without a
@@ -6735,6 +7321,64 @@ export default function App() {
   const activeSession =
     sessions.find((session) => session.key === activeSessionKey) ||
     filteredSessions[0];
+  // The main session behind the current focus, and its child runs. Both the
+  // message-list toggle and the Agent view / topology read this one index.
+  const focusedParentKey = activeSession
+    ? getSubagentSessionParent(activeSession, subagentRunIndex) ??
+      activeSession.key
+    : "";
+  const activeSubagentRuns = getSubagentRunsForParent(
+    focusedParentKey,
+    subagentRunIndex,
+  );
+  // Toolbar switcher + AGENT RECORD identity card read the same summary.
+  const activeAgentSummary = activeSession
+    ? sessionAgentSummary(activeSession.key, subagentMessageGraph)
+    : null;
+  // The Sub Agent flow popover (footer tray) always lists the main agent's
+  // delegated children, even while a child session is the active focus.
+  const activeFlowSummary =
+    activeAgentSummary?.identity.role === "subagent" &&
+    activeAgentSummary.identity.parentSessionKey
+      ? sessionAgentSummary(
+          activeAgentSummary.identity.parentSessionKey,
+          subagentMessageGraph,
+        )
+      : activeAgentSummary;
+  // Display status of every session, derived from the same RUN HISTORY helper
+  // the message header and the run rows read. Passing it to the Sub Agents
+  // panel guarantees a child's card / detail status and the status of the
+  // messages you land on are literally the same state (including the live
+  // freshness / timeout gate), never a second "运行中" derivation.
+  const coarseNow = quantizeTimestamp(now, RUN_HISTORY_COARSE_REFRESH_MS);
+  const subagentStatusByKey = useMemo(() => {
+    const statuses = new Map<string, TraceRunStatus>();
+    for (const session of sessions) {
+      const runs = promptRunsBySession.get(session.key) ?? [];
+      statuses.set(
+        session.key,
+        getRunHistoryDisplayState(
+          session,
+          runs,
+          coarseNow,
+          appTimings.activeRunTimeoutMs,
+        ).status,
+      );
+    }
+    return statuses;
+  }, [sessions, promptRunsBySession, coarseNow, appTimings.activeRunTimeoutMs]);
+  // Return-state of the active child agent (surface when reading subagent
+  // messages: the header and the communication panel share one definition).
+  const activeAgentState =
+    activeAgentSummary?.identity.role === "subagent" && activeAgentSummary.link
+      ? agentReturnState(
+          activeAgentSummary.link,
+          subagentStatusByKey.get(activeAgentSummary.identity.sessionKey),
+        )
+      : null;
+  const agentScopeTargets = activeSession
+    ? agentSwitchTargets(activeSession.key, subagentMessageGraph)
+    : [];
   const activePromptRuns =
     promptRunsBySession.get(activeSession?.key || "") ?? [];
   const activePromptRun =
@@ -7443,6 +8087,209 @@ export default function App() {
     displayedEvents.length,
   ]);
 
+  // The Agent message mode's split workspace: every pane is scoped to the
+  // displayed message (its spawned sub agents + its todos / Sub Agents / JSON
+  // functions, plus the parent MAIN when reading a child). Gated on the
+  // payload view's Agent sub-mode; the pane list is reused while nothing it
+  // displays moved so the per-second clock never busts settled transcripts.
+  const agentSplitMessageKey = activePromptRun?.key || activeSession?.key || "";
+  const agentSplitPanesRef = useRef<readonly AgentSplitPaneModel[]>([]);
+  const agentSplitPanes = useMemo<readonly AgentSplitPaneModel[]>(() => {
+    if (activeView !== "payload" || payloadViewMode !== "agent" || !activeSession) {
+      return [];
+    }
+    const activeSummary = sessionAgentSummary(
+      activeSession.key,
+      subagentMessageGraph,
+    );
+    const messageKey = activePromptRun?.key ?? null;
+    const messageLinks: readonly SubagentMessageLink[] = messageKey
+      ? (subagentMessageGraph.byParentMessageKey.get(messageKey)?.outbound ?? [])
+      : [];
+    const buildTranscriptPane = (
+      sessionKey: string,
+      role: "main" | "subagent",
+      title: string,
+      name: string,
+      spawnEventIds: readonly string[],
+    ): AgentSplitPaneModel | null => {
+      const session = sessionsByKey.get(sessionKey);
+      if (!session || sessionKey === activeSession.key) {
+        return null;
+      }
+      const runs = promptRunsBySession.get(sessionKey) ?? [];
+      const run =
+        runs.find((candidate) =>
+          spawnEventIds.some((id) => candidate.events.some((event) => event.id === id)),
+        ) ?? runs.at(-1);
+      const events = run?.events ?? session.events;
+      if (!events.length) {
+        return null;
+      }
+      const summary = sessionAgentSummary(sessionKey, subagentMessageGraph);
+      const displayState = run
+        ? getRunDisplayState(run, now, appTimings.activeRunTimeoutMs)
+        : getRunHistoryDisplayState(
+            session,
+            runs,
+            now,
+            appTimings.activeRunTimeoutMs,
+          );
+      const terminal = getRunHistoryTerminalInfo(
+        run ?? session,
+        run ? [run] : runs,
+        now,
+        appTimings.activeRunTimeoutMs,
+      );
+      return {
+        id: `${role === "subagent" ? "subagent" : "main"}:${sessionKey}`,
+        kind: role,
+        key: sessionKey,
+        role,
+        title,
+        name,
+        events,
+        summary,
+        live: isPromptExecuting(displayState?.status, isDemo) && !replayMode,
+        runDurationMs: displayState?.duration ?? null,
+        runState: displayState
+          ? {
+              status: displayState.status,
+              reason: terminal?.reason ?? null,
+              detail: terminal?.detail ?? null,
+            }
+          : null,
+      };
+    };
+    const next: AgentSplitPaneModel[] = [];
+    const seen = new Set<string>();
+    for (const link of messageLinks) {
+      const key = link.childSessionKey;
+      if (!key || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      const spawnIds = messageLinks
+        .filter((item) => item.childSessionKey === key && item.spawnEventId)
+        .map((item) => item.spawnEventId!);
+      const pane = buildTranscriptPane(
+        key,
+        "subagent",
+        `${link.name} · ${link.fanout.index}/${link.fanout.total}`,
+        link.description ?? link.name,
+        spawnIds,
+      );
+      if (pane) {
+        next.push(pane);
+      }
+    }
+    if (activeSummary?.identity.role === "subagent" && activeSummary.identity.parentSessionKey) {
+      const pane = buildTranscriptPane(
+        activeSummary.identity.parentSessionKey,
+        "main",
+        "MAIN",
+        activeSummary.parent?.name ?? "主 Agent",
+        [],
+      );
+      if (pane) {
+        next.push(pane);
+      }
+    }
+    // Functions only exist when the message actually has data for them: a
+    // message with no captured todos must not offer an empty 待办 tab, and a
+    // message with no spawned children must not offer SUB AGENTS.
+    const messageTodos = latestTodoList(activeEvents);
+    if (messageTodos && messageTodos.length > 0) {
+      next.push({
+        id: "function:todos",
+        kind: "todos",
+        key: "",
+        role: null,
+        title: "待办",
+        name: "待办 · 当前消息",
+        events: [],
+        summary: null,
+        live: false,
+        runDurationMs: null,
+        runState: null,
+        todos: messageTodos,
+      });
+    }
+    if (messageLinks.length > 0) {
+      next.push({
+        id: "function:subagents",
+        kind: "subagents",
+        key: "",
+        role: null,
+        title: "SUB AGENTS",
+        name: "SUB AGENTS · 当前消息",
+        events: [],
+        summary: null,
+        live: false,
+        runDurationMs: null,
+        runState: null,
+        links: messageLinks,
+      });
+    }
+    next.push({
+      id: "function:code",
+      kind: "code",
+      key: "",
+      role: null,
+      title: "JSON",
+      name: "当前选中事件 JSON",
+      events: [],
+      summary: null,
+      live: false,
+      runDurationMs: null,
+      runState: null,
+    });
+    const previous = agentSplitPanesRef.current;
+    if (
+      previous.length === next.length &&
+      previous.every(
+        (pane, index) =>
+          pane.id === next[index].id &&
+          pane.kind === next[index].kind &&
+          pane.key === next[index].key &&
+          pane.role === next[index].role &&
+          pane.title === next[index].title &&
+          pane.name === next[index].name &&
+          pane.events === next[index].events &&
+          pane.summary === next[index].summary &&
+          pane.live === next[index].live &&
+          pane.runDurationMs === next[index].runDurationMs &&
+          pane.runState?.status === next[index].runState?.status &&
+          pane.runState?.reason === next[index].runState?.reason &&
+          pane.runState?.detail === next[index].runState?.detail &&
+          pane.todos === next[index].todos &&
+          pane.links === next[index].links,
+      )
+    ) {
+      return previous;
+    }
+    agentSplitPanesRef.current = next;
+    return next;
+  }, [
+    activeView,
+    payloadViewMode,
+    activeSession,
+    activePromptRun,
+    activeEvents,
+    subagentMessageGraph,
+    promptRunsBySession,
+    sessionsByKey,
+    now,
+    appTimings.activeRunTimeoutMs,
+    isDemo,
+    replayMode,
+  ]);
+  const agentSplitDefaultPaneId =
+    agentSplitPanes.find((pane) => pane.kind === "subagent")?.id ??
+    agentSplitPanes.find((pane) => pane.kind === "main")?.id ??
+    agentSplitPanes[0]?.id ??
+    null;
+
   useEffect(() => {
     if (!animatingFlow || !activeExecutionAtomId) {
       previousAtomRef.current = "";
@@ -7492,12 +8339,98 @@ export default function App() {
       if (status !== "active" && atomSelection !== null) {
         setLocateRequest((current) => current + 1);
       }
+      // Focus is one field derived from the selected session: selecting a
+      // child session shows its messages; any main session resets to main.
+      setMessageAgentFocus(focusForSession(key, subagentRunIndex));
       setConsoleOpen(true);
       setLogQueryResetToken((current) => current + 1);
       setReplayMode(false);
       setPlaying(false);
     },
-    [promptRunsBySession, sessionsByKey],
+    [promptRunsBySession, sessionsByKey, subagentRunIndex],
+  );
+
+  /** Jump straight to one captured message inside any session (used by the
+   *  Sub Agents detail's locate action on a returned message). */
+  const locateAgentEvent = useCallback(
+    (sessionKeyHint: string, eventId: string) => {
+      let targetSession = sessionsByKey.get(sessionKeyHint);
+      let targetEvent = targetSession?.events.find(
+        (event) => event.id === eventId,
+      );
+      if (!targetEvent) {
+        for (const session of sessionsByKey.values()) {
+          const found = session.events.find((event) => event.id === eventId);
+          if (found) {
+            targetSession = session;
+            targetEvent = found;
+            break;
+          }
+        }
+      }
+      if (!targetSession || !targetEvent) {
+        return;
+      }
+      const targetKey = targetSession.key;
+      const runs = promptRunsBySession.get(targetKey) ?? [];
+      const run =
+        runs.find((candidate) =>
+          candidate.events.some((event) => event.id === eventId),
+        ) ?? runs.at(-1);
+      setActiveSessionKey(targetKey);
+      setActivePromptRunKey(run?.key || "");
+      setSelectedEventId(eventId);
+      setSelectedAtomId(getAtomIdForEvent(targetEvent, platformId) || null);
+      setMessageAgentFocus(focusForSession(targetKey, subagentRunIndex));
+      setConsoleOpen(true);
+      setLogQueryResetToken((current) => current + 1);
+      setReplayMode(false);
+      setPlaying(false);
+      setLocateRequest((current) => current + 1);
+      setTrajectoryLocateRequest((current) => current + 1);
+      setPayloadLocateRequest((current) => current + 1);
+      setLogLocateRequest((current) => current + 1);
+    },
+    [sessionsByKey, promptRunsBySession, subagentRunIndex, platformId],
+  );
+
+  /** Session switch helper: an explicit event id jumps to that message. */
+  const openAgentSession = useCallback(
+    (sessionKey: string, eventId?: string) => {
+      if (eventId) {
+        locateAgentEvent(sessionKey, eventId);
+        return;
+      }
+      selectSession(sessionKey);
+    },
+    [locateAgentEvent, selectSession],
+  );
+
+  /** Persisted default for the message list's main / subagent focus. */
+  const changeSubagentView = useCallback(
+    (view: "main" | "subagent") => {
+      setSubagentView(view);
+      writeStorageValue(window.localStorage, storageKeys.subagentView, view);
+      if (
+        view === "subagent" &&
+        messageAgentFocus.kind === "main" &&
+        activeSubagentRuns[0]
+      ) {
+        selectSession(activeSubagentRuns[0].sessionKey);
+      } else if (
+        view === "main" &&
+        messageAgentFocus.kind === "subagent" &&
+        focusedParentKey
+      ) {
+        selectSession(focusedParentKey);
+      }
+    },
+    [
+      activeSubagentRuns,
+      focusedParentKey,
+      messageAgentFocus.kind,
+      selectSession,
+    ],
   );
 
   /**
@@ -7746,6 +8679,12 @@ export default function App() {
     setSyncStopped(false);
   };
 
+  // The restart ask opens the in-app confirm modal; the actual restart only
+  // runs when the modal's own 重启 button is pressed.
+  const requestRestartDashboard = () => {
+    setRestartConfirmOpen(true);
+  };
+
   const restartDashboard = async () => {
     if (isDemo) {
       return;
@@ -7764,13 +8703,6 @@ export default function App() {
         // Clipboard permission is optional; the notice still shows the command.
       }
       pushNotice("info", "本地服务不可达", offlineRestartNotice(copied, commands));
-      return;
-    }
-    if (
-      !window.confirm(
-        "重启本地 ASTRO 服务？端口保持不变，完成后事件流会自动重连并重新加载。",
-      )
-    ) {
       return;
     }
     const previousPid = service?.pid ?? 0;
@@ -8270,9 +9202,7 @@ export default function App() {
       id: "restart",
       label: "Restart service",
       icon: RefreshCw,
-      run: () => {
-        void restartDashboard();
-      },
+      run: requestRestartDashboard,
     },
   ];
 
@@ -8525,9 +9455,7 @@ export default function App() {
               restarting={restarting}
               syncPaused={syncStopped}
               onChangeDataRoot={changeDataRoot}
-              onRestart={() => {
-                void restartDashboard();
-              }}
+              onRestart={requestRestartDashboard}
             />
           )}
           {/* One row of icon controls on desktop; kept as a group so the
@@ -8555,6 +9483,7 @@ export default function App() {
               perfHud={perfHud}
               questionPanelMode={questionPanelMode}
               retention={retention}
+              subagentView={subagentView}
               taskCompletionChime={taskCompletionChime}
               theme={theme}
               onActiveViewChange={(view) => {
@@ -8574,6 +9503,7 @@ export default function App() {
               onRetentionChange={setRetention}
               onRetentionPreview={handleRetentionPreview}
               onRetentionPrune={handleRetentionPrune}
+              onSubagentViewChange={changeSubagentView}
               onTaskCompletionChimeChange={setTaskCompletionChime}
               onChimeStyleChange={setChimeStyle}
               onThemeChange={setTheme}
@@ -8658,6 +9588,7 @@ export default function App() {
                 rangeLabel={historyRangeLabel}
                 reloading={reloadingEvents}
                 onSelect={selectSession}
+                subagentMessageGraph={subagentMessageGraph}
               />
             </div>
           ) : (
@@ -8665,95 +9596,333 @@ export default function App() {
           )}
         </aside>
 
+        {/* One "icon AgentName n events" caption and one agent-header block,
+            shared by the canvas toolbar and the trajectory header. */}
+        {(() => {
+          const platformLabel = getAtomPlatformConfig(platformId).label;
+          // The record header names whether the open session is the main or a
+          // delegated sub-agent; the trajectory header already carries its own
+          // MAIN / SUB AGENT badge on the right, so it skips this tag.
+          const recordRole =
+            activeAgentSummary?.identity.role === "subagent" ? "subagent" : "main";
+          const recordRoleTag =
+            activeView === "trajectory" || !activeAgentSummary ? null : (
+              <span
+                className="agent-role-tag"
+                data-agent-role={recordRole}
+                title={
+                  recordRole === "subagent"
+                    ? "当前查看的是 SUB AGENT 会话"
+                    : "当前查看的是 MAIN 主 Agent 会话"
+                }
+              >
+                {recordRole === "subagent" ? "SUB" : "MAIN"}
+              </span>
+            );
+          const agentLine = (
+            <span
+              className="toolbar-summary__agent-line"
+              title={`产生当前记录的 Agent · ${platformLabel} · ${activeEvents.length} events`}
+            >
+              {recordRoleTag}
+              {activeAgentSummary?.identity.role === "subagent" &&
+              activeAgentSummary.identity.parentSessionKey ? (
+                <button
+                  className="toolbar-back-main"
+                  onClick={() =>
+                    selectSession(
+                      activeAgentSummary.identity.parentSessionKey ?? "",
+                    )
+                  }
+                  title={`回到 MAIN · ${activeAgentSummary.parent?.name ?? "主 Agent"}`}
+                  type="button"
+                >
+                  ← 回到 MAIN
+                </button>
+              ) : null}
+              <PlatformIcon platform={platformId} width={11} height={11} />
+              <span className="toolbar-summary__agent-name">{platformLabel}</span>
+              <span className="toolbar-summary__agent-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="toolbar-summary__agent-events">
+                {activeEvents.length} events
+              </span>
+            </span>
+          );
+          const agentHeaderBlock =
+            activeSession && activeAgentSummary ? (
+              <div
+                aria-label="Agent 会话信息"
+                className="agent-header-block"
+                data-agent-role={activeAgentSummary.identity.role}
+              >
+                <div className="agent-header-block__identity">
+                  <span
+                    className="toolbar-agent-badge"
+                    data-agent-role={activeAgentSummary.identity.role}
+                  >
+                    {activeAgentSummary.identity.role === "subagent" ? (
+                      <GitFork aria-hidden="true" />
+                    ) : (
+                      <Bot aria-hidden="true" />
+                    )}
+                    <span>
+                      {activeAgentSummary.identity.role === "subagent"
+                        ? "SUB AGENT"
+                        : "MAIN"}
+                    </span>
+                  </span>
+                  <span className="toolbar-summary__stream-text">
+                    {activeAgentSummary.identity.name}
+                    {activeAgentSummary.identity.handle
+                      ? ` · ${activeAgentSummary.identity.handle}`
+                      : ""}
+                  </span>
+                  {activeAgentState ? (
+                    <span
+                      className="toolbar-agent-status"
+                      data-state={activeAgentState.state}
+                      title={activeAgentState.title}
+                    >
+                      {activeAgentState.short}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="agent-header-block__row">
+                  <AgentContextBar
+                    onOpenSession={(key) => selectSession(key)}
+                    summary={activeAgentSummary}
+                  />
+                  <AgentScopeSelect
+                    activeSessionKey={activeSession.key}
+                    onSelect={(key) => selectSession(key)}
+                    targets={agentScopeTargets}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="agent-header-block">
+                <div className="toolbar-summary__stream">
+                  <Radio size={11} aria-hidden="true" />
+                  <span className="toolbar-summary__stream-text">
+                    {!eventsLoaded && !isDemo
+                      ? "正在载入捕获事件…"
+                      : "No captured events"}
+                  </span>
+                </div>
+              </div>
+            );
+          return (
         <section
           className={cn(
-            "canvas-column relative grid min-h-0 min-w-0 grid-rows-[48px_minmax(0,1fr)_62px]",
+            "canvas-column relative grid min-h-0 min-w-0",
+            activeView === "trajectory"
+              ? "grid-rows-[minmax(0,1fr)_62px]"
+              : "grid-rows-[48px_minmax(0,1fr)_62px]",
             payloadView && "is-payload-view",
             mappingView && "is-mapping-view",
           )}
         >
-          <div className="canvas-toolbar flex min-w-0 items-center gap-2 border-b border-[var(--line)] px-2.5">
-            <div className="toolbar-summary flex min-w-0 flex-1 flex-col">
-              <div className="toolbar-summary__title">
-                <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
-                <strong>
-                  {selectedAtom?.label ||
-                    (activeView === "payload"
-                      ? "逐条事件的 Agent 记录"
-                      : "Live execution")}
-                </strong>
-              </div>
-              <span className="toolbar-summary__stream">
-                <Radio size={11} aria-hidden="true" />
-                {activeSession
-                  ? `Agent · ${activeSession.source} · ${activeEvents.length} events`
-                  : !eventsLoaded && !isDemo
-                    ? "正在载入捕获事件…"
-                    : "No captured events"}
-              </span>
-            </div>
-            {/* The producing agent and the Agent / Preview / Code reading live
-                in this top toolbar, not in a second header inside the record.
-                The summary above stays flex-1 so the right-hand actions keep
-                their place; this group only takes the width its content needs. */}
-            {payloadView ? (
-              <div className="toolbar-payload-head">
-                <span className="payload-surface__agent">
-                  <PlatformIcon
-                    platform={platformId}
-                    width={20}
-                    height={20}
-                  />
-                  <span className="payload-surface__agent-name">
-                    {getAtomPlatformConfig(platformId).label}
-                  </span>
-                </span>
-                <MessageStepper
-                  activeKey={activePromptRun?.key || ""}
-                  onStep={stepPromptRun}
-                  runs={activePromptRuns}
-                />
-                <ToggleGroup
-                  aria-label="Payload view"
-                  className="prompt-input__mode"
-                  onValueChange={(value) => {
-                    if (value) {
-                      setPayloadViewMode(value as PayloadViewMode);
-                    }
-                  }}
-                  spacing={0}
-                  type="single"
-                  value={payloadViewMode}
-                  variant="outline"
+          {activeView === "trajectory" ? null : (
+          <div className="canvas-toolbar flex min-w-0 flex-col justify-center gap-1 border-b border-[var(--line)] px-2.5 py-0">
+            <div className="toolbar-row flex min-w-0 items-center gap-2">
+              {payloadView ? (
+                <button
+                  aria-expanded={!payloadRailCollapsed}
+                  aria-label={payloadRailCollapsed ? "展开事件栏" : "折叠事件栏"}
+                  className="payload-surface__rail-toggle"
+                  onClick={togglePayloadRail}
+                  title={payloadRailCollapsed ? "展开事件栏" : "折叠事件栏"}
+                  type="button"
                 >
-                  <ToggleGroupItem aria-label="Agent data view" value="agent">
-                    <Bot data-icon="inline-start" />
-                    <span className="prompt-input__mode-label">Agent</span>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem aria-label="Preview as markdown" value="preview">
-                    <Eye data-icon="inline-start" />
-                    <span className="prompt-input__mode-label">Preview</span>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem aria-label="View raw code" value="code">
-                    <Code2 data-icon="inline-start" />
-                    <span className="prompt-input__mode-label">Code</span>
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </div>
-            ) : null}
-            <div className="toolbar-actions flex min-w-0 items-center gap-1.5">
-              {activeView === "topology" ? (
-                <IconAction
-                  label={deepView ? "仅显示运行时原子" : "显示全部原子"}
-                  aria-pressed={deepView}
-                  className={deepView ? "is-active" : ""}
-                  onClick={() => setDeepView((current) => !current)}
-                >
-                  <Sparkles />
-                </IconAction>
+                  {payloadRailCollapsed ? (
+                    <PanelLeftOpen aria-hidden="true" />
+                  ) : (
+                    <PanelLeftClose aria-hidden="true" />
+                  )}
+                </button>
               ) : null}
+              <div className="toolbar-summary flex min-w-0 flex-none flex-col">
+                <div className="toolbar-summary__title">
+                  <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
+                  <strong>
+                    {selectedAtom?.label ||
+                      (activeView === "payload"
+                        ? "Agent 记录 · 当前流程"
+                        : activeView === "topology"
+                          ? "执行拓扑 · 运行时原子"
+                          : "原子化规则 · 映射引擎")}
+                  </strong>
+                </div>
+                {agentLine}
+              </div>
+              {/* The message stepper and Agent / Preview / Code reading live
+                  in this top toolbar, not in a second header inside the record.
+                  The summary above takes only the width its content needs. */}
+              {payloadView ? (
+                <div className="toolbar-payload-head">
+                  {/* Same producing-agent pill and Agent / Preview / Code
+                      reading as the main branch's AGENT RECORD header. */}
+                  <span
+                    className="payload-surface__agent"
+                    title={`产生当前记录的 Agent · ${getAtomPlatformConfig(platformId).label}`}
+                  >
+                    <PlatformIcon
+                      platform={platformId}
+                      width={20}
+                      height={20}
+                    />
+                    <span className="payload-surface__agent-name">
+                      {getAtomPlatformConfig(platformId).label}
+                    </span>
+                  </span>
+                  <MessageStepper
+                    activeKey={activePromptRun?.key || ""}
+                    onStep={stepPromptRun}
+                    runs={activePromptRuns}
+                  />
+                  <ToggleGroup
+                    aria-label="Payload view"
+                    className="prompt-input__mode"
+                    onValueChange={(value) => {
+                      if (value) {
+                        setPayloadViewMode(value as PayloadViewMode);
+                      }
+                    }}
+                    spacing={0}
+                    type="single"
+                    value={payloadViewMode}
+                    variant="outline"
+                  >
+                    <ToggleGroupItem aria-label="Agent data view" value="agent">
+                      <Bot data-icon="inline-start" />
+                      <span className="prompt-input__mode-label">Agent</span>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem aria-label="Preview as markdown" value="preview">
+                      <Eye data-icon="inline-start" />
+                      <span className="prompt-input__mode-label">Preview</span>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem aria-label="View raw code" value="code">
+                      <Code2 data-icon="inline-start" />
+                      <span className="prompt-input__mode-label">Code</span>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                  {payloadViewMode === "agent" && agentSplitPanes.length > 0 ? (
+                    <div className="payload-surface__header-functions">
+                      <button
+                        aria-expanded={Boolean(headerFunctionAnchor)}
+                        aria-label="打开右侧功能"
+                        className={cn(
+                          "payload-surface__rail-toggle is-header-function",
+                          headerFunctionAnchor && "is-active",
+                        )}
+                        onClick={(event) => {
+                          if (headerFunctionAnchor) {
+                            setHeaderFunctionAnchor(null);
+                          } else {
+                            const rect =
+                              event.currentTarget.getBoundingClientRect();
+                            setHeaderFunctionAnchor({
+                              x: rect.left,
+                              y: rect.bottom + 6,
+                            });
+                          }
+                        }}
+                        type="button"
+                      >
+                        <ListTodo aria-hidden="true" />
+                        <span>功能</span>
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="toolbar-actions ml-auto flex flex-none items-center gap-1.5">
+                {activeView === "topology" ? (
+                  <IconAction
+                    label={deepView ? "仅显示运行时原子" : "显示全部原子"}
+                    aria-pressed={deepView}
+                    className={deepView ? "is-active" : ""}
+                    onClick={() => setDeepView((current) => !current)}
+                  >
+                    <Sparkles />
+                  </IconAction>
+                ) : null}
+                {payloadView &&
+                payloadViewMode === "agent" &&
+                agentSplitPanes.length > 0 ? (
+                  <button
+                    aria-expanded={!agentSplitCollapsed}
+                    aria-label={
+                      agentSplitCollapsed ? "展开右侧分栏" : "收起右侧分栏"
+                    }
+                    className="payload-surface__rail-toggle is-header-split-toggle"
+                    onClick={toggleAgentSplit}
+                    type="button"
+                  >
+                    {agentSplitCollapsed ? (
+                      <PanelRightOpen aria-hidden="true" />
+                    ) : (
+                      <PanelRightClose aria-hidden="true" />
+                    )}
+                  </button>
+                ) : null}
+              </div>
+              {headerFunctionAnchor
+                ? createPortal(
+                    <div
+                      className="payload-surface__agent-menu is-portal is-header"
+                      style={{
+                        top: headerFunctionAnchor.y,
+                        left: Math.max(
+                          8,
+                          Math.min(headerFunctionAnchor.x, window.innerWidth - 232),
+                        ),
+                      }}
+                    >
+                      <div className="payload-surface__agent-menu-title">
+                        打开功能
+                      </div>
+                      {agentSplitPanes
+                        .filter(
+                          (pane) =>
+                            pane.kind === "todos" ||
+                            pane.kind === "subagents" ||
+                            pane.kind === "code",
+                        )
+                        .map((pane) => (
+                          <button
+                            className="payload-surface__agent-menu-item"
+                            key={pane.id}
+                            onClick={() => {
+                              functionTabSeqRef.current += 1;
+                              setPendingFunctionTab({
+                                id: pane.id,
+                                seq: functionTabSeqRef.current,
+                              });
+                              setHeaderFunctionAnchor(null);
+                            }}
+                            type="button"
+                          >
+                            {pane.kind === "todos" ? (
+                              <ListTodo aria-hidden="true" />
+                            ) : pane.kind === "subagents" ? (
+                              <GitFork aria-hidden="true" />
+                            ) : (
+                              <Code2 aria-hidden="true" />
+                            )}
+                            <span>{pane.title}</span>
+                            <em>{pane.name}</em>
+                          </button>
+                        ))}
+                    </div>,
+                    document.body,
+                  )
+                : null}
             </div>
           </div>
+          )}
 
           {questionActionable && activeInteraction && questionFloats ? (
             <InteractionPanel
@@ -8807,10 +9976,9 @@ export default function App() {
               )}
             >
               <RuntimeCanvas
-                activeAtomId={activeExecutionAtomId}
-                activeEdgeIds={activeTransitionEdges}
-                atomicEvents={atomicProjection.events}
-                deepView={deepView}
+                  activeAtomId={activeExecutionAtomId}
+                  activeEdgeIds={activeTransitionEdges}
+                  atomicEvents={atomicProjection.events}                deepView={deepView}
                 locateRequest={locateRequest}
                 onSelectNode={handleCanvasSelectNode}
                 selectedAtomId={currentAtomId}
@@ -8839,6 +10007,8 @@ export default function App() {
                   onLocateSelection={locateTrajectorySelection}
                   onLocatePartner={handleLocatePairPartner}
                   onSelect={handleTrajectorySelect}
+                  agentLine={agentLine}
+                  agentInfo={agentHeaderBlock}
                 />
               ) : null}
             </div>
@@ -8855,6 +10025,7 @@ export default function App() {
                   agentRunDurationMs={payloadRunDurationMs}
                   agentRunExecuting={executingLive}
                   agentRunState={payloadRunState}
+                  agentSummary={activeAgentSummary}
                   apiBase={apiBase}
                   document={payloadDocument}
                   followAvailable={payloadFollowAvailable}
@@ -8863,11 +10034,22 @@ export default function App() {
                   loading={!eventsLoaded && !isDemo}
                   locateRequest={payloadLocateRequest}
                   onFollowingChange={handlePayloadFollowingChange}
+                  onOpenSession={openAgentSession}
                   onReturnToBottom={handlePayloadReturnToBottom}
                   onSelectAtom={handlePayloadSelectEvent}
                   selectedEventId={selectedEventId || ""}
+                  statusBySessionKey={subagentStatusByKey}
+                  subagentGraph={subagentMessageGraph}
                   viewMode={payloadViewMode}
                   onViewModeChange={setPayloadViewMode}
+                  agentSplitPanes={agentSplitPanes}
+                  agentSplitMessageKey={agentSplitMessageKey}
+                  agentSplitDefaultPaneId={agentSplitDefaultPaneId}
+                  messageKey={activePromptRun?.key ?? null}
+                  railCollapsed={payloadRailCollapsed}
+                  splitCollapsed={agentSplitCollapsed}
+                  onSplitCollapsedChange={setAgentSplitCollapsedPersisted}
+                  pendingFunctionTab={pendingFunctionTab}
                 />
               ) : null}
             </div>
@@ -8907,11 +10089,16 @@ export default function App() {
             onTogglePlay={handleReplayTogglePlay}
             onSpeedChange={setReplaySpeed}
             onExit={handleReplayExit}
-              canOpenPayload={Boolean(selectedEvent)}
-              onOpenPayload={() => setActiveView("payload")}
+              todos={latestTodoList(activeEvents)}
+              agentFlowSummary={activeFlowSummary}
+              activeAgentSummary={activeAgentSummary}
+              subagentStatusByKey={subagentStatusByKey}
+              onOpenAgentSession={openAgentSession}
             />
           ) : null}
         </section>
+          );
+        })()}
 
         <aside className="log-column">
           <PanelToggle
@@ -8936,6 +10123,7 @@ export default function App() {
                 onLocatePartner={handleLocatePairPartner}
                 canLocateSelectedAtom={Boolean(currentAtomId)}
                 onLocateSelectedAtom={handleLogLocateAtom}
+                subagentMessageGraph={subagentMessageGraph}
               />
               <TraceInspector
                 activeTab={inspectorTab}
@@ -9004,6 +10192,44 @@ export default function App() {
         </Suspense>
       ) : null}
       <ConsoleNotices notices={notices} onDismiss={dismissNotice} />
+      <Dialog open={restartConfirmOpen} onOpenChange={setRestartConfirmOpen}>
+        <DialogContent className="restart-dialog">
+          <DialogHeader>
+            <DialogTitle>重启本地服务</DialogTitle>
+            <DialogDescription>
+              重启本地 ASTRO 服务？端口保持不变，完成后事件流会自动重连并重新加载。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="restart-dialog__actions">
+            <Button
+              onClick={() => setRestartConfirmOpen(false)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              取消
+            </Button>
+            <Button
+              autoFocus
+              className="restart-dialog__confirm"
+              disabled={restarting}
+              onClick={() => {
+                setRestartConfirmOpen(false);
+                void restartDashboard();
+              }}
+              size="sm"
+              title="重启本地服务"
+              type="button"
+            >
+              <RefreshCw
+                data-icon="inline-start"
+                className={restarting ? "animate-spin" : ""}
+              />
+              {restarting ? "正在重启…" : "重启"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

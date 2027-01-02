@@ -299,7 +299,12 @@ hook reads it, so the adapter recovers both levels itself before writing the
 host event: the transcript tail plus ZCode's durable record
 `~/.zcode/cli/rollout/model-io-<session>.jsonl` (`plugin/zcode-rollout.cjs`,
 incremental, idempotent, fail open), emitting canonical `Reasoning` /
-`AgentMessage` steps. The recorder's stdout contract is unchanged. `hook.run.failed` in the
+`AgentMessage` steps. The same module recovers ZCode subagents from the host's
+`~/.zcode/cli/agents/<parent>/agent_*/metadata.json` and each child's own
+rollout into independent child sessions with canonical attribution, mirroring
+`SubagentStart` / `SubagentStop` on the parent so `General Purpose` children
+appear in RUN HISTORY, the header switcher and the fan-out / fan-in data chain.
+The recorder's stdout contract is unchanged. `hook.run.failed` in the
 host log is the acceptance signal; only the clean-session log item is currently
 verified, not the interaction closed loop.
 
@@ -609,6 +614,8 @@ updates atom and edge state without changing the base topology. Every observed
 `Subagent Spawn → Run → Agent Select → Model Invoke → Action Gate → Tool Call → Observation → Agent Result`
 
 Dynamic nodes without direct event evidence are marked `INFERRED`, preserving the distinction between captured facts and structural projection.
+
+Issue #42 supports two child-session capture modes. Pi uses `write-parent`: child events go into the parent session directory with canonical attribution keys. DeepSeek uses `independent`: the child is an ordinary session directory whose `session.header.parentSession` derives `parentSessionId` / `subagentSessionId` / `subagentAgent`, mirrored by `SubagentStart` / `SubagentStop` on the parent. The service adds no route — child sessions flow through the existing liveness, window and live-index pipeline. The console derives the subagent run index (`subagent-runs.ts`) from the single `getSubagentAttribution` reader, then `subagent-messages.ts` derives message-level main/child identity and names, triggering messages, fan-out / fan-in groups, correlation keys and both data-passing directions. The main / child switcher lives on the canvas toolbar's second line (covering topology, trajectory and AGENT RECORD — one rich dropdown shared by every view, rendered only when a child run exists); the identity and correlation facts merge into that same toolbar as one bordered card (a 2×2 mini-grid of FAN-OUT / FAN-IN / outbound / inbound with full detail in hover titles; children carry a return-state chip); RUN HISTORY, LOG and Agent view messages carry explicit main/child roles and names (LOG places a role icon after the event key, hover title showing identity and correlation), Agent view step cards carry a communicating-agent mark only for agent-to-agent messages (child replies and SubagentStart/Stop handoffs), `SubagentStart` / `SubagentStop` steps carry structured FAN-OUT / FAN-IN blocks, and the transcript is headed by the `AgentCommunicationPanel` (one slim row; the main session's subagent task cards open as a floating dropdown and open a child's messages on click; a child gets back-to-MAIN, a return-state chip and previous/next navigation) — no separate identity card. The per-host spawn evidence table lives in `docs/event-protocol-en.md` §6.3.2 and the message-correlation derivation in §6.3.4.
 
 ## 10. Orthogonal Routing
 

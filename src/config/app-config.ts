@@ -101,6 +101,8 @@ type AppDefaults = {
   replayPlaying: boolean;
   replaySpeed: number;
   theme: Theme;
+  /** Which agent's messages the message list opens on by default. */
+  subagentView: "main" | "subagent";
 };
 
 /**
@@ -180,6 +182,7 @@ export const appDefaults: AppDefaults = {
   replayPlaying: false,
   replaySpeed: 1,
   theme: "dark",
+  subagentView: "main",
 };
 
 /**
@@ -384,7 +387,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.1.1";
+export const appVersion = "0.1.2-2027-01-02_21:09:15";
 
 /**
  * Timing values shared by live UI effects.
@@ -434,6 +437,17 @@ export const appLayout = {
 export const storageKeys = {
   activeView: "ASTROX_ACTIVE_VIEW",
   /**
+   * Agent message mode's split pane (the counterpart MAIN / SUB AGENT
+   * transcript): persisted divider position in px, and the collapsed flag.
+   */
+  agentSplitWidth: "ASTROX_AGENT_SPLIT_WIDTH",
+  agentSplitCollapsed: "ASTROX_AGENT_SPLIT_COLLAPSED",
+  /** AGENT RECORD's event rail (the message chain): collapsed flag + width. */
+  payloadRailCollapsed: "ASTROX_PAYLOAD_RAIL_COLLAPSED",
+  payloadRailWidth: "ASTROX_PAYLOAD_RAIL_WIDTH",
+  /** Footer Agent button's expanded / collapsed state (todos + sub-agent tray). */
+  agentTrayOpen: "ASTROX_AGENT_TRAY_OPEN",
+  /**
    * API base for a deployed console (`?api=` persists here). Empty means
    * same-origin; see `src/lib/api-base.ts` for the resolution order.
    */
@@ -465,7 +479,90 @@ export const storageKeys = {
   chimeStyle: "ASTROX_CHIME_STYLE",
   runHistoryLiveView: "ASTROX_RUN_HISTORY_LIVE_VIEW",
   theme: "ASTROX_THEME",
+  /** Message-list main / subagent default preference (issue #42). */
+  subagentView: "ASTROX_SUBAGENT_VIEW",
 } as const;
+
+export type SubagentViewPreference = "main" | "subagent";
+
+/** Stored preference for the message list's initial main / subagent focus. */
+export function resolveSubagentViewPreference(
+  storage: Pick<Storage, "getItem">,
+): SubagentViewPreference {
+  return storage.getItem(storageKeys.subagentView) === "subagent"
+    ? "subagent"
+    : "main";
+}
+
+/**
+ * The Agent message mode's split pane: how wide the counterpart transcript
+ * may get, and the width a first-time reader lands on. The upper bound is a
+ * sanity clamp only — the live drag also clamps against the pane container's
+ * own width, so a narrow window can never hide the active reading entirely.
+ */
+export const agentSplitBounds = {
+  /** Narrowest the counterpart pane may get while still readable. */
+  min: 280,
+  /** Default width before the reader has dragged the divider. */
+  default: 460,
+  /** Stored-width sanity clamp; the drag's real max is container-relative. */
+  max: 960,
+  /** The active reading always keeps at least this much width. */
+  primaryMin: 360,
+} as const;
+
+/** The persisted divider position, clamped into the readable band. */
+export function resolveAgentSplitWidth(
+  storage: Pick<Storage, "getItem">,
+): number {
+  const raw = Number(storage.getItem(storageKeys.agentSplitWidth));
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return agentSplitBounds.default;
+  }
+  return Math.min(
+    agentSplitBounds.max,
+    Math.max(agentSplitBounds.min, Math.round(raw)),
+  );
+}
+
+/** Whether the reader last left the counterpart pane collapsed. */
+export function resolveAgentSplitCollapsed(
+  storage: Pick<Storage, "getItem">,
+): boolean {
+  return storage.getItem(storageKeys.agentSplitCollapsed) === "true";
+}
+
+/** Event rail width bounds: narrower than the old fixed clamp's minimum so
+ *  the reader can hand more room to the transcript and split workspace. */
+export const payloadRailBounds = {
+  /** Narrow enough to hand width to the reading, wide enough that a row's
+   *  header line still reads without wrapping. */
+  min: 300,
+  default: 320,
+  max: 520,
+} as const;
+
+/** Whether the reader last left the event rail folded away. */
+export function resolveAgentRailCollapsed(
+  storage: Pick<Storage, "getItem">,
+): boolean {
+  return storage.getItem(storageKeys.payloadRailCollapsed) === "true";
+}
+
+/** The persisted event rail width, or `null` until the reader drags it (the
+ *  CSS responsive clamp owns the initial width). */
+export function resolveAgentRailWidth(
+  storage: Pick<Storage, "getItem">,
+): number | null {
+  const raw = Number(storage.getItem(storageKeys.payloadRailWidth));
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return null;
+  }
+  return Math.min(
+    payloadRailBounds.max,
+    Math.max(payloadRailBounds.min, Math.round(raw)),
+  );
+}
 
 /**
  * Keys from earlier releases that are deliberately not read any more.

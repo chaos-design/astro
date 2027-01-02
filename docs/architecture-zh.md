@@ -267,7 +267,7 @@ Hook 命令使用 `${CODEBUDDY_PLUGIN_ROOT}`，并保留权限、Elicitation、�
 
 ### 6.6 ZCode
 
-`zcode-plugin/` 是便携插件与本地市场目录；`plugin/zcode-adapter.cjs` 把 ZCode 的 camelCase 载荷归一为规范事件名与字段（`toolCallId→toolUseId`、`toolInput→tool_input`、`toolResponse→tool_response`），只登记宿主实际支持的 7 类 hook。hook 载荷里没有思考与中间回复，ZCode 自己的 `transcript_path` 又是 hook 读取时已消失的临时文件，因此适配器在写入宿主事件前自行完成两级补采：转录尾 + 宿主的持久 rollout 文件 `~/.zcode/cli/rollout/model-io-<session>.jsonl`（`plugin/zcode-rollout.cjs`，增量、幂等、fail-open），按模型产出顺序发出规范 `Reasoning` / `AgentMessage`。采集器的 stdout 契约在 ZCode 下同样固定；宿主日志中的 `hook.run.failed` 是验收依据，当前只完成干净会话日志项，不代表交互闭环已验收。
+`zcode-plugin/` 是便携插件与本地市场目录；`plugin/zcode-adapter.cjs` 把 ZCode 的 camelCase 载荷归一为规范事件名与字段（`toolCallId→toolUseId`、`toolInput→tool_input`、`toolResponse→tool_response`），只登记宿主实际支持的 7 类 hook。hook 载荷里没有思考与中间回复，ZCode 自己的 `transcript_path` 又是 hook 读取时已消失的临时文件，因此适配器在写入宿主事件前自行完成两级补采：转录尾 + 宿主的持久 rollout 文件 `~/.zcode/cli/rollout/model-io-<session>.jsonl`（`plugin/zcode-rollout.cjs`，增量、幂等、fail-open），按模型产出顺序发出规范 `Reasoning` / `AgentMessage`。同一模块还从宿主 `~/.zcode/cli/agents/<parent>/agent_*/metadata.json` 与每个子 Agent 自己的 rollout 补采 ZCode 子 Agent 的独立子会话，并在父会话镜像 `SubagentStart` / `SubagentStop`，使 `General Purpose` 子 Agent 进入 RUN HISTORY、切换列表与 fan-out / fan-in 链路。采集器的 stdout 契约在 ZCode 下同样固定；宿主日志中的 `hook.run.failed` 是验收依据，当前只完成干净会话日志项，不代表交互闭环已验收。
 
 ### 6.7 OpenCode
 
@@ -522,6 +522,8 @@ Prompt 运行；RUN HISTORY 在行上渲染 `RESUMED` 徽标、并在悬浮卡�
 `Subagent Spawn → Run → Agent Select → Model Invoke → Action Gate → Tool Call → Observation → Agent Result`
 
 动态子智能体节点中没有直接事件证据的步骤会标记为 `INFERRED`，用于明确区分事实和结构化推断。
+
+子会话捕获有两种模式（issue #42）：Pi 采用 `write-parent`，子 Agent 事件写入父会话目录并携带 canonical 归因键；DeepSeek 采用 `independent`，子会话作为普通 session 目录写入并由 `session.header.parentSession` 派生 `parentSessionId` / `subagentSessionId` / `subagentAgent`，同时在父会话镜像 `SubagentStart` / `SubagentStop`。服务侧零新路由：子会话直接走既有 liveness / window / live-index 管线；前端经 `getSubagentAttribution` 单一读取器派生 `subagent-runs.ts` 子运行索引，再由 `subagent-messages.ts` 派生消息级主子身份与名称、触发消息、fan-out / fan-in 分组、关联键与双向数据传递。主子切换控件位于画布顶栏第二行（覆盖 topology / trajectory / AGENT RECORD，所有视图共用同一个富下拉，仅在有子运行时渲染）；身份与关联信息融合进同一顶栏的一个信息卡（2×2 迷你栅格：FAN-OUT/FAN-IN/下发/回传，完整明细在悬停 title；子会话带返回状态章），RUN HISTORY / LOG / Agent 视图的消息均显式标记主子角色与名称（LOG 把角色图标放在事件键之后，悬停提示完整身份与关联），Agent 视图步骤卡片仅对 Agent-to-Agent 通信（子回复与 SubagentStart/Stop 交接）带通信 Agent 标记、`SubagentStart` / `SubagentStop` 步骤有 FAN-OUT / FAN-IN 结构化块，转录上方还有 `AgentCommunicationPanel`（AGENT 通信：正文只留一行，任务卡收进悬浮下拉，点击切到子会话消息；子会话的返回 MAIN、状态章与上一个/下一个导航），不再有单独的身份卡。逐宿主 spawn 证据表见 `docs/event-protocol-zh.md` §6.3.2，消息关联派生见 §6.3.4。
 
 ## 10. 正交路由
 
