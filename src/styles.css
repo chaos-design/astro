@@ -1236,6 +1236,23 @@ pre,
   margin-top: 6px;
 }
 
+/* The confirm action reads as an accent *outline* — a border-tinted,
+   mostly-transparent fill — instead of shadcn's solid `bg-primary` chip,
+   which was a loud saturated cyan block clashing with the modal's quiet
+   surface. The header's restart control uses the same resting treatment, so
+   the modal now matches it: quiet at rest, accent on hover. */
+.restart-dialog__confirm {
+  border-color: color-mix(in srgb, var(--selection-border) 55%, var(--line-bright));
+  background: color-mix(in srgb, var(--selection-bg) 55%, var(--panel-raised));
+  color: var(--selection-text);
+}
+
+.restart-dialog__confirm:hover:not(:disabled) {
+  border-color: var(--selection-border);
+  background: color-mix(in srgb, var(--selection-border) 20%, var(--panel-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--selection-border) 30%, transparent);
+}
+
 .service-card__hint {
   margin: 0;
   color: var(--muted-soft);

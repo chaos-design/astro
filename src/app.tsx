@@ -9806,12 +9806,14 @@ export default function App() {
             </Button>
             <Button
               autoFocus
+              className="restart-dialog__confirm"
               disabled={restarting}
               onClick={() => {
                 setRestartConfirmOpen(false);
                 void restartDashboard();
               }}
               size="sm"
+              title="重启本地服务"
               type="button"
             >
               <RefreshCw
