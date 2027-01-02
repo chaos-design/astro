@@ -1,7 +1,7 @@
 {
   "name": "astro",
   "displayName": "ASTRO",
-  "version": "0.1.2-2027-01-02_13:03:57",
+  "version": "0.1.2-2027-01-02_14:42:29",
   "description": "ASTRO captures WorkBuddy and CodeBuddy Code lifecycle events locally for search, inspection, and replay.",
   "author": {
     "name": "ASTRO Contributors"

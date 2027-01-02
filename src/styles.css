@@ -9668,6 +9668,191 @@ pre,
   }
 }
 
+/* ── Agent message mode's split pane ───────────────────────────────────────
+   The counterpart transcript (MAIN ↔ SUB AGENT) beside the active reading.
+   The divider drags to resize the secondary pane (width persisted as a
+   preference), double-click resets it, and collapsing leaves a slim rail
+   with the expand affordance so the counterpart is never more than one
+   click away. The active reading always keeps its readable minimum. */
+.payload-surface__agent-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* While the divider is being dragged the panes stop swallowing pointer
+   events: moving across a scrolling transcript must not start a text
+   selection or steal the capture mid-drag. */
+.payload-surface__agent-split.is-dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.payload-surface__agent-split.is-dragging .agent-transcript {
+  pointer-events: none;
+}
+
+.payload-surface__agent-pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.payload-surface__agent-pane--primary {
+  flex: 1;
+}
+
+/* The secondary pane's width is inline (the drag value); only the look
+   lives here. The divider carries the separating line, so the pane adds
+   none of its own. The max-width mirrors `agentSplitBounds.primaryMin`
+   (360px): a stored width that outgrew a shrunken window still leaves the
+   active reading its readable minimum without waiting for a new drag. */
+.payload-surface__agent-pane--secondary {
+  flex: none;
+  max-width: calc(100% - 360px);
+  background: color-mix(in srgb, var(--panel-raised) 26%, transparent);
+}
+
+.payload-surface__agent-pane-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px 7px 10px;
+  border-bottom: 1px solid var(--chrome-line);
+  background: color-mix(in srgb, var(--panel-raised) 55%, transparent);
+}
+
+/* Role badge: the toolbar-agent-badge's vocabulary at pane scale — violet
+   for a SUB AGENT, teal for MAIN — so a pane is identifiable by color
+   before its name text. */
+.payload-surface__agent-pane-badge {
+  display: inline-flex;
+  height: 17px;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--violet) 52%, var(--line));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--violet) 16%, var(--panel-raised));
+  color: var(--text-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.payload-surface__agent-pane-badge svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  color: color-mix(in srgb, var(--violet) 86%, var(--text));
+}
+
+.payload-surface__agent-pane-badge[data-agent-role="main"] {
+  border-color: color-mix(in srgb, var(--teal) 48%, var(--line));
+  background: color-mix(in srgb, var(--teal) 14%, var(--panel-raised));
+}
+
+.payload-surface__agent-pane-badge[data-agent-role="main"] svg {
+  color: var(--teal);
+}
+
+.payload-surface__agent-pane-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--text-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Collapse / expand affordance: one ghost square in the pane head (and in
+   the collapsed rail), so the counterpart is never more than one click
+   away in either direction. */
+.payload-surface__agent-rail-toggle {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.payload-surface__agent-rail-toggle:hover {
+  border-color: var(--line-bright);
+  background: color-mix(in srgb, var(--panel-raised) 80%, transparent);
+  color: var(--text-strong);
+}
+
+.payload-surface__agent-rail-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+
+.payload-surface__agent-pane-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The divider: a 9px pointer target with a 2px grip line that brightens on
+   hover / focus and thickens while dragging. `touch-action: none` keeps a
+   touch drag from scrolling the surface, and the keyboard arrows resize by
+   the same pane the pointer does. */
+.payload-surface__agent-divider {
+  display: flex;
+  flex: none;
+  width: 9px;
+  align-items: stretch;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.payload-surface__agent-divider i {
+  width: 2px;
+  margin: 10px 0;
+  border-radius: 1px;
+  background: var(--chrome-line);
+  transition: background 140ms ease, width 140ms ease;
+}
+
+.payload-surface__agent-divider:hover i,
+.payload-surface__agent-divider:focus-visible i {
+  width: 3px;
+  background: color-mix(in srgb, var(--violet) 55%, var(--chrome-line));
+}
+
+.payload-surface__agent-split.is-dragging .payload-surface__agent-divider i {
+  width: 3px;
+  background: var(--violet);
+  transition: none;
+}
+
+/* Collapsed: a slim rail on the right edge with the expand affordance. */
+.payload-surface__agent-collapsed-rail {
+  display: flex;
+  flex: none;
+  width: 26px;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  border-left: 1px solid var(--chrome-line);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
 
 /* AskUserQuestion choices read as the option buttons the client offered:
    one bordered chip per captured label under its question. */

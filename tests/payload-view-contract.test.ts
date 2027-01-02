@@ -1751,7 +1751,7 @@ test("Output tab offers the shared Preview and the raw Code view", () => {
   // The inspector's Output tab reuses the payload view's pipeline: the preview
   // resolver is defined once in the shared surface, imported by the app.
   assert.match(app, /preparePreview\(capturedOutput, "default"\)/);
-  assert.match(app, /import \{ PayloadSurface, preparePreview \} from "\.\/components\/payload-surface"/);
+  assert.match(app, /import \{\s*\n\s*PayloadSurface,\s*\n\s*preparePreview,\s*\n\s*type AgentSplitPaneModel,\s*\n\s*\} from "\.\/components\/payload-surface"/);
   assert.match(app, /tab === "output" \? \(/);
   assert.match(app, /<MarkdownView source=\{outputPreview\.source\} \/>/);
   assert.match(app, /<JsonViewer value=\{payloadByTab\.output\} \/>/);

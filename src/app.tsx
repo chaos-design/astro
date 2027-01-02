@@ -96,7 +96,11 @@ import {
 } from "./components/question-content";
 import { InteractionPanel } from "./components/interaction-panel";
 import { PairLinkMarker } from "./components/pair-link-marker";
-import { PayloadSurface, preparePreview } from "./components/payload-surface";
+import {
+  PayloadSurface,
+  preparePreview,
+  type AgentSplitPaneModel,
+} from "./components/payload-surface";
 import { MarkdownView } from "./components/markdown-view";
 import { MessageStepper } from "./components/message-stepper";
 import { RepositoryLink } from "./components/repo-link";
@@ -8007,6 +8011,95 @@ export default function App() {
     displayedEvents.length,
   ]);
 
+  // The Agent message mode's split pane: the counterpart transcript beside the
+  // active reading. Reading MAIN shows the newest child run; reading a child
+  // shows its parent. One model object, gated on the payload view's Agent
+  // sub-mode — no other surface pays for it. The pane's events are the same
+  // prompt-run projection the RUN HISTORY card reads, so both sides agree on
+  // what "the newest message" means.
+  const agentSplitPane = useMemo<AgentSplitPaneModel | null>(() => {
+    if (activeView !== "payload" || payloadViewMode !== "agent") {
+      return null;
+    }
+    if (!activeSession) {
+      return null;
+    }
+    const activeSummary = sessionAgentSummary(
+      activeSession.key,
+      subagentMessageGraph,
+    );
+    if (!activeSummary) {
+      return null;
+    }
+    const counterpartKey =
+      activeSummary.identity.role === "subagent"
+        ? activeSummary.identity.parentSessionKey
+        : (activeSubagentRuns[0]?.sessionKey ?? null);
+    if (!counterpartKey || counterpartKey === activeSession.key) {
+      return null;
+    }
+    const counterpartSession = sessionsByKey.get(counterpartKey);
+    if (!counterpartSession) {
+      return null;
+    }
+    const counterpartRuns = promptRunsBySession.get(counterpartKey) ?? [];
+    const counterpartRun = counterpartRuns.at(-1);
+    const events = counterpartRun?.events ?? counterpartSession.events;
+    if (!events.length) {
+      return null;
+    }
+    const summary = sessionAgentSummary(counterpartKey, subagentMessageGraph);
+    if (!summary) {
+      return null;
+    }
+    const displayState = counterpartRun
+      ? getRunDisplayState(counterpartRun, now, appTimings.activeRunTimeoutMs)
+      : getRunHistoryDisplayState(
+          counterpartSession,
+          counterpartRuns,
+          now,
+          appTimings.activeRunTimeoutMs,
+        );
+    const terminal = getRunHistoryTerminalInfo(
+      counterpartRun ?? counterpartSession,
+      counterpartRun ? [counterpartRun] : counterpartRuns,
+      now,
+      appTimings.activeRunTimeoutMs,
+    );
+    return {
+      key: counterpartKey,
+      role: summary.identity.role,
+      name:
+        summary.identity.role === "subagent"
+          ? (summary.link?.description ?? summary.identity.name)
+          : (summary.link?.parentName ?? summary.identity.name),
+      events,
+      summary,
+      live:
+        isPromptExecuting(displayState?.status, isDemo) && !replayMode,
+      runDurationMs: displayState?.duration ?? null,
+      runState: displayState
+        ? {
+            status: displayState.status,
+            reason: terminal?.reason ?? null,
+            detail: terminal?.detail ?? null,
+          }
+        : null,
+    };
+  }, [
+    activeView,
+    payloadViewMode,
+    activeSession,
+    subagentMessageGraph,
+    activeSubagentRuns,
+    promptRunsBySession,
+    sessionsByKey,
+    now,
+    appTimings.activeRunTimeoutMs,
+    isDemo,
+    replayMode,
+  ]);
+
   useEffect(() => {
     if (!animatingFlow || !activeExecutionAtomId) {
       previousAtomRef.current = "";
@@ -9645,6 +9738,7 @@ export default function App() {
                   subagentGraph={subagentMessageGraph}
                   viewMode={payloadViewMode}
                   onViewModeChange={setPayloadViewMode}
+                  agentSplitPane={agentSplitPane}
                 />
               ) : null}
             </div>

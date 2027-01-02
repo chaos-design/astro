@@ -1,8 +1,12 @@
 import {
+  Bot,
   BotMessageSquare,
   ChevronDown,
   ChevronUp,
   Crosshair,
+  GitFork,
+  PanelRightClose,
+  PanelRightOpen,
   Radio,
   Search,
   X,
@@ -23,6 +27,19 @@ import {
   type UIEvent,
 } from "react";
 import { AgentTranscript, stepRelatedFieldsOf } from "@/components/agent-transcript";
+import type { AgentView } from "@/lib/agent-view";
+import { buildAgentView } from "@/lib/agent-view";
+import {
+  agentSplitBounds,
+  resolveAgentSplitCollapsed,
+  resolveAgentSplitWidth,
+  storageKeys,
+} from "@/config/app-config";
+import {
+  readStorageValue,
+  writeStorageValue,
+} from "@/lib/local-storage";
+import { latestTodoList } from "@/lib/todo-list";
 import { JsonViewer } from "@/components/json-viewer";
 import { useMermaidHtml } from "@/components/mermaid-html";
 import { PairLinkMarker } from "@/components/pair-link-marker";
@@ -46,7 +63,11 @@ import type {
   SessionAgentSummary,
   SubagentMessageGraph,
 } from "@/lib/subagent-messages";
-import type { RunTerminalReason, TraceRunStatus } from "@/types/trace";
+import type {
+  RunTerminalReason,
+  TraceEvent,
+  TraceRunStatus,
+} from "@/types/trace";
 import { renderMarkdownPreview } from "@/lib/markdown-preview";
 import {
   contentToMarkdown,
@@ -249,6 +270,36 @@ export type PreparedPreview = {
 };
 
 /**
+ * The counterpart transcript shown beside the Agent reading as a split pane.
+ * The app picks the other side of the conversation — the newest child run when
+ * the active session is MAIN, the parent when it is a child — and hands over
+ * the raw message events; the surface projects its own Agent view for them, so
+ * the pane reads exactly like the main transcript without a second document
+ * pipeline. The pane keeps its own selection state: picking a step there never
+ * moves the console's shared selection.
+ */
+export type AgentSplitPaneModel = {
+  /** Counterpart session key — the pane's identity across renders. */
+  key: string;
+  /** Badge: MAIN or SUB AGENT. */
+  role: "main" | "subagent";
+  /** Display line beside the badge (name / task description). */
+  name: string;
+  /** The counterpart's displayed-message events. */
+  events: readonly TraceEvent[];
+  /** The counterpart session's main / child identity summary. */
+  summary: SessionAgentSummary | null;
+  /** Live / clock / terminal state of the counterpart's displayed message. */
+  live: boolean;
+  runDurationMs: number | null;
+  runState: {
+    status: TraceRunStatus;
+    reason: RunTerminalReason | null;
+    detail: string | null;
+  } | null;
+};
+
+/**
  * Prepare one row's preview exactly once. Markdown rendering (parsing plus a
  * DOM sanitizer pass) is the expensive part of switching rows in the payload
  * view; the cache lives in the surface instance so going back to a row is a
@@ -394,6 +445,12 @@ export type PayloadSurfaceProps = {
   statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   /** Switch to another session from a child link in the transcript. */
   onOpenSession?: (sessionKey: string, eventId?: string) => void;
+  /**
+   * The counterpart transcript for the Agent reading's split pane (MAIN ↔
+   * SUB AGENT). `null` — or a session with no other side — collapses the
+   * reading back to the single transcript.
+   */
+  agentSplitPane?: AgentSplitPaneModel | null;
 };
 
 export function PayloadSurface({
@@ -417,6 +474,7 @@ export function PayloadSurface({
   subagentGraph = null,
   statusBySessionKey,
   onOpenSession,
+  agentSplitPane = null,
 }: PayloadSurfaceProps) {
   const {
     atoms,
@@ -943,6 +1001,180 @@ export function PayloadSurface({
     [handleLocatePartner],
   );
 
+  // ── Agent message mode's split pane ─────────────────────────────────────
+  // The counterpart transcript (MAIN ↔ SUB AGENT) sits beside the active
+  // reading behind a draggable divider. The width persists as a preference;
+  // collapsing keeps a slim rail with the expand affordance. The pane owns
+  // its selection: picking a step there never moves the console selection,
+  // and its todos come from its own session's events.
+  const [splitWidth, setSplitWidth] = useState(() =>
+    resolveAgentSplitWidth(window.localStorage),
+  );
+  const [splitCollapsed, setSplitCollapsed] = useState(() =>
+    resolveAgentSplitCollapsed(window.localStorage),
+  );
+  const [splitDragging, setSplitDragging] = useState(false);
+  const splitWidthRef = useRef(splitWidth);
+  splitWidthRef.current = splitWidth;
+  const splitRef = useRef<HTMLDivElement | null>(null);
+  const dividerDragRef = useRef<{
+    startX: number;
+    startWidth: number;
+    maxWidth: number;
+    /** Last computed width — React state may not have committed between the
+     *  final pointermove and pointerup, so persistence reads this, never the
+     *  possibly-stale render-time ref. */
+    latest: number;
+  } | null>(null);
+  // Primitive deps on purpose: the app rebuilds the pane model every second
+  // while a live run advances its clock, and the projection must not — the
+  // shared builder's cache makes the re-projection free anyway, but keying on
+  // the session key + events identity keeps a settled pane untouched.
+  const paneSessionKey = agentSplitPane?.key ?? "";
+  const paneEvents = agentSplitPane?.events;
+  const paneView = useMemo<AgentView | null>(() => {
+    if (!paneEvents || paneEvents.length === 0) {
+      return null;
+    }
+    return buildAgentView(paneEvents, document.platform);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneSessionKey, paneEvents, document.platform]);
+  const paneSummary = agentSplitPane?.summary ?? null;
+  const paneLive = agentSplitPane?.live ?? false;
+  const paneRunDurationMs = agentSplitPane?.runDurationMs ?? null;
+  const paneRunState = agentSplitPane?.runState ?? null;
+  // The pane's own selection: local state, reset when the counterpart changes.
+  const [paneActiveEventId, setPaneActiveEventId] = useState<string | null>(
+    null,
+  );
+  useEffect(() => {
+    setPaneActiveEventId(null);
+  }, [paneSessionKey]);
+  // Pane todos: the checklist of the counterpart's own events — the main
+  // document's todos belong to the active session, not to this pane.
+  const paneTodos = useMemo(() => {
+    if (!paneEvents || paneEvents.length === 0) {
+      return null;
+    }
+    return latestTodoList(paneEvents);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneSessionKey, paneEvents]);
+  const clampSplitWidth = useCallback((width: number): number => {
+    const container = splitRef.current;
+    const available = container
+      ? container.getBoundingClientRect().width
+      : width + agentSplitBounds.primaryMin;
+    const maxWidth = Math.max(
+      agentSplitBounds.min,
+      available - agentSplitBounds.primaryMin,
+    );
+    return Math.min(
+      maxWidth,
+      Math.max(agentSplitBounds.min, Math.round(width)),
+    );
+  }, []);
+  const persistSplitWidth = useCallback((width: number) => {
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.agentSplitWidth,
+      String(width),
+    );
+  }, []);
+  const handleDividerPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) {
+        return;
+      }
+      const container = splitRef.current;
+      if (!container) {
+        return;
+      }
+      const secondary = container.querySelector<HTMLElement>(
+        ".payload-surface__agent-pane--secondary",
+      );
+      const startWidth =
+        secondary?.getBoundingClientRect().width ?? splitWidthRef.current;
+      dividerDragRef.current = {
+        startX: event.clientX,
+        startWidth,
+        latest: startWidth,
+        maxWidth: Math.max(
+          agentSplitBounds.min,
+          container.getBoundingClientRect().width -
+            agentSplitBounds.primaryMin,
+        ),
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setSplitDragging(true);
+    },
+    [],
+  );
+  const handleDividerPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = dividerDragRef.current;
+      if (!drag) {
+        return;
+      }
+      const next = drag.startWidth + (drag.startX - event.clientX);
+      drag.latest = Math.min(
+        drag.maxWidth,
+        Math.max(agentSplitBounds.min, Math.round(next)),
+      );
+      setSplitWidth(drag.latest);
+    },
+    [],
+  );
+  const handleDividerPointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = dividerDragRef.current;
+      if (!drag) {
+        return;
+      }
+      dividerDragRef.current = null;
+      // The browser releases pointer capture implicitly on pointerup; the
+      // explicit release only runs when the capture is still held.
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      setSplitDragging(false);
+      persistSplitWidth(drag.latest);
+    },
+    [persistSplitWidth],
+  );
+  const handleDividerKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      const step =
+        event.key === "ArrowLeft"
+          ? 24
+          : event.key === "ArrowRight"
+            ? -24
+            : 0;
+      if (!step) {
+        return;
+      }
+      event.preventDefault();
+      setSplitWidth((current) => {
+        const next = clampSplitWidth(current + step);
+        persistSplitWidth(next);
+        return next;
+      });
+    },
+    [clampSplitWidth, persistSplitWidth],
+  );
+  const resetSplitWidth = useCallback(() => {
+    const next = clampSplitWidth(agentSplitBounds.default);
+    setSplitWidth(next);
+    persistSplitWidth(next);
+  }, [clampSplitWidth, persistSplitWidth]);
+  const setSplitPaneCollapsed = useCallback((collapsed: boolean) => {
+    setSplitCollapsed(collapsed);
+    writeStorageValue(
+      window.localStorage,
+      storageKeys.agentSplitCollapsed,
+      collapsed,
+    );
+  }, []);
+
   // Switching from the Agent pane into Preview / Code must carry the atom the
   // reader was on: otherwise those panes keep showing an older selection and
   // the rail cannot say which atom a preview belongs to. Commit the reading
@@ -1271,27 +1503,129 @@ export function PayloadSurface({
           )}
         >
           {viewMode === "agent" ? (
-            <>
-              <AgentTranscript
-                view={agentView}
-                selectedEventId={selectedEventId || null}
-                onSelectEvent={handleAgentSelectEvent}
-                questionBinding={questionBinding}
-                questionEventId={questionEventId}
-                live={agentRunExecuting}
-                apiBase={apiBase}
-                locateRequest={agentLocateRequest}
-                runDurationMs={agentRunDurationMs}
-                runState={agentRunState}
-                onActiveEventChange={setContentActiveEventId}
-                onReturnToBottom={onReturnToBottom}
-                todos={document.todos}
-                agentSummary={agentSummary}
-                subagentGraph={subagentGraph}
-                statusBySessionKey={statusBySessionKey}
-                onOpenSession={onOpenSession}
-              />
-            </>
+            <div
+              className={cn(
+                "payload-surface__agent-split",
+                splitDragging && "is-dragging",
+                splitCollapsed && agentSplitPane && "is-pane-collapsed",
+              )}
+              ref={splitRef}
+            >
+              <div className="payload-surface__agent-pane payload-surface__agent-pane--primary">
+                <AgentTranscript
+                  view={agentView}
+                  selectedEventId={selectedEventId || null}
+                  onSelectEvent={handleAgentSelectEvent}
+                  questionBinding={questionBinding}
+                  questionEventId={questionEventId}
+                  live={agentRunExecuting}
+                  apiBase={apiBase}
+                  locateRequest={agentLocateRequest}
+                  runDurationMs={agentRunDurationMs}
+                  runState={agentRunState}
+                  onActiveEventChange={setContentActiveEventId}
+                  onReturnToBottom={onReturnToBottom}
+                  todos={document.todos}
+                  agentSummary={agentSummary}
+                  subagentGraph={subagentGraph}
+                  statusBySessionKey={statusBySessionKey}
+                  onOpenSession={onOpenSession}
+                />
+              </div>
+              {agentSplitPane && paneView ? (
+                splitCollapsed ? (
+                  <div className="payload-surface__agent-collapsed-rail">
+                    <button
+                      aria-expanded={false}
+                      aria-label="展开 SUB AGENT 分栏"
+                      className="payload-surface__agent-rail-toggle"
+                      onClick={() => setSplitPaneCollapsed(false)}
+                      title="展开 SUB AGENT 分栏"
+                      type="button"
+                    >
+                      <PanelRightOpen aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      aria-label="拖拽调整分栏宽度"
+                      aria-orientation="vertical"
+                      aria-valuenow={Math.round(splitWidth)}
+                      aria-valuemin={agentSplitBounds.min}
+                      className="payload-surface__agent-divider"
+                      onDoubleClick={resetSplitWidth}
+                      onKeyDown={handleDividerKeyDown}
+                      onPointerDown={handleDividerPointerDown}
+                      onPointerMove={handleDividerPointerMove}
+                      onPointerUp={handleDividerPointerUp}
+                      role="separator"
+                      tabIndex={0}
+                      title="拖拽调整宽度 · 双击复位"
+                    >
+                      <i aria-hidden="true" />
+                    </div>
+                    <aside
+                      className="payload-surface__agent-pane payload-surface__agent-pane--secondary"
+                      style={{ width: splitWidth }}
+                    >
+                      <header className="payload-surface__agent-pane-head">
+                        <span
+                          className="payload-surface__agent-pane-badge"
+                          data-agent-role={agentSplitPane.role}
+                        >
+                          {agentSplitPane.role === "subagent" ? (
+                            <GitFork aria-hidden="true" />
+                          ) : (
+                            <Bot aria-hidden="true" />
+                          )}
+                          <span>
+                            {agentSplitPane.role === "subagent"
+                              ? "SUB AGENT"
+                              : "MAIN"}
+                          </span>
+                        </span>
+                        <span
+                          className="payload-surface__agent-pane-name"
+                          title={agentSplitPane.name}
+                        >
+                          {agentSplitPane.name}
+                        </span>
+                        <button
+                          aria-expanded={true}
+                          aria-label="收起分栏"
+                          className="payload-surface__agent-rail-toggle"
+                          onClick={() => setSplitPaneCollapsed(true)}
+                          title="收起分栏"
+                          type="button"
+                        >
+                          <PanelRightClose aria-hidden="true" />
+                        </button>
+                      </header>
+                      <div className="payload-surface__agent-pane-body">
+                        <AgentTranscript
+                          view={paneView}
+                          selectedEventId={paneActiveEventId}
+                          onSelectEvent={setPaneActiveEventId}
+                          questionBinding={null}
+                          questionEventId={null}
+                          live={paneLive}
+                          apiBase={apiBase}
+                          locateRequest={0}
+                          runDurationMs={paneRunDurationMs}
+                          runState={paneRunState}
+                          todos={paneTodos}
+                          agentSummary={paneSummary}
+                          subagentGraph={subagentGraph}
+                          statusBySessionKey={statusBySessionKey}
+                          onOpenSession={onOpenSession}
+                        />
+                      </div>
+                    </aside>
+                  </>
+                )
+              ) : null}
+            </div>
           ) : viewMode === "preview" ? (
             <div className="payload-surface__preview-grid">
               {preview.showQuestion ? (

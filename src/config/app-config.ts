@@ -387,7 +387,7 @@ export function getMaxSyncLabel(id: MaxSyncId): string {
  * Release string shown in the application header. Kept in sync with the
  * root package.json version and asserted by tests/app-config.test.ts.
  */
-export const appVersion = "0.1.2-2027-01-02_13:03:57";
+export const appVersion = "0.1.2-2027-01-02_14:42:29";
 
 /**
  * Timing values shared by live UI effects.
@@ -436,6 +436,12 @@ export const appLayout = {
  */
 export const storageKeys = {
   activeView: "ASTROX_ACTIVE_VIEW",
+  /**
+   * Agent message mode's split pane (the counterpart MAIN / SUB AGENT
+   * transcript): persisted divider position in px, and the collapsed flag.
+   */
+  agentSplitWidth: "ASTROX_AGENT_SPLIT_WIDTH",
+  agentSplitCollapsed: "ASTROX_AGENT_SPLIT_COLLAPSED",
   /** Footer Agent button's expanded / collapsed state (todos + sub-agent tray). */
   agentTrayOpen: "ASTROX_AGENT_TRAY_OPEN",
   /**
@@ -483,6 +489,44 @@ export function resolveSubagentViewPreference(
   return storage.getItem(storageKeys.subagentView) === "subagent"
     ? "subagent"
     : "main";
+}
+
+/**
+ * The Agent message mode's split pane: how wide the counterpart transcript
+ * may get, and the width a first-time reader lands on. The upper bound is a
+ * sanity clamp only — the live drag also clamps against the pane container's
+ * own width, so a narrow window can never hide the active reading entirely.
+ */
+export const agentSplitBounds = {
+  /** Narrowest the counterpart pane may get while still readable. */
+  min: 280,
+  /** Default width before the reader has dragged the divider. */
+  default: 460,
+  /** Stored-width sanity clamp; the drag's real max is container-relative. */
+  max: 960,
+  /** The active reading always keeps at least this much width. */
+  primaryMin: 360,
+} as const;
+
+/** The persisted divider position, clamped into the readable band. */
+export function resolveAgentSplitWidth(
+  storage: Pick<Storage, "getItem">,
+): number {
+  const raw = Number(storage.getItem(storageKeys.agentSplitWidth));
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return agentSplitBounds.default;
+  }
+  return Math.min(
+    agentSplitBounds.max,
+    Math.max(agentSplitBounds.min, Math.round(raw)),
+  );
+}
+
+/** Whether the reader last left the counterpart pane collapsed. */
+export function resolveAgentSplitCollapsed(
+  storage: Pick<Storage, "getItem">,
+): boolean {
+  return storage.getItem(storageKeys.agentSplitCollapsed) === "true";
 }
 
 /**
