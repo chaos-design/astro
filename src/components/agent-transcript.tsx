@@ -36,6 +36,7 @@ import { AnswerRows } from "@/components/answer-rows";
 import { PairLinkMarker } from "@/components/pair-link-marker";
 import { QuestionContent, QuestionPreview, type QuestionAnswerBinding } from "@/components/question-content";
 import { RelatedFields, TodoChecklist } from "@/components/related-fields";
+import { JsonViewer } from "@/components/json-viewer";
 import { extractTodoList, type TodoItem } from "@/lib/todo-list";
 import {
   AGENT_SCROLL_HIDDEN_STEP_THRESHOLD,
@@ -1362,6 +1363,8 @@ function AgentTranscriptView({
   subagentGraph = null,
   statusBySessionKey,
   onOpenSession,
+  onOpenSubagentTab,
+  messageKey = null,
 }: {
   view: AgentView;
   /** Latest captured checklist, appended after the execution steps. */
@@ -1395,6 +1398,12 @@ function AgentTranscriptView({
   subagentGraph?: SubagentMessageGraph | null;
   /** Switch to another session (child card / sibling links). */
   onOpenSession?: (sessionKey: string, eventId?: string) => void;
+  /** Open a child session in the split content area's Tab instead of
+   *  navigating the whole console. Falls back to `onOpenSession`. */
+  onOpenSubagentTab?: (sessionKey: string, eventId?: string) => void;
+  /** Active message key: scopes the status bar's Sub Agents pill to this
+   *  message's spawned children. */
+  messageKey?: string | null;
   /** Display status of each session, shared with the Sub Agents panel. */
   statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
   /** The event whose card is currently at the reading line. The caller marks
@@ -2080,6 +2089,7 @@ function AgentTranscriptView({
   // that crosses agents (a delegated child message or a SubagentStart/Stop
   // handoff inside the main timeline) carries the communicating-agent mark.
   const readingAsMain = (agentSummary?.identity.role ?? "main") === "main";
+  const openChild = onOpenSubagentTab ?? onOpenSession;
   const stepCards = useMemo(
     () =>
       view.steps.map((step) => (
@@ -2097,7 +2107,7 @@ function AgentTranscriptView({
           registerStep={registerStep}
           showCrossAgentMarks={readingAsMain}
           subagentGraph={subagentGraph}
-          onOpenSession={onOpenSession}
+          onOpenSession={openChild}
         />
       )),
     [
@@ -2110,7 +2120,7 @@ function AgentTranscriptView({
       registerStep,
       readingAsMain,
       subagentGraph,
-      onOpenSession,
+      openChild,
     ],
   );
 
@@ -2347,7 +2357,8 @@ function AgentTranscriptView({
             {agentSummary && subagentGraph ? (
               <AgentCommunicationPanel
                 graph={subagentGraph}
-                onOpenSession={onOpenSession}
+                messageKey={messageKey}
+                onOpenSession={openChild}
                 statusBySessionKey={statusBySessionKey}
                 summary={agentSummary}
               />
@@ -2590,9 +2601,9 @@ function MessageStructureView({
             {list.length > 1 ? (
               <em className="agent-flow-structure__index">#{index + 1}</em>
             ) : null}
-            <pre className="agent-flow-structure__json">
-              {JSON.stringify(structure, null, 2)}
-            </pre>
+            <div className="agent-flow-structure__json">
+              <JsonViewer compact value={structure} />
+            </div>
           </span>
         );
       })}
@@ -2617,10 +2628,7 @@ function SubagentFlowBlock({
       : graph.byParentSessionKey.get(link.parentSessionKey ?? "")
   ) ?? [link];
   const returned = siblings.filter((item) => item.returned);
-  const correlation =
-    linkCorrelationFields(link)
-      .map((field) => `${field.label}=${field.value}`)
-      .join(" · ") || "未记录";
+  const correlationFields = linkCorrelationFields(link);
   const childKey = link.childSessionKey;
   return (
     <section
@@ -2663,7 +2671,20 @@ function SubagentFlowBlock({
         </div>
         <div className="agent-flow-block__cell is-wide">
           <dt>CORRELATION</dt>
-          <dd>{correlation}</dd>
+          <dd>
+            {correlationFields.length ? (
+              <dl className="agent-flow-block__correlation">
+                {correlationFields.map((field) => (
+                  <div className="agent-flow-block__correlation-row" key={field.label}>
+                    <dt>{field.label}</dt>
+                    <dd>{field.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <span className="agent-flow-pass is-empty">未记录</span>
+            )}
+          </dd>
         </div>
         <div className="agent-flow-block__cell">
           <dt>FAN-OUT</dt>
@@ -2716,7 +2737,7 @@ function SubagentFlowBlock({
             )}
           </dd>
         </div>
-        <div className="agent-flow-block__cell is-data">
+        <div className="agent-flow-block__cell is-wide is-data">
           <dt>DATA TO CHILD</dt>
           <dd>
             <MessageStructureView
@@ -2726,7 +2747,7 @@ function SubagentFlowBlock({
             />
           </dd>
         </div>
-        <div className="agent-flow-block__cell is-data">
+        <div className="agent-flow-block__cell is-wide is-data">
           <dt>DATA FROM CHILD</dt>
           <dd>
             <MessageStructureView

@@ -1034,6 +1034,26 @@ export function sessionAgentSummary(
   return summary;
 }
 
+/** Scope a session's fan-out / fan-in to the displayed message. Todos and
+ *  Sub Agents are per-message facts: stepping to another message must not
+ *  show children spawned by a different prompt in the same session. */
+export function filterSummaryToMessage(
+  summary: SessionAgentSummary,
+  messageKey: string | null,
+): SessionAgentSummary {
+  if (!messageKey) {
+    return summary;
+  }
+  const fanout = summary.fanout.filter(
+    (item) => item.parentMessageKey === messageKey,
+  );
+  return {
+    ...summary,
+    fanout,
+    fanin: fanout.filter((item) => item.returned),
+  };
+}
+
 /** Fan-out / fan-in links triggered by one parent prompt run (message). */
 export function messageCorrelationForRun(
   runKey: string,

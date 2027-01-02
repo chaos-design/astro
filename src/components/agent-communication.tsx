@@ -26,6 +26,7 @@ import {
 import { agentReturnState } from "@/components/agent-scope-switcher";
 import {
   describeSubagentFanout,
+  filterSummaryToMessage,
   sessionAgentSummary,
   type MessageDataPass,
   type SessionAgentSummary,
@@ -806,19 +807,25 @@ export function AgentCommunicationPanel({
   graph,
   onOpenSession,
   statusBySessionKey,
+  messageKey = null,
 }: {
   summary: SessionAgentSummary;
   graph: SubagentMessageGraph;
   onOpenSession?: (sessionKey: string, eventId?: string) => void;
   statusBySessionKey?: ReadonlyMap<string, TraceRunStatus>;
+  messageKey?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const isChild = summary.identity.role === "subagent";
+  const summaryForMessage = filterSummaryToMessage(summary, messageKey);
+  const parentSummary = isChild && summary.identity.parentSessionKey
+    ? sessionAgentSummary(summary.identity.parentSessionKey, graph)
+    : null;
   const flowSummary = isChild
-    ? summary.identity.parentSessionKey
-      ? sessionAgentSummary(summary.identity.parentSessionKey, graph)
+    ? parentSummary
+      ? filterSummaryToMessage(parentSummary, messageKey)
       : null
-    : summary;
+    : summaryForMessage;
   const fanout = flowSummary?.fanout ?? [];
   const returned = fanout.filter((item) => item.returned).length;
   if (isChild) {
@@ -915,7 +922,7 @@ export function AgentCommunicationPanel({
             onClose={() => setOpen(false)}
             onOpenSession={onOpenSession}
             statusBySessionKey={statusBySessionKey}
-            summary={summary}
+            summary={summaryForMessage}
           />
         </PopoverContent>
       </Popover>

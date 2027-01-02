@@ -28,6 +28,8 @@ import {
   Loader2,
   Maximize2,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   SlidersHorizontal,
   Network,
   Pause,
@@ -185,6 +187,7 @@ import {
   retiredStorageKeys,
   resolvePerfHudInitial,
   resolveRetentionPreference,
+  resolveAgentRailCollapsed,
   resolvePayloadViewMode,
   resolveSubagentViewPreference,
   activeViewEyebrows,
@@ -5712,6 +5715,22 @@ export default function App() {
   const [payloadViewMode, setPayloadViewMode] = useState<PayloadViewMode>(
     () => resolvePayloadViewMode(window.localStorage),
   );
+  // AGENT RECORD's left event rail fold lives in the top toolbar (the header),
+  // not as a standalone strip below it. Persisted like the other reading prefs.
+  const [payloadRailCollapsed, setPayloadRailCollapsed] = useState(() =>
+    resolveAgentRailCollapsed(window.localStorage),
+  );
+  const togglePayloadRail = useCallback(() => {
+    setPayloadRailCollapsed((current) => {
+      const next = !current;
+      writeStorageValue(
+        window.localStorage,
+        storageKeys.payloadRailCollapsed,
+        next,
+      );
+      return next;
+    });
+  }, []);
   // The canvas view and the runtime-atom filter are user preferences, not
   // session state: both survive a reload through localStorage so the studio
   // reopens the way it was left.
@@ -8011,74 +8030,67 @@ export default function App() {
     displayedEvents.length,
   ]);
 
-  // The Agent message mode's split pane: the counterpart transcript beside the
-  // active reading. Reading MAIN shows the newest child run; reading a child
-  // shows its parent. One model object, gated on the payload view's Agent
-  // sub-mode — no other surface pays for it. The pane's events are the same
-  // prompt-run projection the RUN HISTORY card reads, so both sides agree on
-  // what "the newest message" means.
-  // The model object is reused while nothing the pane displays moved (same
-  // counterpart, events, live flag, clock, terminal state): the per-second
-  // tick would otherwise hand PayloadSurface a fresh object every second and
-  // bust the pane transcript's memo for a settled run.
-  const agentSplitPaneRef = useRef<AgentSplitPaneModel | null>(null);
-  const agentSplitPane = useMemo<AgentSplitPaneModel | null>(() => {
-    const build = (): AgentSplitPaneModel | null => {
-      if (activeView !== "payload" || payloadViewMode !== "agent") {
+  // The Agent message mode's split workspace: every pane is scoped to the
+  // displayed message (its spawned sub agents + its todos / Sub Agents / JSON
+  // functions, plus the parent MAIN when reading a child). Gated on the
+  // payload view's Agent sub-mode; the pane list is reused while nothing it
+  // displays moved so the per-second clock never busts settled transcripts.
+  const agentSplitMessageKey = activePromptRun?.key || activeSession?.key || "";
+  const agentSplitPanesRef = useRef<readonly AgentSplitPaneModel[]>([]);
+  const agentSplitPanes = useMemo<readonly AgentSplitPaneModel[]>(() => {
+    if (activeView !== "payload" || payloadViewMode !== "agent" || !activeSession) {
+      return [];
+    }
+    const activeSummary = sessionAgentSummary(
+      activeSession.key,
+      subagentMessageGraph,
+    );
+    const messageKey = activePromptRun?.key ?? null;
+    const messageLinks: readonly SubagentMessageLink[] = messageKey
+      ? (subagentMessageGraph.byParentMessageKey.get(messageKey)?.outbound ?? [])
+      : [];
+    const buildTranscriptPane = (
+      sessionKey: string,
+      role: "main" | "subagent",
+      title: string,
+      name: string,
+      spawnEventIds: readonly string[],
+    ): AgentSplitPaneModel | null => {
+      const session = sessionsByKey.get(sessionKey);
+      if (!session || sessionKey === activeSession.key) {
         return null;
       }
-      if (!activeSession) {
-        return null;
-      }
-      const activeSummary = sessionAgentSummary(
-        activeSession.key,
-        subagentMessageGraph,
-      );
-      if (!activeSummary) {
-        return null;
-      }
-      const counterpartKey =
-        activeSummary.identity.role === "subagent"
-          ? activeSummary.identity.parentSessionKey
-          : (activeSubagentRuns[0]?.sessionKey ?? null);
-      if (!counterpartKey || counterpartKey === activeSession.key) {
-        return null;
-      }
-      const counterpartSession = sessionsByKey.get(counterpartKey);
-      if (!counterpartSession) {
-        return null;
-      }
-      const counterpartRuns = promptRunsBySession.get(counterpartKey) ?? [];
-      const counterpartRun = counterpartRuns.at(-1);
-      const events = counterpartRun?.events ?? counterpartSession.events;
+      const runs = promptRunsBySession.get(sessionKey) ?? [];
+      const run =
+        runs.find((candidate) =>
+          spawnEventIds.some((id) => candidate.events.some((event) => event.id === id)),
+        ) ?? runs.at(-1);
+      const events = run?.events ?? session.events;
       if (!events.length) {
         return null;
       }
-      const summary = sessionAgentSummary(counterpartKey, subagentMessageGraph);
-      if (!summary) {
-        return null;
-      }
-      const displayState = counterpartRun
-        ? getRunDisplayState(counterpartRun, now, appTimings.activeRunTimeoutMs)
+      const summary = sessionAgentSummary(sessionKey, subagentMessageGraph);
+      const displayState = run
+        ? getRunDisplayState(run, now, appTimings.activeRunTimeoutMs)
         : getRunHistoryDisplayState(
-            counterpartSession,
-            counterpartRuns,
+            session,
+            runs,
             now,
             appTimings.activeRunTimeoutMs,
           );
       const terminal = getRunHistoryTerminalInfo(
-        counterpartRun ?? counterpartSession,
-        counterpartRun ? [counterpartRun] : counterpartRuns,
+        run ?? session,
+        run ? [run] : runs,
         now,
         appTimings.activeRunTimeoutMs,
       );
       return {
-        key: counterpartKey,
-        role: summary.identity.role,
-        name:
-          summary.identity.role === "subagent"
-            ? (summary.link?.description ?? summary.identity.name)
-            : (summary.link?.parentName ?? summary.identity.name),
+        id: `${role === "subagent" ? "subagent" : "main"}:${sessionKey}`,
+        kind: role,
+        key: sessionKey,
+        role,
+        title,
+        name,
         events,
         summary,
         live: isPromptExecuting(displayState?.status, isDemo) && !replayMode,
@@ -8092,31 +8104,114 @@ export default function App() {
           : null,
       };
     };
-    const next = build();
-    const previous = agentSplitPaneRef.current;
+    const next: AgentSplitPaneModel[] = [];
+    const seen = new Set<string>();
+    for (const link of messageLinks) {
+      const key = link.childSessionKey;
+      if (!key || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      const spawnIds = messageLinks
+        .filter((item) => item.childSessionKey === key && item.spawnEventId)
+        .map((item) => item.spawnEventId!);
+      const pane = buildTranscriptPane(
+        key,
+        "subagent",
+        `${link.name} · ${link.fanout.index}/${link.fanout.total}`,
+        link.description ?? link.name,
+        spawnIds,
+      );
+      if (pane) {
+        next.push(pane);
+      }
+    }
+    if (activeSummary?.identity.role === "subagent" && activeSummary.identity.parentSessionKey) {
+      const pane = buildTranscriptPane(
+        activeSummary.identity.parentSessionKey,
+        "main",
+        "MAIN",
+        activeSummary.parent?.name ?? "主 Agent",
+        [],
+      );
+      if (pane) {
+        next.push(pane);
+      }
+    }
+    next.push({
+      id: "function:todos",
+      kind: "todos",
+      key: "",
+      role: null,
+      title: "待办",
+      name: "待办 · 当前消息",
+      events: [],
+      summary: null,
+      live: false,
+      runDurationMs: null,
+      runState: null,
+      todos: latestTodoList(activeEvents),
+    });
+    next.push({
+      id: "function:subagents",
+      kind: "subagents",
+      key: "",
+      role: null,
+      title: "SUB AGENTS",
+      name: "SUB AGENTS · 当前消息",
+      events: [],
+      summary: null,
+      live: false,
+      runDurationMs: null,
+      runState: null,
+      links: messageLinks,
+    });
+    next.push({
+      id: "function:code",
+      kind: "code",
+      key: "",
+      role: null,
+      title: "JSON",
+      name: "当前选中事件 JSON",
+      events: [],
+      summary: null,
+      live: false,
+      runDurationMs: null,
+      runState: null,
+    });
+    const previous = agentSplitPanesRef.current;
     if (
-      previous &&
-      next &&
-      previous.key === next.key &&
-      previous.events === next.events &&
-      previous.summary === next.summary &&
-      previous.live === next.live &&
-      previous.runDurationMs === next.runDurationMs &&
-      previous.runState?.status === next.runState?.status &&
-      previous.runState?.reason === next.runState?.reason &&
-      previous.runState?.detail === next.runState?.detail &&
-      previous.name === next.name
+      previous.length === next.length &&
+      previous.every(
+        (pane, index) =>
+          pane.id === next[index].id &&
+          pane.kind === next[index].kind &&
+          pane.key === next[index].key &&
+          pane.role === next[index].role &&
+          pane.title === next[index].title &&
+          pane.name === next[index].name &&
+          pane.events === next[index].events &&
+          pane.summary === next[index].summary &&
+          pane.live === next[index].live &&
+          pane.runDurationMs === next[index].runDurationMs &&
+          pane.runState?.status === next[index].runState?.status &&
+          pane.runState?.reason === next[index].runState?.reason &&
+          pane.runState?.detail === next[index].runState?.detail &&
+          pane.todos === next[index].todos &&
+          pane.links === next[index].links,
+      )
     ) {
       return previous;
     }
-    agentSplitPaneRef.current = next;
+    agentSplitPanesRef.current = next;
     return next;
   }, [
     activeView,
     payloadViewMode,
     activeSession,
+    activePromptRun,
+    activeEvents,
     subagentMessageGraph,
-    activeSubagentRuns,
     promptRunsBySession,
     sessionsByKey,
     now,
@@ -8124,6 +8219,11 @@ export default function App() {
     isDemo,
     replayMode,
   ]);
+  const agentSplitDefaultPaneId =
+    agentSplitPanes.find((pane) => pane.kind === "subagent")?.id ??
+    agentSplitPanes.find((pane) => pane.kind === "main")?.id ??
+    agentSplitPanes[0]?.id ??
+    null;
 
   useEffect(() => {
     if (!animatingFlow || !activeExecutionAtomId) {
@@ -9562,6 +9662,22 @@ export default function App() {
           {activeView === "trajectory" ? null : (
           <div className="canvas-toolbar flex min-w-0 flex-col justify-center gap-1 border-b border-[var(--line)] px-2.5 py-0">
             <div className="toolbar-row flex min-w-0 items-center gap-2">
+              {payloadView ? (
+                <button
+                  aria-expanded={!payloadRailCollapsed}
+                  aria-label={payloadRailCollapsed ? "展开事件栏" : "折叠事件栏"}
+                  className="payload-surface__rail-toggle"
+                  onClick={togglePayloadRail}
+                  title={payloadRailCollapsed ? "展开事件栏" : "折叠事件栏"}
+                  type="button"
+                >
+                  {payloadRailCollapsed ? (
+                    <PanelLeftOpen aria-hidden="true" />
+                  ) : (
+                    <PanelLeftClose aria-hidden="true" />
+                  )}
+                </button>
+              ) : null}
               <div className="toolbar-summary flex min-w-0 flex-none flex-col">
                 <div className="toolbar-summary__title">
                   <span className="eyebrow">{activeViewEyebrows[activeView]}</span>
@@ -9763,7 +9879,11 @@ export default function App() {
                   subagentGraph={subagentMessageGraph}
                   viewMode={payloadViewMode}
                   onViewModeChange={setPayloadViewMode}
-                  agentSplitPane={agentSplitPane}
+                  agentSplitPanes={agentSplitPanes}
+                  agentSplitMessageKey={agentSplitMessageKey}
+                  agentSplitDefaultPaneId={agentSplitDefaultPaneId}
+                  messageKey={activePromptRun?.key ?? null}
+                  railCollapsed={payloadRailCollapsed}
                 />
               ) : null}
             </div>

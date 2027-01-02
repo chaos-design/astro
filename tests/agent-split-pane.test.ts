@@ -2,16 +2,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-// The Agent message mode's split pane: the counterpart MAIN / SUB AGENT
-// transcript beside the active reading, with a draggable divider (persisted
-// width), a collapse / expand affordance, and its own local selection so a
-// pane pick never moves the console selection.
+// The Agent message mode's split workspace: multiple sub agent transcripts and
+// message-level functions in the right-hand content area, behind a draggable
+// divider, with a collapse/expand affordance and local per-pane selection.
 const surface = readFileSync(
   new URL("../src/components/payload-surface.tsx", import.meta.url),
   "utf8",
 );
 const transcript = readFileSync(
   new URL("../src/components/agent-transcript.tsx", import.meta.url),
+  "utf8",
+);
+const communication = readFileSync(
+  new URL("../src/components/agent-communication.tsx", import.meta.url),
+  "utf8",
+);
+const jsonViewer = readFileSync(
+  new URL("../src/components/json-viewer.tsx", import.meta.url),
   "utf8",
 );
 const app = readFileSync(new URL("../src/app.tsx", import.meta.url), "utf8");
@@ -21,56 +28,68 @@ const config = readFileSync(
 );
 const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
-// The canvas mount hands the surface the one pane model; the app owns the
-// counterpart choice, the surface owns the geometry.
 const payloadViewBinding = app.slice(
   app.indexOf("<PayloadSurface"),
   app.indexOf("/>", app.indexOf("<PayloadSurface")),
 );
 
-test("the Agent reading splits the counterpart transcript beside the active reading", () => {
-  // The split wraps both panes: the primary keeps the active session's
-  // transcript, the secondary projects the counterpart's own Agent view.
+test("the Agent reading splits a tabbed workspace beside the active reading", () => {
   assert.match(surface, /payload-surface__agent-split/);
   assert.match(surface, /payload-surface__agent-pane--primary/);
   assert.match(surface, /payload-surface__agent-pane--secondary/);
-  assert.match(surface, /buildAgentView\(paneEvents, document\.platform\)/);
-  // The pane model arrives as one prop; without it the reading is the single
-  // transcript (the primary pane is unconditional, the secondary is not).
-  assert.match(surface, /agentSplitPane = null,\s*\n\}: PayloadSurfaceProps\)/);
-  assert.match(payloadViewBinding, /agentSplitPane=\{agentSplitPane\}/);
+  assert.match(surface, /buildAgentView\(pane\.events, platform\)/);
+  assert.match(surface, /agentSplitPanes = \[\],\s*\n\s*agentSplitMessageKey/);
+  assert.match(payloadViewBinding, /agentSplitPanes=\{agentSplitPanes\}/);
+  assert.match(payloadViewBinding, /agentSplitMessageKey=\{agentSplitMessageKey\}/);
 });
 
-test("the app picks the conversation's other side for the pane", () => {
-  // Reading MAIN shows the newest child run; reading a child shows its parent.
+test("the app builds all panes for the displayed message", () => {
+  // Sub agent links of the active message, plus the parent MAIN when reading
+  // a child, plus the message's Todos / Sub Agents / JSON functions.
   assert.match(
     app,
-    /activeSummary\.identity\.role === "subagent"\s*\n\s*\? activeSummary\.identity\.parentSessionKey\s*\n\s*: \(activeSubagentRuns\[0\]\?\.sessionKey \?\? null\);/,
+    /subagentMessageGraph\.byParentMessageKey\.get\(messageKey\)\?\.outbound/,
   );
-  // The pane is gated on the Agent sub-mode of the payload view only — no
-  // other surface pays for the counterpart projection.
+  assert.match(app, /id: "function:todos"/);
+  assert.match(app, /id: "function:subagents"/);
+  assert.match(app, /id: "function:code"/);
   assert.match(
     app,
-    /if \(activeView !== "payload" \|\| payloadViewMode !== "agent"\) \{\s*\n\s*return null;\s*\n\s*\}\s*\n\s*if \(!activeSession\) \{/,
+    /if \(activeView !== "payload" \|\| payloadViewMode !== "agent" \|\| !activeSession\)/,
   );
+  assert.match(payloadViewBinding, /messageKey=\{activePromptRun\?\.key \?\? null\}/);
 });
 
-test("the pane keeps its own selection and never moves the console selection", () => {
-  assert.match(surface, /const \[paneActiveEventId, setPaneActiveEventId\]/);
+test("the workspace supports multiple tabs, plus a launcher for other functions", () => {
+  assert.match(surface, /role="tablist"/);
+  assert.match(surface, /role="tab"/);
+  assert.match(surface, /role="tabpanel"/);
+  assert.match(surface, /aria-label=\{`关闭 \$\{pane\.title\}`\}/);
+  assert.match(surface, /aria-label="打开更多 Sub Agent 或功能"/);
+  assert.match(surface, /payload-surface__agent-menu/);
+  assert.match(surface, /openTab\(pane\.id\)/);
+  assert.match(surface, /closeTab\(pane\.id\)/);
+  assert.match(surface, /selectTab\(pane\.id\)/);
+  // Tab state is keyed by message and resets when stepping to another message.
+  assert.match(surface, /const workspaceKey = `\$\{agentSplitMessageKey\}/);
+  assert.match(surface, /id\.startsWith\("subagent:"\)/);
+  // Clicking SUB AGENT badges / flow blocks opens a tab, not a full navigation.
+  assert.match(surface, /onOpenSubagentTab=\{openSubagentTab\}/);
+  assert.match(transcript, /const openChild = onOpenSubagentTab \?\? onOpenSession;/);
+});
+
+test("each transcript pane keeps its own selection and todos", () => {
+  assert.match(surface, /const AgentSplitTranscriptPane = memo/);
+  assert.match(surface, /const \[selectedEventId, setSelectedEventId\]/);
+  assert.match(surface, /useEffect\(\(\) => \{\s*\n\s*setSelectedEventId\(null\);/);
+  assert.match(surface, /latestTodoList\(pane\.events\)/);
   assert.match(
     surface,
-    /useEffect\(\(\) => \{\s*\n\s*setPaneActiveEventId\(null\);\s*\n\s*\}, \[paneSessionKey\]\)/,
-  );
-  // The secondary transcript consumes the local selection, not the shared one.
-  assert.match(
-    surface,
-    /<AgentTranscript\s*\n\s*view=\{paneView\}\s*\n\s*selectedEventId=\{paneActiveEventId\}/,
+    /<AgentTranscript\s*\n\s*view=\{view\}\s*\n\s*selectedEventId=\{selectedEventId\}/,
   );
 });
 
 test("the divider drags to resize and the width persists", () => {
-  // Pointer capture on the divider; the drag clamps so the active reading
-  // keeps its readable minimum; the width persists on release.
   assert.match(surface, /payload-surface__agent-divider/);
   assert.match(surface, /onPointerDown=\{handleDividerPointerDown\}/);
   assert.match(surface, /onPointerMove=\{handleDividerPointerMove\}/);
@@ -80,41 +99,29 @@ test("the divider drags to resize and the width persists", () => {
     /container\.getBoundingClientRect\(\)\.width -\s*\n\s*agentSplitBounds\.primaryMin,/,
   );
   assert.match(surface, /setPointerCapture\(event\.pointerId\)/);
-  assert.match(
-    surface,
-    // The drag's final width is tracked on the drag state itself: React may
-    // not have committed between the last pointermove and pointerup, so the
-    // persistence must never read a stale render-time ref.
-    /persistSplitWidth\(drag\.latest\);/,
-  );
-  // The keyboard resizes by the same pane, and double-click resets.
+  assert.match(surface, /persistSplitWidth\(drag\.latest\);/);
   assert.match(surface, /onKeyDown=\{handleDividerKeyDown\}/);
   assert.match(surface, /onDoubleClick=\{resetSplitWidth\}/);
-  // Geometry bounds live in the one config table.
   assert.match(config, /export const agentSplitBounds = \{/);
   assert.match(config, /primaryMin: 360,/);
   assert.match(config, /resolveAgentSplitWidth/);
   assert.match(config, /resolveAgentSplitCollapsed/);
 });
 
-test("the pane collapses to a slim rail with the expand affordance", () => {
+test("the workspace collapses to a slim rail with the expand affordance", () => {
   assert.match(surface, /payload-surface__agent-collapsed-rail/);
-  assert.match(surface, /aria-expanded=\{false\}/);
   assert.match(surface, /aria-label="展开 SUB AGENT 分栏"/);
   assert.match(surface, /setSplitPaneCollapsed\(false\)/);
   assert.match(surface, /setSplitPaneCollapsed\(true\)/);
-  // Both directions persist the reader's choice.
   assert.match(
     surface,
     /writeStorageValue\(\s*\n\s*window\.localStorage,\s*\n\s*storageKeys\.agentSplitCollapsed,/,
   );
 });
 
-test("the split keeps its geometry and affordances readable in CSS", () => {
+test("the split and its tab bar keep their geometry readable in CSS", () => {
   assert.match(styles, /\.payload-surface__agent-split \{/);
   assert.match(styles, /\.payload-surface__agent-divider \{/);
-  // The divider is a pointer target with a grip line; dragging disables
-  // text selection and pointer steering inside the transcripts.
   assert.match(styles, /cursor: col-resize;/);
   assert.match(styles, /touch-action: none;/);
   assert.match(
@@ -122,38 +129,31 @@ test("the split keeps its geometry and affordances readable in CSS", () => {
     /\.payload-surface__agent-split\.is-dragging \{[\s\S]*?user-select: none;/,
   );
   assert.match(styles, /\.payload-surface__agent-collapsed-rail \{/);
-  // Role badge: violet for a SUB AGENT, teal for MAIN — the toolbar badge's
-  // own vocabulary, so a pane is identifiable by color before its name.
-  assert.match(
-    styles,
-    /\.payload-surface__agent-pane-badge\[data-agent-role="main"\] \{/,
-  );
+  assert.match(styles, /\.payload-surface__agent-tabbar \{/);
+  assert.match(styles, /\.payload-surface__agent-tab\.is-active \{/);
+  assert.match(styles, /\.payload-surface__agent-menu \{/);
+  assert.match(styles, /\.payload-surface__agent-pane--secondary \{[\s\S]*?max-width: calc\(100% - 360px\);/);
 });
 
-test("the event rail folds to a persisted slim strip", () => {
-  // The rail carries a collapse toggle in its head and a slim strip when
-  // folded; the choice persists like the split geometry.
-  assert.match(surface, /payload-surface__rail-toggle/);
-  assert.match(surface, /aria-label="折叠事件栏"/);
-  assert.match(surface, /aria-label="展开事件栏"/);
-  assert.match(surface, /resolveAgentRailCollapsed\(window\.localStorage\)/);
+test("the event rail fold toggle lives in the top header, not a lower strip", () => {
+  assert.match(app, /aria-label=\{payloadRailCollapsed \? "展开事件栏" : "折叠事件栏"\}/);
+  assert.match(app, /onClick=\{togglePayloadRail\}/);
+  assert.match(app, /resolveAgentRailCollapsed\(window\.localStorage\)/);
   assert.match(
-    surface,
+    app,
     /writeStorageValue\(\s*\n\s*window\.localStorage,\s*\n\s*storageKeys\.payloadRailCollapsed,/,
   );
+  assert.doesNotMatch(surface, /payload-surface__rail-collapsed/);
   assert.match(config, /payloadRailCollapsed: "ASTROX_PAYLOAD_RAIL_COLLAPSED"/);
   assert.match(config, /export function resolveAgentRailCollapsed/);
-  assert.match(styles, /\.payload-surface__rail\.is-collapsed \{/);
-  // The list and controls stay mounted while folded — only hidden.
+  assert.match(styles, /\.payload-surface__rail\.is-collapsed \{[\s\S]*?width: 0;/);
   assert.match(
     styles,
-    /\.payload-surface__rail\.is-collapsed \.payload-surface__atom-list \{[\s\S]*?display: none;/,
+    /\.payload-surface__rail\.is-collapsed \.payload-surface__atom-list \{[\s\S]*?visibility: hidden;/,
   );
 });
 
-test("the SUB AGENT mark on a step opens the child session", () => {
-  // When the child session exists the badge is a real button wired to
-  // onOpenSession; without one it stays the passive annotated span.
+test("the SUB AGENT mark on a step opens the child in the split content area", () => {
   assert.match(
     transcript,
     /subagentLink\?\.childSessionKey && onOpenSession \? \(\s*\n\s*\/\* A real button/,
@@ -164,31 +164,50 @@ test("the SUB AGENT mark on a step opens the child session", () => {
   );
   assert.match(transcript, /"agent-step__subagent is-actionable"/);
   assert.match(styles, /button\.agent-step__subagent\.is-actionable \{/);
-  // The passive span branch still exists for the no-session fallback.
   assert.match(transcript, /className="agent-step__subagent"/);
+  // The full badge name wraps instead of being cut off at 132px.
+  assert.match(styles, /\.agent-step__subagent \{[\s\S]*?white-space: normal;/);
+  assert.doesNotMatch(styles, /\.agent-step__subagent \{[\s\S]*?max-width: 132px/);
 });
 
-test("the flow block reads as a stable two-column form, not an auto-fit scatter", () => {
-  // Wide rows (trigger / correlation) span both columns; the four data cells
-  // pair off; the sibling lists render as wrapped chips with position, and
-  // the JSON payload boxes scroll instead of being clipped.
+test("the flow block uses highlighted JSON, structured correlation and full-width data rows", () => {
   assert.match(transcript, /agent-flow-block__cell is-wide/);
-  assert.match(transcript, /agent-flow-block__chips/);
-  assert.match(transcript, /agent-flow-block__chip is-count/);
-  assert.match(transcript, /agent-flow-block__chip is-returned/);
-  assert.match(styles, /\.agent-flow-block__grid \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(styles, /\.agent-flow-block__grid > div\.is-wide \{[\s\S]*?grid-column: 1 \/ -1;/);
-  assert.match(styles, /\.agent-flow-block__chips \{[\s\S]*?max-height: 132px;/);
-  assert.match(styles, /\.agent-flow-block__chip \{/);
-  // No more side-label squeezing: the label sits above its value.
-  assert.doesNotMatch(styles, /\.agent-flow-block__grid dt \{[\s\S]*?width: 88px/);
-  assert.match(styles, /\.agent-flow-structure__json \{[\s\S]*?max-height: 200px;/);
+  assert.match(transcript, /agent-flow-block__correlation-row/);
+  assert.match(transcript, /<JsonViewer compact value=\{structure\} \/>/);
+  assert.match(jsonViewer, /compact = false/);
+  assert.match(jsonViewer, /cn\("json-viewer", compact && "is-compact"\)/);
+  assert.match(transcript, /<dt>DATA TO CHILD<\/dt>/);
+  assert.match(
+    transcript,
+    /className="agent-flow-block__cell is-wide is-data">\s*\n\s*<dt>DATA TO CHILD<\/dt>/,
+  );
+  assert.match(
+    transcript,
+    /className="agent-flow-block__cell is-wide is-data">\s*\n\s*<dt>DATA FROM CHILD<\/dt>/,
+  );
+  assert.match(styles, /\.agent-flow-block__correlation \{/);
+  assert.match(styles, /\.agent-flow-block__correlation-row \{/);
+  assert.match(styles, /\.agent-flow-structure__json \{[\s\S]*?max-height: 260px;/);
+  assert.match(styles, /\.agent-flow-structure__json \.json-viewer__rows \{/);
 });
 
-test("sessionAgentSummary returns one stable object per graph+session", async () => {
-  const { buildSubagentMessageGraph, sessionAgentSummary } = await import(
-    "../src/lib/subagent-messages.ts"
+test("todos and Sub Agents are scoped to the displayed message", async () => {
+  assert.match(communication, /filterSummaryToMessage\(/);
+  assert.match(
+    readFileSync(
+      new URL("../src/lib/subagent-messages.ts", import.meta.url),
+      "utf8",
+    ),
+    /export function filterSummaryToMessage\([\s\S]*?item\.parentMessageKey === messageKey/,
   );
+  assert.match(transcript, /messageKey = null/);
+  assert.match(transcript, /messageKey=\{messageKey\}/);
+
+  const {
+    buildSubagentMessageGraph,
+    sessionAgentSummary,
+    filterSummaryToMessage,
+  } = await import("../src/lib/subagent-messages.ts");
   const { buildSubagentRunIndex } = await import(
     "../src/lib/subagent-runs.ts"
   );
@@ -204,7 +223,13 @@ test("sessionAgentSummary returns one stable object per graph+session", async ()
     subagentHandle: "fork-1",
     subagentSessionId: "child-1",
   };
-  const mk = (id: string, sessionId: string, eventName: string, at: number, payload: Record<string, unknown>) => ({
+  const mk = (
+    id: string,
+    sessionId: string,
+    eventName: string,
+    at: number,
+    payload: Record<string, unknown>,
+  ) => ({
     ...base,
     id,
     sessionId,
@@ -214,11 +239,18 @@ test("sessionAgentSummary returns one stable object per graph+session", async ()
     payload,
   });
   const events = [
-    mk("prompt", "main-1", "UserPromptSubmit", 0, { prompt: "go" }),
-    mk("spawn", "main-1", "SubagentStart", 1_000, attribution),
-    mk("stop", "main-1", "SubagentStop", 5_000, attribution),
-    mk("child-prompt", "child-1", "UserPromptSubmit", 1_100, { ...attribution, prompt: "Find the callers" }),
-    mk("child-reply", "child-1", "AgentMessage", 4_000, { ...attribution, message: "Found two callers" }),
+    mk("prompt-1", "main-1", "UserPromptSubmit", 0, { prompt: "first" }),
+    mk("spawn-1", "main-1", "SubagentStart", 1_000, attribution),
+    mk("stop-1", "main-1", "SubagentStop", 5_000, attribution),
+    mk("prompt-2", "main-1", "UserPromptSubmit", 10_000, { prompt: "second" }),
+    mk("child-prompt", "child-1", "UserPromptSubmit", 1_100, {
+      ...attribution,
+      prompt: "Find the callers",
+    }),
+    mk("child-reply", "child-1", "AgentMessage", 4_000, {
+      ...attribution,
+      message: "Found two callers",
+    }),
   ];
   const sessions = buildSessions(events);
   const runs = new Map(
@@ -227,11 +259,17 @@ test("sessionAgentSummary returns one stable object per graph+session", async ()
   const index = buildSubagentRunIndex(sessions, runs);
   const graph = buildSubagentMessageGraph(sessions, index, runs);
   const mainKey = sessions.find((session) => session.id === "main-1")!.key;
-  const first = sessionAgentSummary(mainKey, graph);
-  const second = sessionAgentSummary(mainKey, graph);
-  assert.ok(first);
-  assert.equal(first, second);
-  // A miss is cached too — repeated misses return the same null without
-  // rebuilding.
+  const summary = sessionAgentSummary(mainKey, graph);
+  assert.ok(summary);
+  assert.equal(summary, sessionAgentSummary(mainKey, graph));
   assert.equal(sessionAgentSummary("missing", graph), sessionAgentSummary("missing", graph));
+
+  const link = summary.fanout[0];
+  assert.ok(link?.parentMessageKey);
+  const scoped = filterSummaryToMessage(summary, link.parentMessageKey);
+  assert.equal(scoped.fanout.length, 1);
+  assert.equal(scoped.fanout[0].key, link.key);
+  const otherMessage = filterSummaryToMessage(summary, "nonexistent-message");
+  assert.equal(otherMessage.fanout.length, 0);
+  assert.equal(otherMessage.fanin.length, 0);
 });
