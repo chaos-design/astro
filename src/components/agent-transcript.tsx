@@ -2,12 +2,17 @@ import {
   Activity,
   AlertCircle,
   ArrowDown,
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Bot,
   CheckCircle2,
   ChevronsDown,
   ChevronRight,
   CircleStop,
+  GitFork,
+  GitMerge,
   HelpCircle,
+  Hourglass,
   Layers,
   Lightbulb,
   ListTodo,
@@ -2686,59 +2691,114 @@ function SubagentFlowBlock({
             )}
           </dd>
         </div>
-        <div className="agent-flow-block__cell">
-          <dt>FAN-OUT</dt>
-          <dd className="agent-flow-block__chips">
-            <span className="agent-flow-block__chip is-count">
+        {/* FAN-OUT / FAN-IN read as full-width rows: an icon + label + what
+            it means + count, then one consistently-numbered chip per child
+            (same fan-out index on both rows) with its state glyph. */}
+        <div className="agent-flow-block__cell is-wide is-flow">
+          <dt
+            className="agent-flow-block__label"
+            title="FAN-OUT：主 Agent 派发给子 Agent 的批次与子任务位置"
+          >
+            <GitFork aria-hidden="true" />
+            <span>FAN-OUT</span>
+            <em>派发 · 主 → 子</em>
+            <b className="agent-flow-block__count">
               {siblings.length} 个子 Agent
-            </span>
+            </b>
+          </dt>
+          <dd className="agent-flow-block__chips">
             {siblings.map((item) => (
               <span
-                className="agent-flow-block__chip"
+                className={cn(
+                  "agent-flow-block__chip is-flow-chip",
+                  item.returned ? "is-returned" : "is-pending",
+                )}
                 key={item.key}
                 title={`${item.description || item.name} · ${item.name}${
                   item.handle ? ` · ${item.handle}` : ""
                 } · FAN-OUT ${describeSubagentFanout(item)}`}
               >
-                {item.name}({describeSubagentFanout(item)})
+                <b className="agent-flow-block__chip-index">
+                  {item.fanout.index}
+                </b>
+                <span className="agent-flow-block__chip-name">
+                  {item.name}
+                </span>
+                <em className="agent-flow-block__chip-total">
+                  /{item.fanout.total}
+                </em>
               </span>
             ))}
           </dd>
         </div>
-        <div className="agent-flow-block__cell">
-          <dt>FAN-IN</dt>
-          <dd className="agent-flow-block__chips">
-            <span
-              className={cn(
-                "agent-flow-block__chip is-count",
-                !returned.length && "is-pending",
-              )}
-            >
+        <div className="agent-flow-block__cell is-wide is-flow">
+          <dt
+            className="agent-flow-block__label"
+            title="FAN-IN：子 Agent 回传结果的回收情况（已返回 / 待返回）"
+          >
+            <GitMerge aria-hidden="true" />
+            <span>FAN-IN</span>
+            <em>回收 · 子 → 主</em>
+            <b className="agent-flow-block__count">
               {returned.length}/{siblings.length} 已返回
-            </span>
+            </b>
+          </dt>
+          <dd className="agent-flow-block__chips">
             {siblings.map((item) =>
               item.returned ? (
                 <span
-                  className="agent-flow-block__chip is-returned"
+                  className="agent-flow-block__chip is-returned is-flow-chip"
                   key={item.key}
                   title={`${item.description || item.name} · FAN-IN ${describeSubagentFanin(item)}`}
                 >
-                  {item.name}({describeSubagentFanin(item)})
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="agent-flow-block__chip-state"
+                  />
+                  <b className="agent-flow-block__chip-index">
+                    {item.fanout.index}
+                  </b>
+                  <span className="agent-flow-block__chip-name">
+                    {item.name}
+                  </span>
+                  <em className="agent-flow-block__chip-total">
+                    /{item.fanout.total}
+                  </em>
                 </span>
               ) : (
                 <span
-                  className="agent-flow-block__chip is-pending"
+                  className="agent-flow-block__chip is-pending is-flow-chip"
                   key={item.key}
-                  title={`${item.description || item.name} · 未捕获 SubagentStop`}
+                  title={`${item.description || item.name} · 未捕获 SubagentStop（待返回）`}
                 >
-                  {item.name}(待返回)
+                  <Hourglass
+                    aria-hidden="true"
+                    className="agent-flow-block__chip-state"
+                  />
+                  <b className="agent-flow-block__chip-index">
+                    {item.fanout.index}
+                  </b>
+                  <span className="agent-flow-block__chip-name">
+                    {item.name}
+                  </span>
+                  <em className="agent-flow-block__chip-total">
+                    /{item.fanout.total}
+                  </em>
+                  <span className="agent-flow-block__chip-note">待返回</span>
                 </span>
               ),
             )}
           </dd>
         </div>
         <div className="agent-flow-block__cell is-wide is-data">
-          <dt>DATA TO CHILD</dt>
+          <dt
+            className="agent-flow-block__label"
+            title="DATA TO CHILD：主 Agent 下发给子 Agent 的输入数据（prompt / 触发载荷）"
+          >
+            <ArrowDownToLine aria-hidden="true" />
+            <span>DATA TO CHILD</span>
+            <em>下发数据 · 主 → 子</em>
+          </dt>
           <dd>
             <MessageStructureView
               link={link}
@@ -2748,7 +2808,14 @@ function SubagentFlowBlock({
           </dd>
         </div>
         <div className="agent-flow-block__cell is-wide is-data">
-          <dt>DATA FROM CHILD</dt>
+          <dt
+            className="agent-flow-block__label"
+            title="DATA FROM CHILD：子 Agent 回传给主 Agent 的输出数据（result）"
+          >
+            <ArrowUpFromLine aria-hidden="true" />
+            <span>DATA FROM CHILD</span>
+            <em>回传数据 · 子 → 主</em>
+          </dt>
           <dd>
             <MessageStructureView
               link={link}

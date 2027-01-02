@@ -15886,16 +15886,98 @@ pre,
 }
 
 /* Child lists read as wrapped chips, not a 、-joined blob: each sibling is
-   one bordered pill with its FAN position, capped and scrollable so five
-   children never stretch the block into a tall ragged column. */
+   one bordered pill with its FAN position; full-width rows let every chip
+   show at once instead of hiding the tail behind a 132px scroller. */
 .agent-flow-block__chips {
   display: flex;
-  max-height: 132px;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px 6px;
   align-content: flex-start;
-  overflow-y: auto;
-  scrollbar-width: thin;
+}
+
+/* Flow / data labels: icon + name + plain-language meaning + count, so the
+   reader never has to guess what DATA TO CHILD or FAN-IN stands for. */
+.agent-flow-block__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-soft);
+}
+
+.agent-flow-block__label > svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--violet);
+}
+
+.agent-flow-block__grid .agent-flow-block__label > span {
+  color: color-mix(in srgb, var(--text) 82%, var(--muted-soft));
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.agent-flow-block__label > em {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--violet) 12%, transparent);
+  color: color-mix(in srgb, var(--violet) 78%, var(--text));
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: 0;
+}
+
+.agent-flow-block__grid .agent-flow-block__label > b.agent-flow-block__count {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.agent-flow-block__chip.is-flow-chip {
+  gap: 4px;
+  padding: 2px 7px;
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+}
+
+.agent-flow-block__chip-index {
+  color: color-mix(in srgb, var(--violet) 82%, var(--text));
+  font-weight: 700;
+}
+
+.agent-flow-block__chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-flow-block__chip-total {
+  color: var(--muted-soft);
+  font-style: normal;
+}
+
+.agent-flow-block__chip-state {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+
+.agent-flow-block__chip.is-returned .agent-flow-block__chip-state {
+  color: var(--teal);
+}
+
+.agent-flow-block__chip.is-pending .agent-flow-block__chip-state {
+  color: var(--amber);
+}
+
+.agent-flow-block__chip-note {
+  color: var(--muted);
+  font-size: 8px;
+  font-style: italic;
 }
 
 .agent-flow-block__chip {
@@ -16608,8 +16690,11 @@ pre,
   background: color-mix(in srgb, var(--panel) 86%, var(--blue) 14%);
 }
 
+/* Event steps take their tone accent (violet for signal / subagent handoff,
+   teal for session, red for failure) instead of a flat muted grey: the label
+   pill then matches the header icon and the rail dot beside it. */
 .agent-step--event {
-  --type-accent: var(--muted);
+  --type-accent: var(--log-tone);
 }
 
 /* Selection must read apart from the step's own tone: every kind surface

@@ -822,19 +822,25 @@ export function AgentCommunicationPanel({
   messageKey?: string | null;
 }) {
   const [open, setOpen] = useState(false);
+  const [childTab, setChildTab] = useState<PassKind>("out");
   const isChild = summary.identity.role === "subagent";
   const summaryForMessage = filterSummaryToMessage(summary, messageKey);
   const fanout = isChild ? [] : summaryForMessage.fanout;
   const returned = fanout.filter((item) => item.returned).length;
   if (isChild) {
-    // A sub agent's own SUB AGENTS pill is about the children *it* spawned.
-    // Sibling position in the parent's fan-out is not a Sub Agents list: a
-    // leaf child shows no pill at all.
-    const ownChildren = summaryForMessage.fanout;
-    if (ownChildren.length === 0) {
+    // A child message's bottom pill opens its own FAN-OUT / FAN-IN record:
+    // the outbound task it received and the result it returned to MAIN.
+    const link = summary.link;
+    if (!link) {
       return null;
     }
-    const returnedOwn = ownChildren.filter((item) => item.returned).length;
+    const outboundRounds =
+      link.outboundRounds.length || (link.outbound ? 1 : 0);
+    const inboundRounds = link.inboundRounds.length || (link.inbound ? 1 : 0);
+    const siblings: readonly SubagentMessageLink[] =
+      (link.parentMessageKey
+        ? graph.byParentMessageKey.get(link.parentMessageKey)?.outbound
+        : graph.byParentSessionKey.get(link.parentSessionKey ?? "")) ?? [link];
     return (
       <div className="agent-transcript__subagent-anchor">
         <Popover onOpenChange={setOpen} open={open}>
@@ -847,13 +853,13 @@ export function AgentCommunicationPanel({
                 "agent-transcript__subagent-pill",
                 open && "is-open",
               )}
-              title={`查看 Sub Agents · ${ownChildren.length} 个子任务、已返回 ${returnedOwn}/${ownChildren.length}`}
+              title={`查看 FAN-OUT / FAN-IN 数据 · 下发 ${outboundRounds} 轮 · 回传 ${inboundRounds} 轮`}
               type="button"
             >
               <GitFork aria-hidden="true" />
-              <span>SUB AGENTS</span>
+              <span>SUB AGENT</span>
               <span className="agent-transcript__subagent-count">
-                {returnedOwn}/{ownChildren.length}
+                FAN-OUT {outboundRounds} · FAN-IN {inboundRounds}
               </span>
             </button>
           </PopoverTrigger>
@@ -863,13 +869,22 @@ export function AgentCommunicationPanel({
             side="top"
             sideOffset={10}
           >
-            <AgentFlowPopoverBody
-              active={summaryForMessage}
-              onClose={() => setOpen(false)}
-              onOpenSession={onOpenSession}
-              statusBySessionKey={statusBySessionKey}
-              summary={summaryForMessage}
-            />
+            <div className="agent-flow">
+              <SubagentDetail
+                focusSibling={(sibling) => {
+                  if (sibling.childSessionKey) {
+                    onOpenSession?.(sibling.childSessionKey);
+                  }
+                }}
+                item={link}
+                onClose={() => setOpen(false)}
+                onOpenSession={onOpenSession}
+                onTabChange={setChildTab}
+                siblings={siblings}
+                statusBySessionKey={statusBySessionKey}
+                tab={childTab}
+              />
+            </div>
           </PopoverContent>
         </Popover>
       </div>
